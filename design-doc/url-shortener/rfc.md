@@ -198,9 +198,9 @@ The primary key holds NFR11 and the unique index NFR7, both checked in the inser
 
 ### Normalizer
 
-The Normalizer, the first half of the Rust core engine (LLD1), applies FR4 exactly, since any extra rule would merge URLs that FR9 calls different. It splits the trimmed input with RFC 3986's Appendix B expression, applies FR4's rules to the parts, removing one trailing `/`, and rejoins, keeping path case, query and fragment byte for byte. IDN hosts, percent-encoding, userinfo, repeated trailing slashes, IP literals and an empty port get no rule beyond FR4's (Amendment 11/27/26), so `/a//` loses one slash.
+The Normalizer, the first half of the Rust core engine (LLD1), applies FR4 exactly, since any extra rule would merge URLs that FR9 calls different. It splits the trimmed input with RFC 3986's Appendix B expression, ending the authority at `\` too (Amendment A2), applies FR4's rules to the parts and rejoins, keeping path case, query and fragment byte for byte: `http://A.com\Path` becomes `http://a.com\Path`. IDN hosts, percent-encoding, userinfo, repeated trailing slashes, IP literals and an empty port get no extra rule (Amendment 11/27/26), so `/a//` loses one slash.
 
-Validation then checks the result (FR5): scheme `http` or `https`, a host outside the service's domain and its subdomains, at most 2,048 bytes, and an absolute URL under the `url` crate. That parser decides acceptance only, since its serialization adds a `/` to an empty path and percent-encodes queries (FR4).
+Validation checks the result (FR5): scheme `http` or `https`, at most 2,048 bytes, no ASCII control byte (A2), a non-empty host from the split, an absolute URL under the `url` crate, and its host outside the service's domain and subdomains. The parser decides acceptance only: it adds a `/` to empty paths, percent-encodes queries (FR4) and repairs control bytes and a missing `//`, hence those checks first.
 
 Sketch of the types:
 
@@ -212,7 +212,7 @@ pub enum InvalidUrl {           // each maps to one BadRequest description (FR5)
     NotAbsoluteHttp,
     TooLong { bytes: usize },   // measured after normalization
     OwnDomain,
-    Unparseable,
+    Unparseable,                // a control byte (A2), no split host, or `url` rejects it
 }
 
 pub fn normalize(raw: &str, own_domain: &Domain) -> Result<NormalizedUrl, InvalidUrl>;
