@@ -213,7 +213,12 @@ Use these where they fit:
 
 **Alternatives Considered.** Grouped by the component each relates
 to, one subsection per component or a bold label per sub-decision.
-Each alternative is one bullet:
+Each group opens with one line naming what this RFC chose there,
+`**Chosen:** <The option, in a few words>.`, such as
+`**Chosen:** CockroachDB, one table with a unique index on the URL's hash.`
+The Design page of the practice site shows that line above the
+rejected options, and nothing else in the RFC names the winner in one
+place. Then each alternative is one bullet:
 `**<Name>.** Pro: <its real advantage>. Con: <the specific failure or cost that kills it>.`
 The con names a mechanism (a race, a missing dependency, a cost) and
 cites the requirement it breaks where one applies; "may not scale"

@@ -281,6 +281,9 @@ cycles.
 
 ### Delivery Log
 
+**Chosen:** A `deliveries` row per receiver, written in the event's
+own transaction.
+
 - **A message queue, one topic per receiver.** Pro: ordering and
   retries come built in, and throughput scales past one database.
   Con: it is new infrastructure, which LLD1 rules out, and writing the
@@ -291,6 +294,9 @@ cycles.
   process crash still loses the delivery (NFR1).
 
 ### Retry Scheduler
+
+**Chosen:** A scheduler loop in each Notifier process that claims one
+receiver at a time and backs off per delivery.
 
 - **A per-receiver circuit breaker instead of backoff.** Pro: it
   stops every attempt to a dead receiver at once, which saves the
