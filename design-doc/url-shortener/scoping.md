@@ -9,6 +9,8 @@ Covered: 11/26/26
 Decomposed: 11/26/26
 Reader test: 11/26/26
 Swept: 11/26/26
+Humanized: 11/26/26
+Final check: 11/26/26
 
 ## Round plan
 
@@ -74,6 +76,11 @@ Fixed in wording: FR5 now validates the normalized form, so trimming happens bef
 Already decided, not reopened: no HTTP redirect in scope although the use cases are SMS, print and QR (C2, interview 4.6); a lagging node may answer UNAVAILABLE, which counts against NFR10 (C5).
 Left to the design: short URL shape (scheme, separator, fixed or variable code length); resolve input form and malformed or foreign-domain input; FR4 edge cases (multiple slashes, root path, IDN, percent-encoding, userinfo); subdomains of the own domain; NFR10's measurement window; NFR3's skew and cold traffic; behavior above NFR2's peak and NFR13's miss rate; a probabilistic filter for misses; what latency includes; retry of a create whose reply was lost; LLD1's scope beyond the core; retry hint format; node count, store, TLS certificates, proto contract.
 
+11/26/26, second final check, after the 100× rescale. A fresh reader described the right system: a Rust gRPC create/resolve service over TLS in one region, random codes of up to 9 characters behind a strongly consistent URL-to-code uniqueness index, UNAVAILABLE rather than NOT_FOUND when unsure, a cache for hot links and a cheap rejection of never-issued codes. It found no strict contradiction.
+Fixed in wording: NFR13's 10,000 misses a second are on top of NFR3's resolves, the reading C8 sized them on (1.7% of peak).
+Already decided, not reopened: no HTTP redirect (C2); trailing-slash removal and the normalized form on resolve (interview 5.2); create as an oracle for a URL's code (NFR14 "without calling the service"); case-sensitive codes (FR6); no deletion path (FR8, C3).
+Left to the design: resolve input form and malformed or foreign-domain input; fixed or variable code length; URL grammar, IDN, percent-encoding, dot segments, repeated slashes, root path, userinfo, raw-input cap; own-domain subdomains and IPs; NFR3's skew; whether NFR2 counts repeat creates; NFR10's measurement basis and whether a latency miss counts; where latency is measured; when a code counts as issued after a crash mid-create; retry hint format; TLS versions and certificates; whether LLD1 reaches beyond the core; managed or self-run storage; behavior past NFR6's 182.5 billion links.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
@@ -90,3 +97,5 @@ Left to the design: short URL shape (scheme, separator, fixed or variable code l
 ## Humanizer
 
 11/26/26: tighten found every row one testable sentence. Humanizer pass changed the Problem Statement (dropped the staged "fails in exactly those places", folded the use cases into one clause) and reordered NFR10's clauses so the UNAVAILABLE rule no longer trails. Kept original: every FR, LLD and the other NFR rows, already terse. No IDs, numbers, status names or bounding words changed.
+
+11/26/26, after the 100× rescale (interview 6.2–6.4): tighten found FR6, NFR2, NFR3, NFR6 and NFR13 still one testable sentence each. No humanizer skill in the session; manual pass changed nothing, since only numbers moved. Kept original: every row.

@@ -1,6 +1,6 @@
 # Requirement doc: URL Shortener
 
-Status: draft
+Status: signed-off 11/26/26
 Slug: url-shortener
 Route: design
 Scoping record: design-doc/url-shortener/scoping.md
@@ -39,7 +39,7 @@ Any user, with no account, needs a short form of a long URL wherever text must b
 | NFR10 | **Availability.** Resolves are available 99.99% of each month and creates 99.9%, every UNAVAILABLE answer (NFR12) counts as unavailable, and resolves for existing links keep working while creates are down. |
 | NFR11 | **Stable codes.** A code is bound to the one long URL it was issued for, for the life of the service. |
 | NFR12 | **Unknown-code answer.** A node that cannot confirm whether a code exists returns UNAVAILABLE with a retry hint, never NOT_FOUND. |
-| NFR13 | **Miss load.** The service answers up to 10,000 resolves a second for short URLs whose codes were never issued while NFR4 still holds for existing links. |
+| NFR13 | **Miss load.** The service answers up to 10,000 resolves a second for short URLs whose codes were never issued, on top of NFR3's resolves, while NFR4 still holds for existing links. |
 | NFR14 | **Unpredictable codes.** Without calling the service, nobody can compute a code from other issued codes or from its long URL, though random guessing may find one. |
 | NFR15 | **Transport.** Both gRPC calls are served only over TLS. |
 
