@@ -289,3 +289,21 @@ Answer: ASCII only. (11/26/26)
 Question: Do the walk-back's edge cases and trade-offs (stated in the conversation) match what you want, and is there anything else, any constraint not yet said?
 Asked: 11/26/26
 Answer: Don't worry about edge cases for the MVP; focus on the core requirements now. Nothing else to add. The open point on whether create returns the full short URL or only the code was left to its default: the full short URL. (11/26/26)
+
+### 6.2
+Question: Scale the load up by 100× before sign-off, so the design has to be distributed rather than one primary with replicas?
+Options: keep 1 million creates a day; scale NFR2, NFR3 and NFR6 by 100×.
+Asked: 11/26/26
+Answer: Scale by 100×: NFR2 100 million creates a day (about 1,160 a second, 5,800 at peak), NFR3 about 116,000 resolves a second and 580,000 at peak, NFR6 182.5 billion links. (11/26/26)
+
+### 6.3
+Question: C7: at 182.5 billion links, 8-character codes are about 1 in 1,200 full, so a scan at 100 guesses a second hits a real link about every 12 seconds. What gives?
+Options: allow 9 characters, about 1 in 74,000; keep 8; allow 10, about 1 in 4.6 million.
+Asked: 11/26/26
+Answer: Allow 9 characters. (11/26/26)
+
+### 6.4
+Question: C8: should NFR13's 100 misses a second scale with reads, now 0.02% of peak?
+Options: scale to 10,000 a second, 1.7% of peak as before; keep 100.
+Asked: 11/26/26
+Answer: Scale to 10,000 a second. (11/26/26)

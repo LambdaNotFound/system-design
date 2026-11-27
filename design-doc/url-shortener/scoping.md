@@ -9,8 +9,6 @@ Covered: 11/26/26
 Decomposed: 11/26/26
 Reader test: 11/26/26
 Swept: 11/26/26
-Humanized: 11/26/26
-Final check: 11/26/26
 
 ## Round plan
 
@@ -48,6 +46,7 @@ Final check: 11/26/26
 | No design or crate in the repo besides the excluded v1: `design-doc/` holds only `url-shortener/`, `src/` only `README.md`. | `design-doc/`, `src/` | observed |
 | The only concept note is follower reads (a non-leader replica serves reads at a closed timestamp, trading seconds of staleness for a local answer); a candidate for the redirect path, not a requirement. | `concepts/follower-reads.md:4` | observed |
 | No outside source is read for this scoping: the user skipped Xu vol. 1 ch. 8 and named no page; the repo check above is the whole of phase 2. | F5 | observed |
+| Xu, *System Design Interview* vol. 1 ch. 8, sizes its URL shortener at 100 million creates a day and 10 reads per create; the 100× NFR2 matches its write load, and NFR3 keeps this doc's 100 reads per create. | Xu vol. 1 ch. 8, from memory, not read this session | assumed |
 | RFC 3986 §6.2.2.1 makes the scheme and host case-insensitive and §6.2.3 makes a default port and an empty path equivalent to their omission; a non-empty path with and without a trailing slash is not equivalent, so ignoring it (F7) can merge two different resources. | RFC 3986 §6, from memory, not read this session | assumed |
 
 ## Open questions
@@ -85,6 +84,8 @@ Left to the design: short URL shape (scheme, separator, fixed or variable code l
 | C4 | NFR14 and FR6, NFR6, NFR13 | Unguessable codes can't hold with 8-character codes at 1.8–3.65 billion links and 100 guesses a second. | Allow 10 characters; keep 8 and weaken NFR14; keep both. | Keep 8; NFR14 now promises only non-sequential codes (interview 5.1). | 11/26/26 |
 | C5 | NFR10 and NFR12 (reader test) | It was unclear whether UNAVAILABLE answers count against resolve's 99.99%. | Count them; don't. | They count: NFR10 now says so, which bounds how often NFR12 may fire. | 11/26/26 |
 | C6 | NFR14 and a URL-derived code (reader test) | A code hashed from its URL can't be computed from other codes, but anyone who knows a URL can compute its code and learn it was shortened. | Allow URL-derived codes; forbid them. | Forbidden: NFR14 now rules out computing a code from its long URL, so codes are random and every create looks up URL to code. | 11/26/26 |
+| C7 | NFR6 (100×, interview 6.2) and FR6 | At 182.5 billion links, 8-character codes are about 1 in 1,200 full, against the 1 in 60,000 C4 accepted. | Allow 9 characters (1 in about 74,000); keep 8; allow 10 (1 in about 4.6 million). | Allow 9: FR6 now says at most 9 letters and digits. | 11/26/26 |
+| C8 | NFR3 (100×, interview 6.2) and NFR13 | 100 misses a second fell from 1.7% of peak resolves to 0.02%. | Scale to 10,000 a second; keep 100. | Scale: NFR13 now says 10,000 a second, 1.7% of NFR3's peak. | 11/26/26 |
 
 ## Humanizer
 
