@@ -49,3 +49,11 @@ Any user, with no account, needs a short form of a long URL wherever text must b
 | --- | --- |
 | LLD1 | The core logic engine, which maps a long URL to its short URL and checks whether that long URL was shortened before, is implemented in Rust. |
 | LLD2 | The service exposes create and resolve as gRPC endpoints. |
+
+## Amendment 11/27/26 (after approval)
+
+**Scope.** Out of scope also: provisioning, configuring, deploying, load-testing and operating the storage cluster; its license; wiring the service to a live cluster; and deploying the service tier (its nodes, balancer and liveness settings). In scope for the store: the schema (DDL) and the `LinkStore` read and write implementation against it, with integration tests that run only when a database URL is supplied and are skipped otherwise.
+
+**NFR2.** NFR2's 100 million creates a day count every create call, including a repeat create of an already-shortened URL (FR3). NFR6's 182.5 billion links stays the capacity floor.
+
+**Decisions on the RFC's open questions.** These keep the RFC's current design and change no requirement: average normalized URL size stays an assumed 200 bytes (Q1); the cache hit rate and per-node rate stay assumed and unmeasured (Q2); the store keeps growing past NFR6 (Q4); NFR9 may rest on the store's clock offset bound, with clock mitigations (Q5); C6 also rules out a keyed hash, so codes stay random (Q6); FR4 stays as written, with no further edge-case rules (Q7); NFR4 is measured at the service node (Q8).
