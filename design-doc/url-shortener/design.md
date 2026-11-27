@@ -15,15 +15,14 @@ People put links where text must be short or typed by hand: an SMS, a printed pa
 | Term | Meaning |
 | --- | --- |
 | **Code** | The 9 letters and digits after the domain in a short URL (FR6). |
-| **Normalized form** | A long URL after FR4's rules. Equality (FR9), storage and resolve all use it. |
+| **Normalized form** | A long URL after FR4's rules, used for equality (FR9), storage and resolve. |
 | **Range** | A contiguous slice of CockroachDB's key space, replicated 3 ways by Raft. |
 | **Leaseholder** | The one replica of a range that serves strong reads and proposes writes. |
 | **Strong read** | A read at the leaseholder, which sees every committed write. |
-| **Stale read** | A bounded-staleness read served by the nearest replica at a timestamp it can prove complete ([follower reads](../../concepts/follower-reads.md)). |
 
 ## Problem Statement
 
-Any caller, with no account, must be able to turn a long URL into a short one and back, at 100 million creates and 10 billion resolves a day. Three things make it hard together. FR3 and NFR7 demand one code per URL even when nodes race, while NFR14 forces random codes, so the store holds two unique keys, URL and code, that no single partitioning puts on one partition. NFR9 and NFR12 forbid answering NOT_FOUND from anything but the authoritative copy, so caches can't absorb the misses that NFR13 adds. NFR10 asks resolves to outlive the write path.
+Any caller, with no account, must turn a long URL into a short one and back, at 100 million creates and 10 billion resolves a day. Three things make it hard together. FR3 and NFR7 demand one code per URL even when nodes race, and codes are random (C6 in the scoping record), so the store holds two unique keys, URL and code, that no partitioning co-locates; a keyed hash of the URL would merge them, at the price of a secret never retired (Alternatives). NFR9 and NFR12 allow NOT_FOUND only from the authoritative copy, so caches can't absorb NFR13's misses. NFR10 asks resolves to outlive the write path.
 
 The forcing question is how to keep both unique keys consistent across a partitioned store without making the read path depend on the write path.
 
@@ -65,7 +64,7 @@ The forcing question is how to keep both unique keys consistent across a partiti
 
 ### Out of Scope
 
-- The browser-facing HTTP redirect and any web UI: browsers can't follow gRPC (C2 in the scoping record). A later HTTP front end calls resolve, and create returns the full short URL for it.
+- The browser-facing HTTP redirect and any web UI: browsers can't follow gRPC (C2 in the scoping record). A later HTTP front end calls resolve.
 - Serving from more than one region (NFR1).
 - User accounts, login and authentication (FR1).
 - Custom aliases, which would clash with FR3.
@@ -75,24 +74,25 @@ The forcing question is how to keep both unique keys consistent across a partiti
 
 ## Estimates
 
-The inputs are requirement rows, except the average URL size and per-pair overhead, which are assumed. The arithmetic is in the Appendix.
+Inputs are requirement rows unless marked assumed; the arithmetic is in the Appendix.
 
-- **Request rates.** Creates peak at 5,787/s (NFR2), resolves at 580,000/s plus 10,000/s misses (NFR3, NFR13). The read path shapes the architecture; the write path needs a store that commits a few thousand two-key transactions a second.
-- **Code space.** 62^9 = 1.35 × 10^16 codes, of which 1 in 74,176 is taken at NFR6's 182.5 billion links. A new code collides with probability 1.35 × 10^-5, about 0.08 retries a second at peak, so collisions are a retry, not a reason for a key-allocation service. A scanner at NFR13's 10,000 guesses a second then finds a live link about every 7.4 s, which NFR14 permits.
-- **Storage (assumed).** At a 200-byte average URL and 50 bytes of overhead per key-value pair, a link costs 382 bytes across row and index: 69.7 TB at NFR6, 209 TB at 3 replicas. At CockroachDB's 10 TiB per-node ceiling that is at least 19 store nodes by year 5 and 4 by year 1, which kills a single-primary design. At FR5's 2,048-byte cap it would be 1.22 PB (Open Question 1).
-- **URL index key.** Indexing a 32-byte SHA-256 of the normalized URL instead of the URL saves 92 TB of replicated index (assumed average).
-- **Store reads.** With a per-node cache hit rate h, the store serves 580,000 × (1 − h) + 20,000 point reads a second at peak, each miss costing two reads: 600,000/s at h = 0, 78,000/s at h = 0.9. NFR3 gives no skew number, so h is Open Question 2 and Task 7 measures it.
-- **Availability budget.** A 30-day month allows 4.32 minutes of resolve unavailability (NFR10). A leaseholder failover takes a few seconds, so hits can't wait it out: they read another replica.
+- **Request rates.** Creates peak at 5,787/s (NFR2), resolves at 590,000/s with misses (NFR3, NFR13): reads shape the architecture.
+- **Code space.** 62^9 = 1.35 × 10^16 codes, 1 in 74,176 taken at NFR6. A new code collides with probability 1.35 × 10^-5, 0.08 retries a second at peak, no reason for a key service. A scanner at NFR13's 10,000 guesses a second finds a live link every 7.4 s, which NFR14 permits.
+- **Storage (assumed).** At a 200-byte average URL and 50 bytes of overhead per key-value pair, a link costs 382 bytes, 209 TB at NFR6 with 3 replicas. At 70% of CockroachDB's 10 TiB per-node ceiling, leaving free disk as its checklist asks, that is 28 store nodes by year 5 and 6 by year 1, which kills a single-primary design (Open Question 1).
+- **URL index key.** Indexing a SHA-256 rather than the URL saves 74.5 TB replicated (assumed).
+- **Store reads.** At cache hit rate h, the store serves 580,000 × (1 − h) + 10,000 reads a second at peak, 68,000 at h = 0.9 (Open Question 2).
+- **Cache and serving tier (assumed).** A 16 GiB cache per node at 300 bytes an entry holds 57 million links, 0.031% of NFR6, the same hot set on every node, so h = 0.9 needs that 0.031% to draw 90% of resolves. At 50,000 TLS calls a second per node, the peak needs 12 service nodes, 18 with one of three zones down. Task 7 measures both.
+- **Availability budget.** A 30-day month allows 259 s of resolve unavailability (NFR10). Until a failed store node's leases move, in "a few seconds", its ranges' uncached resolves get UNAVAILABLE. At worst, 3 store nodes, h = 0 and an assumed 10 s, one failure costs 3.3 s, 1.3% of the budget: strong reads alone fit NFR10 below 78 failovers a month.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines a stateless Rust gRPC service over a 3-way replicated CockroachDB cluster in one region, where one `links` table, keyed by code with a unique index on the URL's hash, enforces one code per URL and one URL per code in the same transaction. Codes are 9 random characters from a CSPRNG. Resolves try a per-node cache, then a stale read at the nearest replica, then a strong read, because a found mapping is correct from any copy and only an absence needs the authority. A write-path outage then costs creates, not existing links.
+This RFC defines a stateless Rust gRPC service over a 3-way replicated CockroachDB cluster in one region, where one `links` table, keyed by code with a unique index on the URL's hash, enforces one code per URL and one URL per code in the same transaction. Codes are 9 random characters from the OS's CSPRNG. Resolves read a per-node cache, then the code's leaseholder, which alone may answer NOT_FOUND, and never touch the URL index or create's pool, so a create outage costs creates, not existing links.
 
-Two conditions bound this: NFR9 holds only while CockroachDB's clocks stay within its 500 ms offset bound, and the store's read capacity at peak depends on a cache hit rate nobody has measured (Failure Modes, Open Question 2).
+Two conditions bound this: NFR9 holds only within CockroachDB's 500 ms clock offset bound (Open Question 5), and peak store read capacity rests on an unmeasured cache hit rate (Open Question 2).
 
-*Diagram: clients, an L4 load balancer passing TLS through, three or more Rust service nodes across availability zones, each with its cache and SQL pools, and a CockroachDB cluster of three or more nodes across three zones, showing code ranges and `url_hash` index ranges with three replicas and one leaseholder each. Label the arrows: create commits one transaction across a code range and an index range; resolve goes cache, then nearest replica, then leaseholder.*
+*Diagram: clients, an L4 balancer passing TLS through, three or more service nodes across zones, each with its cache and SQL pools, and a CockroachDB cluster across three zones showing code ranges and `url_hash` index ranges, three replicas and a leaseholder each. Arrows: create commits one transaction across a code range and an index range; resolve goes cache, then the code range's leaseholder.*
 
 ### API
 
@@ -109,15 +109,15 @@ message ResolveRequest  { string short_url = 1; }
 message ResolveResponse { string long_url = 1; }   // the normalized form (FR2, FR4)
 ```
 
-- **Create** is idempotent by FR3: a retry after a lost reply returns the code the first attempt committed, so it needs no idempotency key. A rejected URL gets INVALID_ARGUMENT with a `google.rpc.BadRequest` field violation naming the failed rule (FR5).
-- **Resolve** returns NOT_FOUND only after a strong read finds no row (FR7). A node that can't confirm returns UNAVAILABLE with `google.rpc.RetryInfo`, `retry_delay` 1 s by default (NFR12). Input other than `https://<domain>/` and up to 9 letters and digits gets INVALID_ARGUMENT. A code shorter than 9 gets NOT_FOUND without a store read, since every issued code is 9 long.
-- Nothing lists, so nothing paginates.
+- **Create** is idempotent by FR3: a retry after a lost reply returns the first attempt's code, with no idempotency key. A rejected URL gets INVALID_ARGUMENT with a `google.rpc.BadRequest` field violation naming the rule (FR5).
+- **Resolve** returns NOT_FOUND only after a strong read finds no row (FR7), and UNAVAILABLE with `google.rpc.RetryInfo`, `retry_delay` 1 s, when it can't confirm (NFR12). Input other than `https://<domain>/` and up to 9 letters and digits gets INVALID_ARGUMENT; a code shorter than 9 gets NOT_FOUND without a store read, since every issued code is 9 long.
+- Nothing lists or paginates.
 
 ### Data model and storage
 
-Two access patterns shape storage: resolve reads a URL by code, at up to 600,000 a second, and create reads a code by URL, then inserts both mappings atomically, at up to 5,787 a second. Nothing updates or deletes (FR8), so every row is immutable.
+Two access patterns shape storage: resolve reads a URL by code, up to 590,000 a second, and create reads a code by URL, then inserts both mappings atomically, up to 5,787 a second.
 
-Both lookups must be unique and both keys are random, so no partition key serves both. The store must commit a write across two partitions atomically (NFR7), keep it on more than one node before acknowledging (NFR8), serve reads that see every acknowledged write (NFR9), and split itself as data grows (NFR6). CockroachDB does all four: serializable transactions across ranges by default, Raft commits on a quorum of 3 replicas that tolerate one failure, leaseholder reads that return up-to-date data, and automatic range splits and rebalancing. It also serves bounded-staleness reads from any replica, which the Resolve Path uses for NFR10.
+Both lookups must be unique and both keys are random, so no partition key serves both. The store must commit across two partitions atomically (NFR7), hold a write on more than one node before acknowledging (NFR8), read every acknowledged write (NFR9), and split as data grows (NFR6). CockroachDB does all four: serializable cross-range transactions, Raft commits on a quorum of 3 replicas, up-to-date leaseholder reads, and automatic splits and rebalancing.
 
 Sketch of the schema:
 
@@ -130,13 +130,13 @@ CREATE TABLE links (
 );
 ```
 
-The primary key holds NFR11: no second row takes a code. The unique index holds NFR7: no second row takes a URL. Both are checked in the insert's own transaction. `STRING` compares bytes, so codes stay case-sensitive (FR6). A SHA-256 collision between two URLs has probability about 10^-55 at NFR6, and the Create Path fails closed on one rather than merging them (FR9).
+The primary key holds NFR11 and the unique index NFR7, both checked in the insert's own transaction. `STRING` compares bytes, so codes stay case-sensitive (FR6). A SHA-256 collision has probability about 10^-55 at NFR6, and the Create Path fails closed on one rather than merging two URLs (FR9).
 
-**Pros:** one statement carries both uniqueness rules, and the store owns replication, failover and rebalancing. **Cons:** every new create is a two-range distributed commit, and the cluster is a stateful system to run and upgrade. From version 24.3 CockroachDB ships under one license whose free tier needs revenue under $10 million and telemetry, an external dependency (Task 4).
+**Pros:** one statement carries both uniqueness rules, and the store owns replication, failover and rebalancing. **Cons:** every new create is a two-range commit, the index is a third of the storage, and the cluster is a stateful system to run. Since 24.3 the free license needs revenue under $10 million and telemetry (Task 4).
 
 ### Normalizer
 
-The Normalizer, the first half of the Rust core engine (LLD1), applies FR4 exactly and no further, since any extra rule would merge URLs that FR9 calls different:
+The Normalizer, the first half of the Rust core engine (LLD1), applies FR4 exactly, since any extra rule would merge URLs that FR9 calls different:
 
 1. Trim ASCII space, tab, CR and LF from both ends.
 2. Split into scheme, authority, path, query and fragment with RFC 3986's Appendix B expression.
@@ -144,7 +144,7 @@ The Normalizer, the first half of the Rust core engine (LLD1), applies FR4 exact
 4. Remove one trailing `/` from the path, so `http://example.com/` becomes `http://example.com`.
 5. Join the parts, keeping path case, query and fragment byte for byte.
 
-Validation then runs on the result (FR5): the scheme is `http` or `https`, the authority holds a host, the whole is at most 2,048 bytes, the host is neither the service's domain nor a subdomain of it, and the result parses as an absolute URL under the `url` crate. The parser decides acceptance only: its serialization adds a `/` to an empty path and percent-encodes queries, which FR4 forbids.
+Validation then checks the result (FR5): scheme `http` or `https`, a host outside the service's domain and its subdomains, at most 2,048 bytes, and an absolute URL under the `url` crate. That parser decides acceptance only, since its serialization adds a `/` to an empty path and percent-encodes queries (FR4).
 
 Sketch of the types:
 
@@ -164,22 +164,22 @@ pub fn normalize(raw: &str, own_domain: &Domain) -> Result<NormalizedUrl, Invali
 
 ### Code Generator
 
-A hash of the URL would be computable from the URL (C6 in the scoping record), and a counter from its neighbors (NFR14). So a code is 9 characters drawn independently and uniformly from `a-z A-Z 0-9` by `rand`'s `Alphanumeric` distribution over `ThreadRng`, a ChaCha12 CSPRNG that reseeds from the OS every 64 kB. Fixed length 9 is the largest space FR6 allows, which minimizes guessing hits and collisions (Estimates).
+Codes are random (C6 in the scoping record): a counter reveals its neighbors (NFR14), and a keyed hash rests on a secret that can never be retired (Alternatives). Each of the 9 characters is a byte from `rand`'s `SysRng`, the OS generator, rejection-sampled into `a-z A-Z 0-9` so it is uniform. Not `ThreadRng`: a restored VM snapshot replays its ChaCha12 state into codes that all collide. Length 9 is the largest FR6 allows, which minimizes guessing hits and collisions.
 
 Sketch:
 
 ```rust
 pub struct Code([u8; 9]);  // ASCII alphanumeric, exactly 9 (FR6)
 
-/// Synchronous on purpose: call it between awaits, never hold the RNG across one.
-pub fn generate(rng: &mut impl rand::CryptoRng) -> Code;
+/// An RNG error fails the create as UNAVAILABLE, never falls back to a weaker source.
+pub fn generate<R: rand::TryCryptoRng>(rng: &mut R) -> Result<Code, R::Error>;
 ```
 
-**Pros:** no coordination and nothing to recover after a crash. **Cons:** uniqueness is unknown until the insert checks it, so the Create Path loops on collisions.
+**Pros:** no coordination, no secret, and nothing to recover after a crash. **Cons:** uniqueness is unknown until the insert, so the Create Path loops on collisions, and the store needs the URL index.
 
 ### Create Path
 
-The create protocol, the second half of the core engine (LLD1), is the part most likely to sink the design. Uniqueness lives in the store's constraints; the engine decides only what to retry.
+The create protocol, the second half of the core engine (LLD1), is the riskiest part. Uniqueness lives in the store's constraints; the engine decides only what to retry.
 
 ```mermaid
 sequenceDiagram
@@ -207,148 +207,147 @@ Phases, for one create:
             A row whose url differs: SHA-256 collision, return INTERNAL and count it.
 2 Insert:   INSERT ... ON CONFLICT (url_hash) DO NOTHING, as one implicit transaction.
 3 Read back: strong read by url_hash, whatever phase 2 returned.
-            Found: return that code, ours or a concurrent winner's (FR3, NFR7).
+            Found with our url: return that code, ours or a concurrent winner's (FR3, NFR7).
+            Found with another url: SHA-256 collision, as in phase 1.
             Not found: the insert didn't land (a code collision or a lost commit),
             so generate a new code and go to 2, at most 5 times.
 ```
 
-The read-back means the design trusts only the unique index, never the insert's return value. After an `ON CONFLICT` skip it finds the winner. After a lost or ambiguous commit it finds the row if the commit landed, and nothing if it didn't, and the loop runs again. Rows are never deleted (FR8), so what the read-back finds stays the answer (NFR11).
+The read-back trusts the unique index, never the insert's return value: after a skip it finds the winner, and after an ambiguous commit it finds the row only if the commit landed. Rows are never deleted (FR8), so what it finds stays the answer (NFR11).
 
-**Concurrency.** Two creates of one new URL on different nodes both pass phase 1. The second meets the first's write intent on the `url_hash` key and waits, then skips or gets a serialization error, and either way its read-back returns the first one's code. A crashed node leaves a committed transaction or none, since both keys commit together (NFR7).
+**Concurrency.** When two creates of one new URL both pass phase 1, the second waits on the first's write intent on the `url_hash` key, then skips or gets a serialization error, and either way reads back the first one's code. A crashed node leaves both keys committed or neither (NFR7).
 
-**Error handling.** A `40001` serialization error or a timeout restarts at phase 1, within a 150 ms deadline that leaves NFR5 room for the rest of the call. Past it, the call returns UNAVAILABLE with `RetryInfo`; a retry is safe by FR3.
+**Error handling.** A `40001` serialization error or a timeout restarts at phase 1 within a 150 ms deadline, leaving NFR5 room for the rest of the call; past it, UNAVAILABLE with `RetryInfo`, safe to retry by FR3.
 
-**Pros:** NFR7 rests on two unique constraints, and the read-back removes every ambiguous-commit case. **Cons:** a new create costs two strong reads and a two-range commit, and thousands of simultaneous creates of one new URL queue on one index key until the first commits.
+**Pros:** NFR7 rests on two unique constraints, and the read-back removes every ambiguous-commit case. **Cons:** a new create costs two strong reads and a two-range commit, and simultaneous creates of one new URL queue on one index key until the first commits.
 
 ### Resolve Path
 
-The Resolve Path serves FR2, FR7, NFR3, NFR4 and NFR9 to NFR13. Its rule: positive answers may come from any copy, because a code's URL never changes (FR8, NFR11), but NOT_FOUND only from a strong read (NFR9, NFR12).
+The Resolve Path serves FR2, FR7, NFR3, NFR4 and NFR9 to NFR13. A hit may come from a cache, since a code's URL never changes (FR8, NFR11), but NOT_FOUND only from a strong read (NFR9, NFR12).
 
 ```mermaid
 sequenceDiagram
     participant C as Client
     participant N as Service node
-    participant F as Nearest replica
     participant L as Leaseholder
     C->>N: Resolve(short_url)
     N->>N: parse code, check per-node cache
     alt cached
         N-->>C: long_url
     else not cached
-        N->>F: stale read by code
+        N->>L: strong read by code
         alt found
-            F-->>N: url
+            L-->>N: url
             N-->>C: long_url
-        else absent or failed
-            N->>L: strong read by code
-            alt found
-                L-->>N: url
-                N-->>C: long_url
-            else absent
-                N-->>C: NOT_FOUND
-            else timeout or error
-                N-->>C: UNAVAILABLE with RetryInfo
-            end
+        else absent
+            N-->>C: NOT_FOUND
+        else timeout or error
+            N-->>C: UNAVAILABLE with RetryInfo
         end
     end
 ```
 
-1. **Cache.** A `moka` future cache keyed by `Code`, weighted by URL bytes. TinyLFU admission keeps NFR3's hot links, and a scan of random codes can't flush them, since misses are never inserted. Entries never need invalidation (FR8, NFR11). Concurrent loads of one key coalesce into one store read, so a newly viral link costs one read per node.
-2. **Stale read.** `SELECT url FROM links AS OF SYSTEM TIME with_max_staleness('10m', true) WHERE code = $1`: one statement, one row by primary key, no index join, as bounded-staleness reads require. The nearest replica answers, so hits spread over all 3 replicas. With `nearest_only` it errors rather than detour, and the strong read takes over. A replica cut off from its leaseholder keeps serving for the 10-minute bound (Open Question 5).
-3. **Strong read.** The same statement at the leaseholder. It alone may answer NOT_FOUND (FR7), and it finds links younger than the closed-timestamp lag (NFR9).
-4. **Deadline.** 10 ms for the stale read, the rest of 45 ms for the strong one, then UNAVAILABLE, never NOT_FOUND (NFR12). Task 7 tunes both against NFR4.
+1. **Cache.** A `moka` future cache keyed by `Code`, weighted by URL bytes. TinyLFU admission keeps NFR3's hot links, and a scan of random codes can't flush them, since misses are never inserted. Entries never need invalidation (FR8, NFR11). Concurrent loads of one key coalesce, so a newly viral link costs one read per node.
+2. **Strong read.** `SELECT url FROM links WHERE code = $1`, one row by primary key at the leaseholder, which sees every committed write (NFR9) and alone may answer NOT_FOUND (FR7).
+3. **Deadline.** 45 ms for the strong read, then UNAVAILABLE, never NOT_FOUND (NFR12). Task 7 tunes it against NFR4.
 
-**Miss load.** A negative cache or filter on node B can't know a code node A committed a millisecond ago, so each of NFR13's misses costs two store reads. Strong reads have their own pool and per-node concurrency limit, so a miss flood past NFR13 is shed as UNAVAILABLE before it takes the connections hits need.
+**Miss load.** Each of NFR13's misses costs a store read, since no filter can be current (Alternatives). Strong reads have their own pool and per-node limit, so a flood past NFR13 is shed as UNAVAILABLE before it takes the connections hits need.
 
-**Pros:** hits survive leaseholder failover and quorum loss on a range, and the leaseholder carries only misses and fresh links. **Cons:** misses and fresh links pay two round trips, and the hit rate that sizes the store is unmeasured.
+**Pros:** one store read per uncached resolve answers both a hit and a NOT_FOUND. **Cons:** a lease move or a quorum loss makes a range's uncached links UNAVAILABLE until it ends (Failure Modes), and the hit rate that sizes the store is unmeasured.
 
 ### Serving Tier
 
-Service nodes are stateless: one `tonic` binary serving both RPCs, three or more across the region's availability zones (NFR1). TLS terminates at each node through `ServerTlsConfig` (NFR15), behind an L4 load balancer that passes TLS through and health-checks nodes. HTTP/2 carries a client's calls on one connection, so balancing is per connection, and `max_connection_age` recycles connections to rebalance after a node joins.
+Service nodes are stateless: one `tonic` binary serving both RPCs, across the region's zones (NFR1). TLS terminates at each node through `ServerTlsConfig` (NFR15), behind an L4 balancer that passes TLS through and health-checks nodes. HTTP/2 balances per connection, so `max_connection_age` recycles connections to rebalance after a node joins.
 
-Each RPC has its own concurrency limit and SQL connection pool, so a create overload or a slow write path exhausts only create's share and resolves keep serving (NFR10).
+Each RPC has its own concurrency limit and SQL pool, so a create overload or a slow write path exhausts only create's share (NFR10).
 
-Sketch of the store boundary the engine is generic over:
+Sketch of the store boundary:
 
 ```rust
 pub trait LinkStore: Send + Sync {
-    async fn code_by_hash(&self, h: &UrlHash) -> Result<Option<(Code, NormalizedUrl)>, StoreError>;
-    async fn insert(&self, c: &Code, h: &UrlHash, u: &NormalizedUrl) -> Result<(), StoreError>; // Err(CodeTaken) on a primary key violation
-    async fn url_stale(&self, c: &Code) -> Result<Option<NormalizedUrl>, StoreError>;
-    async fn url_strong(&self, c: &Code) -> Result<Option<NormalizedUrl>, StoreError>;
+    fn code_by_hash(&self, h: &UrlHash)
+        -> impl Future<Output = Result<Option<(Code, NormalizedUrl)>, StoreError>> + Send;
+    fn insert(&self, c: &Code, h: &UrlHash, u: &NormalizedUrl)
+        -> impl Future<Output = Result<(), StoreError>> + Send; // Err(CodeTaken) on a primary key violation
+    fn url_by_code(&self, c: &Code)
+        -> impl Future<Output = Result<Option<NormalizedUrl>, StoreError>> + Send; // strong read
 }
 
 pub enum StoreError { CodeTaken, Retryable, Timeout, Unavailable }
 ```
 
-`Engine<S: LinkStore>` takes the store as a generic parameter, not a trait object, because a trait with `async fn` can't be a `dyn` object. The crate tests the Create Path's races against an in-memory `LinkStore` first (Task 1).
+Each method names a `Send` future because `tonic` handlers must be `Send` and a plain trait `async fn` doesn't promise it to a generic caller; implementations may still write `async fn`. `Engine<S: LinkStore>` is generic, since the trait isn't `dyn`-compatible, and Task 1 tests it against an in-memory store.
 
 ### Example
 
-Node A gets `HTTP://Example.com/menu/`, normalizes it to `http://example.com/menu`, finds no row, draws `Xb4kQ9z2T` and inserts. Five milliseconds later node B gets `http://example.com/menu`. Its phase 1 ran before A committed, so its insert waits on A's intent, then skips, and its read-back returns `Xb4kQ9z2T`. At 300 ms node C resolves the code: its cache is empty and its nearest replica hasn't closed the commit's timestamp, so the stale read misses, the strong read finds the row, and C caches it.
+Node A gets `HTTP://Example.com/menu/`, normalizes it to `http://example.com/menu`, finds no row, draws `Xb4kQ9z2T` and inserts. 5 ms later node B gets `http://example.com/menu`; its phase 1 ran before A committed, so its insert waits on A's intent, skips, and reads back `Xb4kQ9z2T`. At 300 ms node C resolves the code from a strong read and caches it.
 
 ## Alternatives Considered
 
 ### Store and uniqueness
 
-- **Sharded Postgres, partitioned by code.** Pro: a familiar single-node engine per shard, with cheap local unique indexes and no distributed commit. Con: the URL's unique index can't be enforced across shards, since a shard's index sees only its own rows, so two shards could each take the URL (NFR7).
-- **Co-located keys: the code's first 2 characters are a keyed hash of the URL, naming one of 3,844 logical shards.** Pro: a URL and its code share a shard, so a single-shard Postgres transaction enforces both constraints with no distributed commit. Con: the shard count is baked into every code forever (NFR11), the hash key is a permanent secret whose leak makes 2 characters of every code computable from its URL (NFR14), and per-shard replication and failover for NFR8 and NFR10 must be built by hand, all to save a commit that fits in NFR5.
-- **DynamoDB.** Pro: managed, with no nodes to run; `TransactWriteItems` commits a code item and a URL item atomically under `attribute_not_exists` conditions, strongly consistent reads give NFR9, and eventually consistent reads serve hits at half the cost. Con: no requirement rules it out; it ties the store to one cloud, and each transactional write costs two. This is the closest call here, and it flips if the service runs on AWS and the team won't operate a database.
-- **Cassandra or ScyllaDB with lightweight transactions.** Pro: high read throughput and no single leader per key. Con: a lightweight transaction is linearizable within one partition only, and the two keys live in two, so an atomic pair insert needs a hand-built protocol whose crash leaves an orphan code resolving to a URL that owns another code (NFR7, NFR11).
+- **Sharded Postgres, partitioned by code.** Pro: a familiar engine per shard, with cheap local unique indexes and no distributed commit. Con: a shard's index sees only its own rows, so two shards could each take a URL (NFR7).
+- **Co-located keys: the code's first 2 characters are a keyed hash of the URL, naming one of 3,844 shards.** Pro: a URL and its code share a shard, so a single-shard Postgres transaction enforces both constraints. Con: the shard count is baked into every code forever (NFR11), the hash key is a permanent secret whose leak exposes 2 characters of every code (NFR14), and per-shard replication and failover for NFR8 and NFR10 are built by hand, to save a commit that fits in NFR5.
+- **DynamoDB.** Pro: no nodes to run; `TransactWriteItems` commits a code item and a URL item atomically under `attribute_not_exists` conditions, and strongly consistent reads give NFR9. Con: no requirement rules it out; it ties the store to one cloud, and each transactional write costs two. The closest call here, it flips if the service runs on AWS and the team won't operate a database.
+- **Cassandra or ScyllaDB with lightweight transactions.** Pro: high read throughput and no single leader per key. Con: a lightweight transaction is linearizable within one partition, and the two keys live in two, so a crash in a hand-built pair insert leaves an orphan code for a URL that owns another (NFR7, NFR11).
 
 ### Code generation
 
 - **Hash of the URL.** Pro: FR3 for free, with no URL index. Con: anyone can compute the code from the URL (NFR14, C6).
+- **Keyed hash with probing.** Pro: the code is 9 base62 characters of HMAC(k, url ‖ i), probing i = 0, 1, … past slots other URLs hold, sound because nothing is deleted (FR8). One conditional insert on one key holds FR3 and NFR11, with no URL index (67 TB less replicated), no two-range commit, on any store with per-key compare-and-set. Con: NFR14 holds only while k, present on every create node, stays secret. A leak makes every code computable from its URL for good: NFR11 forbids reissue, and FR3 needs every key ever used to find old URLs, so no key is ever retired. It wins on cost if C6 allows it (Open Question 6).
 - **Counter encoded in base 62.** Pro: never collides. Con: each code reveals its neighbors (NFR14).
-- **Counter under a keyed permutation.** Pro: never collides, and codes look random without the key. Con: the key is a permanent secret, and one leak makes every past and future code computable from its counter, which NFR11 forbids repairing by reissue (NFR14).
+- **Counter under a keyed permutation.** Pro: never collides, and codes look random without the key. Con: the key is a permanent secret whose leak makes every code computable from its counter, beyond repair by reissue (NFR11, NFR14).
 - **Pre-generated key service.** Pro: create never meets a collision. Con: one more stateful service that creates depend on (NFR10), to save 0.08 retries a second that the primary key already catches.
 
 ### Resolve path
 
-- **Shared cache tier (Redis or Memcached).** Pro: one copy of the hot set across nodes, so warm links hit more often. Con: a network hop and a failure domain on every resolve, to fix a hit rate nobody has measured; it flips if Task 7 measures h too low for the store.
-- **Negative cache or Bloom filter of issued codes.** Pro: misses never reach the store. Con: a node can't know a code another node committed a millisecond ago without synchronous fan-out on every create, so it would answer NOT_FOUND for a live link (NFR9).
-- **Strong reads only.** Pro: one store read per uncached resolve and simpler code. Con: during a leaseholder failover or a quorum loss, existing links on that range stop resolving (NFR10).
+- **Shared cache tier (Redis or Memcached).** Pro: one copy of the hot set across nodes, so warm links hit more often. Con: a network hop and a failure domain on every resolve, to fix a hit rate nobody has measured; it flips if Task 7 measures h too low.
+- **Negative cache or Bloom filter of issued codes.** Pro: misses never reach the store. Con: without synchronous fan-out on every create, a node can't know a code another committed a millisecond ago, so it answers NOT_FOUND for a live link (NFR9).
+- **Stale read before the strong read.** Pro: a bounded-staleness read at the nearest replica ([follower reads](../../concepts/follower-reads.md)) serves hits through a range's quorum loss, up to its bound, and spreads them over three replicas. Con: misses and fresh links pay a second read, so NFR13's misses cost 20,000 reads a second, and the bound must fit the GC window, to cover a second failure outside NFR8 while one failure costs 1.3% of the budget (Estimates). It flips if measured quorum losses eat the budget.
 
 ## Failure Modes and Observability
 
-Five failure modes matter for this design; each below names the mode, then what to measure for it.
+Seven failure modes matter for this design; each below names the mode, then what to measure for it.
 
-- **A service node dies or slows.** The balancer's health check drops it, clients reconnect elsewhere, and a replacement's cache warms from the store.
-- **A store node dies.** No acknowledged link is lost, since each write reached a quorum (NFR8). Its ranges get new leaseholders within a few seconds, during which hits come from stale reads and misses and creates get UNAVAILABLE.
-- **A range loses quorum, or the write path is down.** Creates touching it fail with UNAVAILABLE. Existing links keep resolving from stale reads for up to the 10-minute bound (NFR10).
-- **The store is slow, or misses flood past NFR13.** Deadlines turn slowness into UNAVAILABLE, never NOT_FOUND (NFR12), and the strong-read limit sheds excess misses before they take hit capacity.
-- **A store clock exceeds the offset bound.** CockroachDB assumes clocks within 500 ms and shuts down a node past 80% of it, but a VM pause or live migration can open a window of stale reads, in which a resolve could return NOT_FOUND for a just-created link (NFR9). The design detects this; it doesn't prevent it.
+- **A service node dies or slows.** The health check drops it, clients reconnect, and a replacement's cache warms from the store.
+- **A store node dies.** No acknowledged link is lost, since each write reached a quorum (NFR8). Until its ranges get new leaseholders, in a few seconds, their uncached resolves and creates get UNAVAILABLE (Estimates).
+- **A range loses quorum.** A second failure, outside NFR8: its creates and uncached resolves get UNAVAILABLE until quorum returns. The store's unavailable-range count detects it.
+- **The store is slow, or misses flood past NFR13.** Deadlines turn slowness into UNAVAILABLE, never NOT_FOUND (NFR12), and the strong-read limit sheds excess misses.
+- **A store clock runs stale.** CockroachDB shuts down a node out of sync with half the others past its 500 ms bound, but a VM suspended by live migration can resume on a stale clock and return NOT_FOUND for a just-created link (NFR9). The offset metric catches drift, not a pause, and `server.clock.forward_jump_check_enabled` reports the jump only afterwards. Task 8 avoids live migration on store hosts, or uses `--clock-device` with a PTP clock (Open Question 5).
+- **The store license throttles.** A Free-tier cluster without telemetry for 7 days is held to 5 concurrent SQL transactions, an outage of both RPCs. A paid Enterprise license never throttles; on Free, telemetry age is tracked (Task 4).
+- **A certificate expires.** An expired service or store certificate fails every call through it (NFR15). Service certificates rotate by rolling restart, which costs a stateless node its cache.
 
 Metrics that track:
 
-- Resolve latency by outcome (cache, stale, strong, NOT_FOUND, UNAVAILABLE), against NFR4.
-- Cache hit rate h per node, the input to Open Question 2.
+- Resolve latency by outcome (cache, store, NOT_FOUND, UNAVAILABLE), against NFR4, and hit rate h per node (Open Question 2).
 - UNAVAILABLE answers per RPC and reason, against NFR10.
 - Create latency against NFR5, code collisions, serialization retries, and SHA-256 collisions, which must stay at zero.
-- Store clock offset per node, against the 500 ms bound.
+- `clock_offset_meannanos` per store node against 80% of the bound, and forward clock jumps.
+- Certificate expiry per node, and time since the store last sent telemetry.
 
 ## Open Questions
 
-1. **What is the average normalized URL size?** Storage scales with it, from 209 TB at 200 bytes to 1.22 PB at the cap. Current design: assumed 200 bytes. If larger, the cluster needs proportionally more nodes. A sample of create traffic settles it.
-2. **How skewed are resolves?** NFR3 gives no number. Current design: assumed h = 0.9, so the store serves 78,000 reads a second at peak. If h is far lower, a shared cache tier (Alternatives) comes back. Task 7 measures it.
-3. **Does NFR2 count repeat creates?** A repeat costs one strong read. Current design: assumed NFR2 counts only new links. If repeats come on top, read capacity grows by their rate.
-4. **What happens past NFR6?** Current design: assumed growth continues by adding store nodes, with collision and guessing rates rising in proportion.
-5. **Is the 10-minute staleness bound inside the GC window?** Current design: assumed the default garbage-collection TTL exceeds it. If not, the bound shrinks to fit, and longer quorum losses fail hits too.
-6. **Which FR4 edge cases matter?** IDN hosts, percent-encoding, userinfo, repeated trailing slashes, IP literals and an empty port are deferred (interview 6.1). Current design: assumed FR4's literal reading, so `/a//` loses one slash. A rule added later changes FR9's equality, so it can apply to new creates only.
-7. **Does NFR4 include the load balancer?** Current design: assumed it is measured at the service node. If not, the resolve budget shrinks by the balancer's latency.
+1. **What is the average normalized URL size?** Storage scales with it, 209 TB at 200 bytes, 1.22 PB at the cap. Current design: assumed 200 bytes. If larger, node count grows in proportion. A sample of creates settles it.
+2. **How skewed are resolves?** NFR3 gives no number. Current design: assumed h = 0.9, 68,000 store reads a second at peak. If h is far lower, a shared cache tier (Alternatives) comes back. Task 7 measures it.
+3. **Does NFR2 count repeat creates?** Current design: assumed only new links. If repeats come on top, each costs one more strong read.
+4. **What happens past NFR6?** Current design: assumed more store nodes, with collision and guessing rates rising in proportion.
+5. **May NFR9 rest on the store's clock bound?** NFR9 allows no window, but CockroachDB's strong reads are correct only within its clock offset bound. Current design: assumed the user accepts that, with Task 8's clock mitigations. If not, the store choice reopens for one whose strong reads don't rest on clocks.
+6. **Does C6 forbid a keyed hash of the URL?** C6 weighed only an unkeyed hash. Current design: assumed it does, so codes are random. If not, the keyed hash with probing (Alternatives) drops the URL index and the two-range commit for a permanent secret.
+7. **Which FR4 edge cases matter?** IDN hosts, percent-encoding, userinfo, repeated trailing slashes, IP literals and an empty port are deferred (interview 6.1). Current design: assumed FR4's literal reading, so `/a//` loses one slash. A later rule changes FR9's equality, so it applies to new creates only.
+8. **Does NFR4 include the load balancer?** Current design: assumed measured at the service node. If not, the balancer's latency comes out of the budget.
 
 ## Work Breakdown
 
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
-| 1 | Create protocol | The look-up, insert and read-back loop over an in-memory `LinkStore`, with race tests for equal URLs, collisions and lost commits (FR3, NFR7, NFR11, LLD1). | none |
+| 1 | Create protocol | The create loop over an in-memory `LinkStore`, with race tests for equal URLs, collisions and lost commits (FR3, NFR7, NFR11, LLD1). | none |
 | 2 | Normalizer | `normalize` and FR5's checks, with FR4's examples as tests (FR4, FR5, FR9, LLD1). | none |
-| 3 | Code generator | `generate` over a CSPRNG, with a uniformity test (FR6, NFR14). | none |
-| 4 | CockroachDB store | The schema and the `LinkStore` impl, with tests against a local cluster for `ON CONFLICT` skips, primary key violations and error mapping (NFR7, NFR8, NFR9). | Task 1, **CockroachDB license** (external, the free tier's revenue and telemetry terms) |
-| 5 | Resolve path | Cache, stale and strong reads, deadlines and the strong-read limit (FR2, FR7, NFR4, NFR9, NFR10, NFR12, NFR13). | Task 4 |
+| 3 | Code generator | `generate` over `SysRng`, with a uniformity test (FR6, NFR14). | none |
+| 4 | CockroachDB store | The schema and `LinkStore` impl, tested on a local cluster for `ON CONFLICT` skips, key violations and error mapping (NFR7, NFR8, NFR9). | Task 1, **CockroachDB license** (external, Free tier's revenue and telemetry terms) |
+| 5 | Resolve path | Cache and strong read, the deadline and the strong-read limit (FR2, FR7, NFR4, NFR9, NFR10, NFR12, NFR13). | Task 4 |
 | 6 | gRPC service | The proto, the `tonic` server with TLS, per-RPC limits and pools, and error details (FR1, FR2, FR5, NFR12, NFR15, LLD2). | Task 2, Task 3, Task 5 |
-| 7 | Load test | Measure h, store read capacity and p99 at NFR2, NFR3 and NFR13's peaks, and tune deadlines (NFR3, NFR4, NFR5, NFR13). | Task 6 |
-| 8 | Deployment | Three or more service nodes and store nodes across three zones behind an L4 balancer (NFR1, NFR8, NFR10). | Task 6 |
+| 7 | Load test | Measure h, per-node rates and p99 at NFR2, NFR3 and NFR13's peaks, and tune deadlines (NFR3, NFR4, NFR5, NFR13). | Task 6 |
+| 8 | Deployment | Nodes across three zones behind an L4 balancer, sized by Task 7; store clocks protected from live migration; certificate rotation; a store-node kill under load to time failover (NFR1, NFR8, NFR9, NFR10, NFR15). | Task 6, Task 7 |
 
 ## Appendix
 
@@ -363,11 +362,19 @@ Retries:      5,787/s x 1.348e-5 = 0.078/s at peak
 Guess hits:   74,176 / 10,000/s = 7.4 s between hits                               (NFR13)
 Per link:     code 9 + url 200 + hash 32 (row) + hash 32 + code 9 (index) + 2 x 50 = 382 B
 Storage:      182.5e9 x 382 B = 69.7 TB; x3 replicas = 209.1 TB                     (NFR6)
-Nodes:        209.1 TB / 10 TiB (10.995 TB) = 19.0; year 1: 36.5e9 x 382 x 3 = 41.8 TB = 3.8
-At the cap:   per link 2,230 B; 182.5e9 x 2,230 x 3 = 1.22 PB = 111 nodes
-Hash saving:  (200 - 32) B x 182.5e9 x 3 = 92.0 TB
-Store reads:  580,000 x (1 - h) + 2 x 10,000; h = 0: 600,000/s; h = 0.9: 78,000/s
-Budget:       30 d x 1,440 min = 43,200 min; x 1e-4 = 4.32 min; x 1e-3 = 43.2 min    (NFR10)
+Index share:  hash 32 (row) + hash 32 + code 9 + 50 (index) = 123 B of 382 B = 32%
+Nodes:        10 TiB = 10.995 TB; at 70% fill 7.697 TB
+              209.1 / 7.697 = 27.2 -> 28; at 100% fill 19.02 -> 20
+              year 1: 36.5e9 x 382 x 3 = 41.8 TB; / 7.697 = 5.4 -> 6
+At the cap:   per link 2,230 B; 182.5e9 x 2,230 x 3 = 1.22 PB; / 7.697 TB = 158.6 -> 159
+Hash saving:  (200 - 32 - 32) B x 182.5e9 x 3 = 74.5 TB  (URL in index, minus hash in index and row)
+Keyed hash:   123 B x 182.5e9 x 3 = 67.3 TB saved  (no url_hash column, no index)
+Store reads:  580,000 x (1 - h) + 10,000; h = 0: 590,000/s; h = 0.9: 68,000/s
+Cache:        16 GiB = 17.18e9 B / 300 B = 57.3e6 links; / 182.5e9 = 0.031%; / 1e8 a day = 0.57 day
+Service:      590,000 / 50,000 per node = 11.8 -> 12; x 3/2 for one zone down = 18
+Budget:       30 d x 86,400 s = 2.592e6 s; x 1e-4 = 259 s; x 1e-3 = 2,592 s     (NFR10)
+Failover:     t x (1 / n) x (1 - h) = 10 s x 1/3 x 1 = 3.3 s; 3.3 / 259 = 1.3%; 259 / 3.33 = 78 a month
+Stale tier:   10,000 misses x 2 reads = 20,000/s
 SHA-256:      n^2 / 2^257 = (1.825e11)^2 / 2.3e77 = 1.4e-55
 ```
 
@@ -392,17 +399,18 @@ SHA-256:      n^2 / 2^257 = (1.825e11)^2 / 2.3e77 = 1.4e-55
 | --- | --- | --- |
 | The brief is signed off with all four sections and an `Out of scope:` line | `design-doc/url-shortener/requirement.md:3`, `:10` | observed |
 | v1 at tag `url-shortener-v1` is excluded as a source for this design | `design-doc/url-shortener/scoping-interview.md`, F5 | observed |
-| Hash-derived codes are forbidden; codes are random | `design-doc/url-shortener/scoping.md`, C6; NFR14 | observed |
+| C6 forbids codes derived from the URL, so codes are random; its clash text weighs only an unkeyed hash ("anyone who knows a URL can compute its code") | `design-doc/url-shortener/scoping.md`, Conflicts C6; NFR14 | observed |
 | Edge cases deferred for the MVP | `design-doc/url-shortener/scoping-interview.md`, 6.1 | observed |
 | Create returns the full short URL | `design-doc/url-shortener/scoping.md`, Open questions row 1 default | observed |
 | 1,157 creates/s average, 5,787/s peak | NFR2: 100,000,000 / 86,400 x 5 | inferred |
 | 62^9 = 1.354e16; 1 in 74,176 taken at NFR6; 0.078 collisions/s at peak; a guessing hit every 7.4 s at 10,000/s | FR6, NFR2, NFR6, NFR13; arithmetic in the Appendix | inferred |
-| 382 B per link, 209 TB replicated at NFR6, 19 nodes by year 5, 1.22 PB at the cap | NFR6, FR5; 200 B average URL and 50 B per-pair overhead are none yet, measure a sample of creates and `crdb_internal` range sizes after Task 4 | assumed |
-| Hash index saves 92 TB | arithmetic in the Appendix, on the assumed 200 B average | assumed |
-| Store reads 580,000 x (1 - h) + 20,000 at peak | NFR3, NFR13; h is none yet, measured in Task 7 | assumed |
-| 4.32 min/month resolve budget, 43.2 min create budget | NFR10, 30-day month | inferred |
+| 382 B per link, 209 TB replicated at NFR6, 28 store nodes by year 5 and 6 by year 1 at 70% fill, 1.22 PB and 159 nodes at the cap | NFR6, FR5; 200 B average URL, 50 B per-pair overhead and the 70% fill target are none yet: measure a sample of creates and `crdb_internal` range sizes after Task 4; arithmetic in the Appendix | assumed |
+| Hashing the index key saves 74.5 TB, net of the 32 B hash column the row gains | (200 - 32 - 32) B x 182.5e9 x 3, on the assumed 200 B average; Appendix | assumed |
+| A keyed-hash code needs no `url_hash` column or index, 123 B a link, 67.3 TB replicated less; the index is 32% of per-link storage | 123 B x 182.5e9 x 3; Appendix, on the assumed sizes | assumed |
+| Store reads 580,000 x (1 - h) + 10,000 at peak, 68,000 at h = 0.9 | NFR3, NFR13; h is none yet, measured in Task 7 | assumed |
+| 259 s/month resolve budget, 2,592 s create budget | NFR10, 30-day month | inferred |
 | SHA-256 collision probability about 1.4e-55 at NFR6 | birthday bound n^2 / 2^257, n = 1.825e11 | inferred |
-| No partitioning puts both unique keys on one partition | NFR14 makes codes random, so code and URL hash are independent keys; follows from C6 and the schema | inferred |
+| With random codes, code and `url_hash` are independent keys, so no partitioning puts both on one partition; a keyed function of the URL would make them one key | C6 decides random codes; follows from the schema; the keyed route is the Alternatives' keyed hash | inferred |
 | "The maximum recommended storage capacity per node is 10 TiB"; 320 GiB per vCPU; default replication factor 3 | https://docs.cockroachlabs.com/docs/stable/recommended-production-settings, Production Checklist, read 11/27/26 | observed |
 | Failures tolerated = (replication factor - 1)/2, so 3 replicas tolerate one; writes commit on quorum | https://docs.cockroachlabs.com/docs/stable/architecture/replication-layer, Replication Layer, read 11/27/26 | observed |
 | An acknowledged write is on a quorum | same page: writes are committed once they reach quorum; the page doesn't state ack timing | inferred |
@@ -411,36 +419,56 @@ SHA-256:      n^2 / 2^257 = (1.825e11)^2 / 2.3e77 = 1.4e-55
 | Default isolation is SERIALIZABLE; retry errors use SQLSTATE 40001 and need client-side restarts | https://docs.cockroachlabs.com/docs/stable/transaction-retry-error-reference, read 11/27/26 | observed |
 | Cross-range commits use parallel commits; a transaction meeting a pending write intent waits in a queue or is aborted with a serialization error; default reads "always return data that is correct and up-to-date" | https://docs.cockroachlabs.com/docs/stable/architecture/transaction-layer, Transaction Layer, read 11/27/26 | observed |
 | Clock skew beyond the bound can violate single-key linearizability | same page, read 11/27/26 | observed |
-| Max clock offset defaults to 500 ms; a node out of sync with half the cluster at 80% of it shuts down; a suspended or migrated VM opens a stale-read window | https://docs.cockroachlabs.com/docs/stable/operational-faqs, read 11/27/26 | observed |
-| `ON CONFLICT (cols) DO NOTHING` skips conflicting rows; an insert that violates another unique constraint returns a duplicate key error | https://docs.cockroachlabs.com/docs/stable/insert, read 11/27/26 | observed |
-| A conflict on the primary key is still an error when `ON CONFLICT` names `url_hash`, and `RETURNING` is empty on a skip | none yet, PostgreSQL semantics from memory; the read-back makes the design independent of both; Task 4 tests them | assumed |
+| Max offset defaults to 500 ms; a node out of sync with at least half the others shuts down; vMotion can suspend a VM so it "momentarily run[s] with a stale clock" and serves stale reads; `server.clock.forward_jump_check_enabled` alerts on a forward jump after the fact; `--clock-device` with a PTP clock protects against vMotion; monitor `clock_offset_meannanos` against 80% | https://docs.cockroachlabs.com/docs/stable/operational-faqs, Operational FAQs, read 11/27/26 | observed |
+| `ON CONFLICT ... DO NOTHING` leaves a conflicting row unchanged and inserts the rest; a `UNIQUE` conflict without `ON CONFLICT` returns an error | https://docs.cockroachlabs.com/docs/stable/insert, read 11/27/26 | observed |
+| A conflict on a constraint other than the `ON CONFLICT` target (the primary key, when it names `url_hash`) is still a duplicate key error, and `RETURNING` is empty on a skip | the INSERT page doesn't cover either; PostgreSQL semantics from memory; the read-back makes the Create Path independent of both; Task 4 tests them | assumed |
 | A unique secondary index is maintained in the inserting transaction | none read this session; follows from serializable transactions writing the index key as part of the row write; Task 4 tests a concurrent insert | assumed |
-| Bounded-staleness reads: single-statement, must not need an index join, serve local replicas during partitions and stay available for increasingly stale reads; `nearest_only` errors when no nearby replica can serve | https://docs.cockroachlabs.com/docs/stable/follower-reads, Follower Reads, read 11/27/26; `concepts/follower-reads.md:38`, `:50` | observed |
+| Bounded-staleness reads (the rejected stale-read alternative): single-statement, no index join, serve local replicas during partitions; `nearest_only` errors when no nearby replica can serve | https://docs.cockroachlabs.com/docs/stable/follower-reads, Follower Reads, read 11/27/26; `concepts/follower-reads.md:38`, `:50` | observed |
 | Syntax `with_max_staleness(INTERVAL, [nearest_only])`; historical reads only within the GC window | https://docs.cockroachlabs.com/docs/stable/as-of-system-time, read 11/27/26 | observed |
-| The default GC TTL exceeds 10 minutes | none read; the page gives no default. Read `SHOW ZONE CONFIGURATION FOR RANGE default` on the cluster | assumed |
-| Stale reads serve hits during quorum loss on a range | the follower-reads page says partitions, not quorum loss; a replica cut off from its quorum is that case | inferred |
-| From 24.3 CockroachDB ships under the CockroachDB Software License; the Free license is for revenue under $10M and is throttled after 7 days without telemetry | https://docs.cockroachlabs.com/docs/stable/licensing-faqs, Licensing FAQs, read 11/27/26 | observed |
-| `ThreadRng` is ChaCha12, a cryptographic generator, reseeded from `SysRng` every 64 kB (rand 0.10.4) | https://docs.rs/rand/latest/rand/rngs/struct.ThreadRng.html, read 11/27/26 | observed |
-| `ThreadRng` is not `Send`, so it can't be held across an await in a spawned task | none read; from memory | assumed |
-| `Alphanumeric` samples uniformly over a-z, A-Z, 0-9 | https://docs.rs/rand/latest/rand/distr/struct.Alphanumeric.html, read 11/27/26 | observed |
+| A stale read would serve hits during a range's quorum loss | the follower-reads page says partitions, not quorum loss; a replica cut off from its quorum is that case | inferred |
+| From 24.3 one CockroachDB Software License; Free is for combined revenue under $10M and is throttled to 5 concurrent open SQL transactions after 7 days without telemetry; Enterprise "never throttles" and may disable telemetry | https://docs.cockroachlabs.com/docs/stable/licensing-faqs, Licensing FAQs, read 11/27/26 | observed |
+| `ThreadRng` is ChaCha12, reseeded from `SysRng` every 64 kB; rand 0.10.4 recommends `SysRng` "for all secret generation where VM snapshots may be used" | https://docs.rs/rand/latest/rand/rngs/struct.ThreadRng.html, read 11/27/26 | observed |
+| `SysRng` (feature `sys_rng`) implements `TryRng` and `TryCryptoRng` with error type `SysError` | https://docs.rs/rand/latest/rand/rngs/struct.SysRng.html, read 11/27/26 | observed |
+| `rand::TryCryptoRng` is re-exported at the crate root, as the sketch writes it | none read; from memory of rand 0.9's re-exports; Task 3 compiles it | assumed |
+| A restored snapshot replays `ThreadRng` output, so its codes collide with codes already issued | inferred from the rand page's snapshot warning and the primary key on `code` | inferred |
+| Rejection sampling a byte into 62 symbols gives each symbol probability 1/62 | rejecting bytes >= 248 = 4 x 62 and taking the rest mod 62 leaves 4 bytes per symbol | inferred |
 | The `url` crate (2.5.9) follows the WHATWG URL Standard, drops default ports, serializes an empty path as `/` and percent-encodes queries | https://docs.rs/url/latest/url/struct.Url.html, read 11/27/26 | observed |
 | RFC 3986: scheme and host are case-insensitive and normalize to lowercase (6.2.2.1); an empty path normalizes to `/` and a default port is dropped (6.2.3); only scheme convention makes `/a` and `/a/` equivalent (6.2.4); Appendix B's split regex | https://www.rfc-editor.org/rfc/rfc3986, read 11/27/26 | observed |
 | FR4's trailing-slash removal merges paths RFC 3986 treats as different; the user accepted this | interview 5.2, F7; RFC 3986 6.2.4 | observed |
 | INVALID_ARGUMENT, NOT_FOUND and UNAVAILABLE semantics; UNAVAILABLE is "most likely a transient condition" fixed by retrying with backoff | https://grpc.io/docs/guides/status-codes/, read 11/27/26 | observed |
 | `RetryInfo.retry_delay` and `BadRequest.FieldViolation` | https://github.com/googleapis/googleapis/blob/master/google/rpc/error_details.proto, read 11/27/26 from the master branch, not pinned to a commit | observed |
-| 1 s retry delay and the 10 ms / 45 ms / 150 ms deadlines | design starting values; Task 7 tunes them | assumed |
+| 1 s retry delay and the 45 ms resolve / 150 ms create deadlines | design starting values; Task 7 tunes them | assumed |
 | `tonic` 0.14.9 has `tls_config(ServerTlsConfig)`, `max_connection_age`, `concurrency_limit_per_connection`, `load_shed` | https://docs.rs/tonic/latest/tonic/transport/struct.Server.html, read 11/27/26 | observed |
 | `moka` 0.12.16 uses TinyLFU admission and LRU eviction, bounds by weighted size, and coalesces concurrent `get_with` / `try_get_with` loads of one key | https://docs.rs/moka/latest/moka/, https://docs.rs/moka/latest/moka/future/struct.Cache.html, read 11/27/26 | observed |
-| A trait with `async fn` can't be used as a `dyn` object | none read; Rust 1.75 release notes from memory | assumed |
+| A plain `async fn` in a `Send + Sync` trait gives a generic caller no `Send` bound: a `Send`-requiring caller fails with "future cannot be sent between threads safely"; declaring `-> impl Future<Output = ...> + Send` compiles, and an impl may still write `async fn` | rustc 1.99.0 `--edition 2024` on two scratch probes of the sketch's shape, run 11/27/26 | observed |
+| A trait whose methods return `impl Future` can't be used as a `dyn` object | none read; Rust 1.75 release notes from memory | assumed |
 | DynamoDB `TransactWriteItems` is all-or-nothing over up to 100 items with conditions; each transactional write costs two underlying writes; strongly consistent reads reflect all prior successful writes; eventually consistent reads cost half | https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis.html and https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html, read 11/27/26 | observed |
 | A Cassandra lightweight transaction is linearizable within one partition only | none read; from memory | assumed |
 | A sharded Postgres unique index covers only its own shard | none read; from memory of Citus's rule that unique constraints include the distribution column | assumed |
-| Per-node service and store throughput at NFR3's peak | none yet; Task 7 load test | assumed |
+| Per-node service and store throughput at NFR3's peak; 50,000 TLS calls/s per service node, 12 nodes, 18 with a zone down | none yet; Task 7 load test | assumed |
+| A 16 GiB per-node cache at 300 B an entry holds 57.3 million links, 0.031% of NFR6 | 16 GiB and 300 B (9 B code, 200 B URL, about 90 B of `moka` overhead) are none yet; Task 7 measures entry size | assumed |
+| One store-node failure costs at most 3.3 s of resolve outage, 1.3% of the budget | t x (1/n) x (1 - h) with n = 3 (minimum for replication factor 3), h = 0, t = 10 s; "a few seconds" from the Replication Layer page; t is none yet: Task 8 kills a store node under load | assumed |
+| A range that loses quorum has lost two replicas, a second failure beyond NFR8's single node | Replication Layer: 3 replicas tolerate one failure | inferred |
+| CockroachDB exposes an unavailable-range count and certificate expiry metrics | none read; from memory; Task 8 confirms | assumed |
+| Service certificates rotate by rolling restart; stateless nodes lose only their cache | inferred from the Serving Tier's stateless nodes; whether `tonic` reloads certificates in place was not read | inferred |
 
 ## Revision log
 
 - R0: first draft.
+- R1: answered R1-1 to R1-11, all accepted: keyed-hash alternative and Open Question 6; stale-read tier dropped for strong reads only, with failover arithmetic; `Send` futures in `LinkStore`; clock condition to Open Question 5 with Task 8 mitigations; license and certificate failure modes; cache and serving-tier estimate; storage nodes at 70% fill; INSERT evidence relabeled; phase 3 compares URLs; hash saving 74.5 TB; `SysRng` generator.
 
 ## Objection responses
 
-None yet.
+### Round 1
+
+- **R1-1 | accepted.** The premise was wrong: NFR14 bars computing a code "without calling the service", which a keyed HMAC meets while its key is secret. Problem Statement now rests random codes on C6's decision and names the keyed route; Code Generator says why it loses; Alternatives adds "Keyed hash with probing" steel-manned (one key, one conditional insert, no index, no two-range commit, any store with per-key CAS) and killed by the unretirable secret: NFR11 forbids reissue and FR3 needs every key ever used to find old URLs. Open Question 6 puts C6's scope to the user, since C6's text weighed only the unkeyed form. The Evidence row is relabeled. The bar-raiser's 74 TB saving for this rival is the hash-index figure from R1-10; dropping the `url_hash` column and index saves 123 B a link, 67.3 TB (Appendix).
+- **R1-2 | accepted.** The tier had no derived reason. Estimates now shows the failover arithmetic at the worst case (n = 3, h = 0, t = 10 s assumed): 3.3 s per store-node failure, 1.3% of 259 s, room for 78 a month. The stale-read step, its 10 ms deadline, the Stale read term and Open Question 5 (GC window) are gone; Resolve Path is cache then strong read; "Stale read before the strong read" moves to Alternatives with its real advantage (quorum-loss hits) and its cost (20,000 reads/s for NFR13's misses, a second failure outside NFR8). Failure Modes now states quorum loss as a double fault with its detection.
+- **R1-3 | accepted.** Probed with rustc 1.99.0: the plain `async fn` shape fails as the bar-raiser found, and `fn ... -> impl Future<Output = ...> + Send` compiles with an `async fn` impl. The sketch uses that form, drops `url_stale`, and the Evidence row records both probes.
+- **R1-4 | accepted.** Overview no longer qualifies NFR9 on its own authority: the clock condition is Open Question 5 with `Current design: assumed`. Failure Modes says the offset metric catches drift, not a pause, and the forward-jump check reports only after the window; Task 8 adopts the FAQ's mitigations (no live migration on store hosts, or `--clock-device` with PTP). Read the Operational FAQ this session to cite them.
+- **R1-5 | accepted.** Failure Modes adds license throttling (Free tier: 5 concurrent SQL transactions after 7 days without telemetry; Enterprise never throttles; telemetry age tracked) and certificate expiry (rolling restart rotation, expiry metric per node). Licensing FAQ re-read.
+- **R1-6 | accepted.** Estimates adds the cache and serving-tier bullet: 16 GiB at 300 B an entry is 57 million links, 0.031% of NFR6, so h = 0.9 needs that share to draw 90% of resolves; 50,000 calls/s per node gives 12 service nodes, 18 with a zone down. All assumed; Task 7 measures, Task 8 sizes.
+- **R1-7 | accepted.** 19.02 rounds to 20 at the ceiling; nodes are now planned at an assumed 70% fill for the checklist's free-disk advice: 28 by year 5, 6 by year 1, 159 at the cap.
+- **R1-8 | accepted.** The INSERT row now holds only what the page says (re-read 11/27/26); the non-target conflict claim merged into the assumed row that Task 4 tests.
+- **R1-9 | accepted.** Phase 3 compares `url` and fails closed on a mismatch, as phase 1 does.
+- **R1-10 | accepted.** 74.5 TB, net of the row's hash column, in Estimates and the Appendix.
+- **R1-11 | accepted.** Stronger than a clause: a restored snapshot replays `ThreadRng` into codes that all collide, so a create could burn its 5 retries. The generator now reads `SysRng` directly (one OS call per create, at most 5,787/s), fallible, mapped to UNAVAILABLE, with rejection sampling in place of `Alphanumeric`.
