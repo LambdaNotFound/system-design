@@ -5,17 +5,23 @@ Origin: scope-problem 11/26/26
 Frame: 11/26/26
 Grounded: 11/26/26
 Exit check: 11/26/26, not offered
+Covered: 11/26/26
+Decomposed: 11/26/26
+Reader test: 11/26/26
+Swept: 11/26/26
+Humanized: 11/26/26
+Final check: 11/26/26
 
 ## Round plan
 
 | Round | Theme | State |
 | --- | --- | --- |
 | 1 | Goal and core behavior: the null option, what a short URL looks like, what input is accepted, and what lives how long | done |
-| 2 | Scale and performance | |
-| 3 | Failure and correctness: dedup under concurrent writes, durability, reads right after a write | |
-| 4 | Abuse, security, operations and the boundary | |
-| 5 | Trade-offs | |
-| 6 | Walk-back | |
+| 2 | Scale and performance | done |
+| 3 | Failure and correctness: dedup under concurrent writes, durability, reads right after a write | done |
+| 4 | Abuse, security, operations and the boundary | done |
+| 5 | Trade-offs | done |
+| 6 | Walk-back | done |
 
 ## Coverage
 
@@ -25,6 +31,14 @@ Exit check: 11/26/26, not offered
 | Who it serves | settled | Problem Statement |
 | The null option | settled | Problem Statement |
 | Imposed constraints | settled | LLD1 |
+| Scale | settled | NFR2, NFR3, NFR6 |
+| The boundary | settled | Out of scope line |
+| Failure behavior | settled | NFR10, NFR12 |
+| Operations | collapsed: operator tooling, dashboards and alerts are out of scope (interview 4.5) | Out of scope line |
+| Existing state | collapsed: a new service with nothing live to migrate | |
+| Blast radius | collapsed: no existing callers | |
+| Done means | settled | FR1–FR8 worded as gRPC calls with their status codes |
+| Correctness bar | settled | NFR7, NFR8, NFR9, NFR11 |
 
 ## Evidence
 
@@ -40,20 +54,38 @@ Exit check: 11/26/26, not offered
 
 | Question | Owner | Default |
 | --- | --- | --- |
+| Does create return the full short URL (configured domain plus code) or only the code, given that no HTTP front end is in scope? | user | The full short URL, as FR6 says, so a later HTTP front end needs no change to FR6. |
 | Restatement (one short URL per distinct long URL, global across users and requests) was not corrected across two annotation passes; Frame stamped on that basis. | user | Treated as confirmed. |
-| When equal URLs (FR4) were submitted in different forms, which form does the short URL redirect to? | user | The form the first submission used, after trimming whitespace. |
-| Which whitespace does FR4 trim: ASCII space, tab and newline only, or all Unicode whitespace? | user | ASCII whitespace only. |
 
 ## Decomposition
 
 | Piece slug | Serves (parent IDs, mapped to piece IDs) | Route | Depends on | Handoff |
 | --- | --- | --- | --- | --- |
+| url-shortener | all | design | none | `/new-design url-shortener` |
 
 ## Reader test
+
+11/26/26, phase 5. A fresh reader of requirement.md alone described the right system: a gRPC create/resolve service over TLS in one region, a Rust normalize-and-dedup core, a strongly consistent URL-to-code and code-to-URL store, non-sequential codes of up to 8 characters, cache-friendly immutable resolves, misses checked against the authoritative store, UNAVAILABLE rather than NOT_FOUND when unsure, and no HTTP or UI. It answered all eight builder questions from the right rows.
+Fixed in wording: FR4 now defines the normalized form that FR2 returns, with equality moved to a new FR9 (FR3 points at it); FR7 and NFR13 take a short URL, matching FR2, and FR7 applies only when the service confirms the code was never issued, so it no longer reads against NFR12; NFR6's untestable "without a redesign" became a stored-link count with the other NFRs holding.
+Left to the design: the short URL's exact shape and configured domain; the retry hint's format; resolve of malformed or foreign-domain input; whether a repeat create is a plain success; the proto contract and error texts; whether the 2,048-byte limit is measured before or after trimming; the URL parser (RFC 3986 or WHATWG), IDN and percent-encoding handling; fixed or variable code length; the store technology; how latency and availability are measured; node count and load balancing; TLS certificate handling.
+Sent to the phase 6 sweep: whether UNAVAILABLE answers (NFR12) count against NFR10's 99.99%; whether NFR14 allows a code derived from its URL, which anyone who knows the URL can compute.
+
+11/26/26, final check. A second fresh reader described the right system, including random codes behind an atomic insert-if-absent URL index, UNAVAILABLE rather than NOT_FOUND when unsure, and resolve still working while create is down.
+Fixed in wording: FR5 now validates the normalized form, so trimming happens before the checks; NFR6's floor is 1.83 billion, matching 5 years of 1 million a day; NFR14 says "without calling the service", since FR3 lets anyone learn a URL's code by calling create.
+Already decided, not reopened: no HTTP redirect in scope although the use cases are SMS, print and QR (C2, interview 4.6); a lagging node may answer UNAVAILABLE, which counts against NFR10 (C5).
+Left to the design: short URL shape (scheme, separator, fixed or variable code length); resolve input form and malformed or foreign-domain input; FR4 edge cases (multiple slashes, root path, IDN, percent-encoding, userinfo); subdomains of the own domain; NFR10's measurement window; NFR3's skew and cold traffic; behavior above NFR2's peak and NFR13's miss rate; a probabilistic filter for misses; what latency includes; retry of a create whose reply was lost; LLD1's scope beyond the core; retry hint format; node count, store, TLS certificates, proto contract.
 
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
 | --- | --- | --- | --- | --- | --- |
+| C1 | Interview 2.3 and FR8 | A 1-year data retention contradicts links that never expire and can't be deleted. | Capacity horizon of 1 year; expire 1 year after creation; expire after 1 year unused. | FR8 stands: links never expire; the 1-year retention was withdrawn (interview 2.7). | 11/26/26 |
+| C2 | Interview 4.4 (gRPC) and FR2 (browser redirect) | Browsers can't follow a gRPC response as a redirect. | gRPC create with HTTPS redirect; HTTPS/REST for both; gRPC behind an HTTP gateway. | gRPC only for create and resolve; the HTTP redirect and web UI go out of scope; FR2, FR7, NFR4, NFR9, NFR12 reworded in gRPC terms (interview 4.6). | 11/26/26 |
+| C3 | Interview 4.2 (operator takedown) and 4.5 (operator experience out of scope) | A takedown is an operator path. | Keep a minimal takedown; drop it. | Takedown dropped; FR8 now says nobody can disable a link (interview 4.7). | 11/26/26 |
+| C4 | NFR14 and FR6, NFR6, NFR13 | Unguessable codes can't hold with 8-character codes at 1.8–3.65 billion links and 100 guesses a second. | Allow 10 characters; keep 8 and weaken NFR14; keep both. | Keep 8; NFR14 now promises only non-sequential codes (interview 5.1). | 11/26/26 |
+| C5 | NFR10 and NFR12 (reader test) | It was unclear whether UNAVAILABLE answers count against resolve's 99.99%. | Count them; don't. | They count: NFR10 now says so, which bounds how often NFR12 may fire. | 11/26/26 |
+| C6 | NFR14 and a URL-derived code (reader test) | A code hashed from its URL can't be computed from other codes, but anyone who knows a URL can compute its code and learn it was shortened. | Allow URL-derived codes; forbid them. | Forbidden: NFR14 now rules out computing a code from its long URL, so codes are random and every create looks up URL to code. | 11/26/26 |
 
 ## Humanizer
+
+11/26/26: tighten found every row one testable sentence. Humanizer pass changed the Problem Statement (dropped the staged "fails in exactly those places", folded the use cases into one clause) and reordered NFR10's clauses so the UNAVAILABLE rule no longer trails. Kept original: every FR, LLD and the other NFR rows, already terse. No IDs, numbers, status names or bounding words changed.

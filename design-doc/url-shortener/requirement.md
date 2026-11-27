@@ -2,34 +2,50 @@
 
 Status: draft
 Slug: url-shortener
-Route: undecided
+Route: design
 Scoping record: design-doc/url-shortener/scoping.md
 
 ## Problem Statement
 
-Any web user, without an account, needs a short form of a long URL, because a long URL breaks where text must be short or typed by hand: an SMS, a printed page, a QR code. Pasting the long URL, the null option, fails in exactly those places. The service is distributed, and anyone who opens a short URL in a browser lands on the original website. The scale is not yet settled. Out of scope: user accounts, login and authentication; custom aliases; editing, expiring or deleting a link.
+Any user, with no account, needs a short form of a long URL wherever text must be short or typed by hand: an SMS, a printed page, a QR code. Pasting the long URL, the null option, breaks in those places. This project builds the core of a shortener: a distributed gRPC service in one region that creates a short URL for a long one and resolves a short URL back to its long URL. Out of scope: the browser-facing HTTP redirect and any web UI; serving from more than one region; user accounts, login and authentication; custom aliases; editing, expiring, deleting or disabling a link, by users or operators; abuse controls such as rate limiting; operator and admin tooling, dashboards and alerts.
 
 ## Functional Requirements
 
 | ID | Requirement |
 | --- | --- |
-| FR1 | A user submits a long URL, without logging in, and the service returns a short URL for it. |
-| FR2 | Opening a short URL in a browser returns a temporary redirect (302 or 307) to the long URL the short URL was created for. |
-| FR3 | Every submission of equal long URLs, from any user, returns the same short URL. |
-| FR4 | Two long URLs are equal when they match byte for byte after trimming leading and trailing whitespace, lowercasing the scheme and host, dropping a default port (80 for http, 443 for https) and removing a trailing slash from the path, with the path's case, the query and the fragment compared as given. |
-| FR5 | The service accepts only absolute http and https URLs of at most 2,048 bytes that are not on its own domain, and rejects every other submission with an error that says why. |
+| FR1 | A gRPC create call takes a long URL, with no login, and returns its short URL. |
+| FR2 | A gRPC resolve call takes a short URL and returns the normalized form (FR4) of the long URL it was created for. |
+| FR3 | Every create of equal long URLs (FR9), from any caller, returns the same short URL. |
+| FR4 | A long URL's normalized form is the URL with leading and trailing ASCII whitespace (space, tab, CR and LF) trimmed, the scheme and host lowercased, a default port (80 for http, 443 for https) dropped and a trailing slash removed from the path, with the path's case, the query and the fragment left as given. |
+| FR5 | Create accepts a long URL only when its normalized form (FR4) is an absolute http or https URL of at most 2,048 bytes that is not on the service's own domain, and rejects every other input with an INVALID_ARGUMENT error that says why. |
 | FR6 | A short URL is the service's domain followed by a case-sensitive code of at most 8 letters and digits. |
-| FR7 | A request for a code that was never issued returns 404 Not Found and never redirects. |
-| FR8 | A short URL never expires, and no user can edit or delete it. |
+| FR7 | Resolving a short URL whose code the service confirms was never issued returns NOT_FOUND. |
+| FR8 | A short URL never expires, and nobody can edit, delete or disable it. |
+| FR9 | Two long URLs are equal when their normalized forms (FR4) match byte for byte. |
 
 ## Non-functional Requirements
 
 | ID | Requirement |
 | --- | --- |
-| NFR1 | **Distribution.** The service runs on more than one node (assumed: the user said "distributed"; the reason and scale are not yet settled). |
+| NFR1 | **Distribution.** The service runs on more than one node, all in a single region. |
+| NFR2 | **Write load.** The service creates 1 million short URLs a day, about 12 a second on average, and sustains 5 times that, about 58 a second, at peak. |
+| NFR3 | **Read load.** The service serves 100 resolves per short URL created, about 1,160 a second on average and 5,800 at peak, when a small share of links draws most of the resolves. |
+| NFR4 | **Resolve latency.** A resolve takes at most 50 ms at p99, measured at the service and excluding the client's network. |
+| NFR5 | **Create latency.** A create takes at most 200 ms at p99, measured the same way. |
+| NFR6 | **Capacity.** The service stores at least 1.83 billion links, 5 years of NFR2's creates, with every other NFR still holding. |
+| NFR7 | **One code per URL.** No long URL is ever given two codes, also when equal URLs are submitted to different nodes at once or a node fails during a create. |
+| NFR8 | **Durability.** A short URL whose create has returned survives the loss of any single node or disk. |
+| NFR9 | **Read after create.** A short URL resolves from the moment its create returns, on every node, with no window in which it returns NOT_FOUND. |
+| NFR10 | **Availability.** Resolves are available 99.99% of each month and creates 99.9%, every UNAVAILABLE answer (NFR12) counts as unavailable, and resolves for existing links keep working while creates are down. |
+| NFR11 | **Stable codes.** A code is bound to the one long URL it was issued for, for the life of the service. |
+| NFR12 | **Unknown-code answer.** A node that cannot confirm whether a code exists returns UNAVAILABLE with a retry hint, never NOT_FOUND. |
+| NFR13 | **Miss load.** The service answers up to 100 resolves a second for short URLs whose codes were never issued while NFR4 still holds for existing links. |
+| NFR14 | **Unpredictable codes.** Without calling the service, nobody can compute a code from other issued codes or from its long URL, though random guessing may find one. |
+| NFR15 | **Transport.** Both gRPC calls are served only over TLS. |
 
 ## Low-level Design Preferences
 
 | ID | Preference |
 | --- | --- |
 | LLD1 | The core logic engine, which maps a long URL to its short URL and checks whether that long URL was shortened before, is implemented in Rust. |
+| LLD2 | The service exposes create and resolve as gRPC endpoints. |
