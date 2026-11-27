@@ -20,6 +20,7 @@ Departures from the RFC's sketches are marked `// departs:` and explained below 
 // ---- Normalizer (rfc.md, Normalizer) ----
 
 /// The service's own domain, lowercase ASCII, e.g. "short.ly". See FR5, FR6.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Domain(String);
 impl Domain {
     pub fn new(host: &str) -> Domain;              // ASCII-lowercases; real body (plain constructor)
@@ -64,8 +65,9 @@ impl Code {
     pub fn as_str(&self) -> &str;
 }
 
-/// Draws each character from a byte of `rng`, rejection-sampled into a-z A-Z 0-9.
-/// An RNG error is returned, never replaced by a weaker source.
+/// Draws each character from one byte of `rng`, rejection-sampled into a-z A-Z 0-9;
+/// a byte is used for the next character or rejected. An RNG error is returned,
+/// never replaced by a weaker source.
 pub fn generate<R: rand::TryCryptoRng>(rng: &mut R) -> Result<Code, R::Error>;
 
 /// departs: the engine draws codes through this seam, not an `R` it owns.
@@ -73,9 +75,10 @@ pub trait CodeSource: Send + Sync {
     fn next_code(&self) -> Result<Code, RngUnavailable>;
 }
 /// `generate(&mut rand::rngs::SysRng)` per call.
+#[derive(Clone, Copy, Debug, Default)]
 pub struct OsCodes;
 impl CodeSource for OsCodes { /* ... */ }
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct RngUnavailable;
 
 // ---- Create protocol (rfc.md, Create Path; Serving Tier's store boundary) ----
@@ -92,16 +95,17 @@ pub trait LinkStore: Send + Sync {
 }
 impl<S: LinkStore> LinkStore for std::sync::Arc<S> { /* forwards */ }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoreError { Retryable, Timeout, Unavailable }          // departs: no CodeTaken
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InsertError { CodeTaken, Store(StoreError) }
 
 /// In-memory `LinkStore`: one mutex over both maps, so an insert lands both keys or neither.
-pub struct MemStore { /* Mutex<(HashMap<Code, (UrlHash, NormalizedUrl)>, HashMap<UrlHash, Code>)> */ }
+#[derive(Debug, Default)]
+pub struct MemStore { /* Mutex<Rows { by_code: HashMap<Code, (UrlHash, NormalizedUrl)>, by_hash: HashMap<UrlHash, Code> }> */ }
 impl MemStore {
-    pub fn new() -> MemStore;
-    pub fn len(&self) -> usize;                    // rows held
+    pub fn new() -> MemStore;                      // real body (plain constructor)
+    pub fn row_count(&self) -> usize;              // rows held
 }
 impl LinkStore for MemStore { /* ... */ }
 
@@ -109,8 +113,10 @@ impl LinkStore for MemStore { /* ... */ }
 pub trait Clock: Send + Sync {
     fn now(&self) -> std::time::Duration;
 }
+#[derive(Debug)]
 pub struct MonotonicClock { /* Instant origin */ }
-impl MonotonicClock { pub fn new() -> MonotonicClock; }
+impl MonotonicClock { pub fn new() -> MonotonicClock; }   // real body (plain constructor)
+impl Default for MonotonicClock { /* new() */ }
 impl Clock for MonotonicClock { /* ... */ }
 
 /// "https://<domain>/<code>" (FR6; rfc.md, API).
@@ -143,7 +149,9 @@ Departures from the RFC's sketches, each with its reason:
 - **`Clock`.** The RFC names the 150 ms deadline (Create Path, Error handling) but no clock. The spec requires time to be injected. The engine checks the deadline only when it decides whether to restart. It doesn't race a store call against a timer: a hung store call is bounded by the store client's own timeout, which reports `StoreError::Timeout` (Follow-ups).
 - **`MemStore`, `ShortUrl`, `Domain`, `UrlHash`.** The RFC uses these names without sketching them. `MemStore` is the in-memory store the spec requires. The Arc impl lets several engines, which stand for several service nodes, share one store.
 - **Async kept.** A sync trait would be simpler to test. Kill reason: the trait's consumers, the CockroachDB store and the `tonic` handlers (LLD2), are async, and a sync engine would block a runtime worker for every store round trip. The tests drive the futures with a std-only `block_on` in `tests/common/` (Dependencies).
-- **`rand::TryCryptoRng` at the crate root** is marked assumed in design.md's evidence table. The tests stage compiles against the pinned rand. If the trait isn't re-exported there, the bound becomes `rand::rand_core::TryCryptoRng` with the same meaning.
+- **`rand::TryCryptoRng` at the crate root** was marked assumed in design.md's evidence table. Checked at the tests stage: rand 0.10.4, which `Cargo.lock` pins, re-exports `rand_core::{TryCryptoRng, TryRng}` at its root (src/lib.rs line 59) and `getrandom::SysRng` as `rand::rngs::SysRng` under `sys_rng` (src/rngs/mod.rs line 119), so the bound stays as sketched.
+- **`MemStore::row_count`, not `len`.** Clippy's `len_without_is_empty` flags a public `len` without `is_empty`, which `-D warnings` turns into a failed check. The rename adds no API, where an `is_empty` would.
+- **Derives and `Default`s.** `StoreError` and `InsertError` are `Clone, Copy` so a test store can hold one in its script and return it. `MemStore` and `MonotonicClock` implement `Default` for clippy's `new_without_default`. `Domain` derives `Clone, Debug, PartialEq, Eq`.
 
 Behavior the RFC leaves open, decided here for plan approval:
 
@@ -155,7 +163,7 @@ Behavior the RFC leaves open, decided here for plan approval:
 
 ## Test plan
 
-Integration tests in `src/url-shortener/tests/`: `normalize.rs`, `code.rs`, `create.rs`, and `common/mod.rs` (a `block_on`, a `ManualClock`, `ScriptedCodes`, and a `FaultyStore` wrapper over `MemStore` that can gate calls on a `Barrier`, fail a call, drop or land an insert while reporting `Timeout`, return a forged row, advance the clock per call, and count calls). The own domain in every test is `short.ly`. Tests write the brief's numbers (2,048, 9, 150 ms, 5) as literals, never through the crate's constants.
+Integration tests in `src/url-shortener/tests/`: `normalize.rs`, `code.rs`, `create.rs`, and `common/mod.rs` (a `block_on`, a `ManualClock`, `ScriptedCodes`, a single-use `Gate` that panics after 10 s instead of hanging when a node never arrives, `expect_crash` and `join`, which pass on any panic but the scripted crash unchanged, and a `FaultyStore`, one node's view of a shared `MemStore`, that can gate a lookup, fail a call, drop or land an insert while reporting an error, crash after an insert lands, return a forged row, advance the clock on a failing call, and count calls). The own domain in every test is `short.ly`. Tests write the brief's numbers (2,048, 9, 150 ms, 5) as literals, never through the crate's constants.
 
 | Test | Proves | Kind |
 | --- | --- | --- |
@@ -177,7 +185,7 @@ Integration tests in `src/url-shortener/tests/`: `normalize.rs`, `code.rs`, `cre
 | `normalize::url_hash_is_sha256_of_normalized_form`: against a vector computed with `shasum -a 256` | rfc.md, Data model and storage | behavior |
 | `code::parse_boundaries`: 9 alphanumerics accepted; 8, 10, `-`, non-ASCII rejected; `aaaaaaaaa` differs from `AAAAAAAAA` | FR6 | boundary |
 | `code::generate_yields_nine_alphanumerics` | FR6 | behavior |
-| `code::generate_is_exactly_uniform_over_bytes`: a scripted RNG serving each byte value 0 to 255 equally often through `try_fill_bytes` (its other methods panic) gives every one of the 62 characters the same count | NFR14; rfc.md, Code Generator | behavior |
+| `code::generate_is_exactly_uniform_over_bytes`: each byte value 0 to 255 is fed alone, by an RNG that fills every request with it for at most 9 requests and then fails; the accepted values cover all 62 characters, each the same number of times | NFR14; rfc.md, Code Generator | behavior |
 | `code::generate_returns_rng_error`: a failing RNG gives `Err`, with no fallback code | rfc.md, Code Generator | failure |
 | `code::os_codes_are_valid_and_distinct`: 10,000 draws from `OsCodes`, all valid, no repeats | NFR14 | behavior |
 | `create::returns_short_url_on_own_domain`: `https://short.ly/` plus 9 alphanumerics | FR1, FR6 | behavior |
@@ -204,7 +212,7 @@ Integration tests in `src/url-shortener/tests/`: `normalize.rs`, `code.rs`, `cre
 | `create::rng_failure_is_unavailable`: `CodeSource` errors; `Unavailable`, no insert | rfc.md, Code Generator | failure |
 | `create::create_future_is_send`: compile-time `Send` check on `Engine::create`'s future over `MemStore` | rfc.md, Serving Tier | concurrency |
 
-44 tests. The concurrency tests use `std::thread::scope` and a `Barrier` inside `FaultyStore` that gates only each node's first `code_by_hash`, so both lookups miss before either insert, every run.
+44 tests. The concurrency tests use `std::thread::scope` and a `Gate` inside each node's `FaultyStore` that holds only that node's first `code_by_hash`, after its read, so every lookup misses before any insert, every run.
 
 ## Not proven here
 
@@ -241,5 +249,7 @@ cargo test -p url-shortener --no-fail-fast
 - **For the user at plan approval:** the five decisions under Types (6 inserts then UNAVAILABLE, the restart boundary, ASCII host lowercasing, FR5's check order, and the own-domain check on the parsed host with a trailing dot ignored). The RFC doesn't settle any of them.
 
 ## Revision log
+
+- T0: (11/27/26) Created `src/Cargo.toml` (workspace) and `src/Cargo.lock`; the crate `src/url-shortener/` with `Cargo.toml` (rand 0.10.4 with `sys_rng`, sha2 0.11.2, url 2.5.9), `src/lib.rs`, `src/normalize.rs`, `src/code.rs`, `src/store.rs`, `src/create.rs`; tests `tests/normalize.rs` (16), `tests/code.rs` (5), `tests/create.rs` (23), `tests/common/mod.rs`. Every logic body is `todo!("<item>")`, and the three `Arc<S>` forwards are `async move { todo!() }`. Real bodies: `Domain::new` (ASCII-lowercases) and the plain constructors `MemStore::new`, `MonotonicClock::new`, `Engine::new`, the `Default` impls that call them, and the accessors `Domain::as_str`, `NormalizedUrl::as_str`, `UrlHash::as_bytes`, `Code::as_str`, `ShortUrl::as_str`, `ShortUrl::code`. Types changed from the plan: `MemStore::len` is `row_count` (clippy `len_without_is_empty`); `StoreError` and `InsertError` derive `Clone, Copy`; `Default` for `MemStore` and `MonotonicClock`; `generate`'s contract now says one byte per character, used or rejected, which the uniformity test relies on. Test plan change: the uniformity test feeds each byte value alone through a constant RNG instead of a cycling stream, because a stream's per-character counts depend on how many bytes `generate` requests at a time and how many it discards, so a correct generator could fail it. Its RNG serves all three `TryRng` methods instead of panicking on two. Additions within existing rows: `drops_only_default_ports` checks an empty port stays (rfc.md, Normalizer); `length_boundary` checks a 2,048-character, 2,049-byte URL; `deadline_boundary` checks that 100 ms plus 50 ms over two restarts is `Unavailable`; `retryable_errors_restart` also faults the insert and the read-back; `repeat_create_returns_same_code` repeats on a second node. The `url` crate's acceptance of the inputs the tests rely on was checked with a scratch program against url 2.5.9 (empty port, trailing NBSP, `%73hort.ly` and `short.ly.` hosts, bracketed IPv6, the three unparseable inputs). Commands, from `src/`: `cargo fmt -p url-shortener -- --check` exit 0; `cargo clippy -p url-shortener --all-targets` exit 0, warnings only in `src/` (unused stub parameters and fields, `manual_async_fn` on the `Arc` forwards), none in `tests/`; `cargo test -p url-shortener --no-fail-fast` compiled and ran 44 tests: 0 passed, 44 failed, each at a panic starting `not yet implemented` (`normalize` 19, `Engine::create` 17, `Code::parse` 3, `generate` 3, `OsCodes::next_code` 1, `InvalidUrl::fmt` 1). Passed against stubs: none. The lead's record is impl-checks/T0.md.
 
 ## Objection responses
