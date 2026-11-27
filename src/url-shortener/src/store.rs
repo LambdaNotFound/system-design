@@ -115,6 +115,7 @@ impl std::error::Error for InsertError {}
 ///
 /// One mutex covers both keys, so an insert lands both or neither, as the
 /// store's transaction does.
+/// See design-doc/url-shortener/rfc.md, Serving Tier and Data model and storage.
 #[derive(Debug, Default)]
 pub struct MemStore {
     rows: Mutex<Rows>,

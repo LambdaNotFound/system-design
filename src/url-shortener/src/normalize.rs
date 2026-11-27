@@ -54,7 +54,8 @@ pub enum InvalidUrl {
     TooLong { bytes: usize },
     /// The URL's host is the service's own domain or one of its subdomains.
     OwnDomain,
-    /// The `url` crate rejects the normalized form as an absolute URL.
+    /// The normalized form holds an ASCII control character (0x00 to 0x1F, or
+    /// 0x7F), or the `url` crate rejects it as an absolute URL.
     Unparseable,
 }
 
@@ -81,13 +82,21 @@ impl std::error::Error for InvalidUrl {}
 /// FR4, and nothing beyond it: trim leading and trailing space, tab, CR and LF;
 /// ASCII-lowercase the scheme and the host (not the userinfo or the port);
 /// drop port 80 for http and 443 for https; remove one trailing `/` from the
-/// path. The path, query and fragment keep their bytes. The `url` crate
-/// decides acceptance only and never builds the returned form.
+/// path. The path, query and fragment keep their bytes. A form that still
+/// holds an ASCII control character is rejected. The `url` crate decides
+/// acceptance only and never builds the returned form.
 /// See design-doc/url-shortener/requirement.md, FR4, FR5; rfc.md, Normalizer.
 pub fn normalize(raw: &str, own_domain: &Domain) -> Result<NormalizedUrl, InvalidUrl> {
     let form = normal_form(raw).ok_or(InvalidUrl::NotAbsoluteHttp)?;
     if form.len() > MAX_URL_BYTES {
         return Err(InvalidUrl::TooLong { bytes: form.len() });
+    }
+    // The `url` crate strips tab, CR and LF and percent-encodes the other
+    // controls, so it would accept a form it had to repair while these raw
+    // bytes are stored and handed back verbatim (FR2), into a `Location`
+    // header once an HTTP front end exists.
+    if form.bytes().any(|b| b.is_ascii_control()) {
+        return Err(InvalidUrl::Unparseable);
     }
     let parsed = url::Url::parse(&form).map_err(|_| InvalidUrl::Unparseable)?;
     // The parsed host, not the split one, is where a client of the short URL
@@ -193,6 +202,7 @@ fn on_domain(host: &str, domain: &Domain) -> bool {
 pub struct UrlHash([u8; 32]);
 
 impl UrlHash {
+    /// The SHA-256 of `url`'s bytes, so equal URLs (FR9) share one hash.
     pub fn of(url: &NormalizedUrl) -> UrlHash {
         UrlHash(Sha256::digest(url.as_str().as_bytes()).into())
     }

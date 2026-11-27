@@ -13,6 +13,7 @@ const MAX_INSERTS: u32 = 6;
 
 /// Monotonic time since an arbitrary origin. Injected so the create deadline
 /// can be tested without reading the wall clock.
+/// See design-doc/url-shortener/rfc.md, Create Path, Error handling.
 pub trait Clock: Send + Sync {
     fn now(&self) -> Duration;
 }
