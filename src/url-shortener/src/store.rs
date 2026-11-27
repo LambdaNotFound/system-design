@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::code::Code;
 use crate::normalize::{NormalizedUrl, UrlHash};
@@ -46,7 +46,7 @@ impl<S: LinkStore> LinkStore for Arc<S> {
         &self,
         h: &UrlHash,
     ) -> impl Future<Output = Result<Option<(Code, NormalizedUrl)>, StoreError>> + Send {
-        async move { todo!("Arc<LinkStore>::code_by_hash") }
+        S::code_by_hash(self, h)
     }
 
     fn insert(
@@ -55,14 +55,14 @@ impl<S: LinkStore> LinkStore for Arc<S> {
         h: &UrlHash,
         u: &NormalizedUrl,
     ) -> impl Future<Output = Result<(), InsertError>> + Send {
-        async move { todo!("Arc<LinkStore>::insert") }
+        S::insert(self, c, h, u)
     }
 
     fn url_by_code(
         &self,
         c: &Code,
     ) -> impl Future<Output = Result<Option<NormalizedUrl>, StoreError>> + Send {
-        async move { todo!("Arc<LinkStore>::url_by_code") }
+        S::url_by_code(self, c)
     }
 }
 
@@ -81,7 +81,11 @@ pub enum StoreError {
 
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!("StoreError::fmt")
+        f.write_str(match self {
+            StoreError::Retryable => "the store aborted the transaction on a conflict; retry it",
+            StoreError::Timeout => "the store call timed out; a write may have landed",
+            StoreError::Unavailable => "the store is unavailable",
+        })
     }
 }
 
@@ -98,7 +102,10 @@ pub enum InsertError {
 
 impl fmt::Display for InsertError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!("InsertError::fmt")
+        match self {
+            InsertError::CodeTaken => f.write_str("another row holds the code"),
+            InsertError::Store(e) => write!(f, "the insert failed: {e}"),
+        }
     }
 }
 
@@ -126,20 +133,41 @@ impl MemStore {
 
     /// The number of rows held.
     pub fn row_count(&self) -> usize {
-        todo!("MemStore::row_count")
+        self.rows().by_code.len()
+    }
+
+    fn rows(&self) -> MutexGuard<'_, Rows> {
+        // No critical section can panic between its writes, so the rows behind
+        // a poisoned lock are still consistent.
+        self.rows.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 impl LinkStore for MemStore {
     async fn code_by_hash(&self, h: &UrlHash) -> Result<Option<(Code, NormalizedUrl)>, StoreError> {
-        todo!("MemStore::code_by_hash")
+        let rows = self.rows();
+        Ok(rows.by_hash.get(h).map(|&c| {
+            let (_, u) = &rows.by_code[&c];
+            (c, u.clone())
+        }))
     }
 
     async fn insert(&self, c: &Code, h: &UrlHash, u: &NormalizedUrl) -> Result<(), InsertError> {
-        todo!("MemStore::insert")
+        let mut rows = self.rows();
+        // The contract makes a `url_hash` conflict a skip whatever the code, so
+        // it is checked first.
+        if rows.by_hash.contains_key(h) {
+            return Ok(());
+        }
+        if rows.by_code.contains_key(c) {
+            return Err(InsertError::CodeTaken);
+        }
+        rows.by_code.insert(*c, (*h, u.clone()));
+        rows.by_hash.insert(*h, *c);
+        Ok(())
     }
 
     async fn url_by_code(&self, c: &Code) -> Result<Option<NormalizedUrl>, StoreError> {
-        todo!("MemStore::url_by_code")
+        Ok(self.rows().by_code.get(c).map(|(_, u)| u.clone()))
     }
 }

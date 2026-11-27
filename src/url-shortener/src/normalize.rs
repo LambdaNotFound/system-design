@@ -1,5 +1,10 @@
 use std::fmt;
 
+use sha2::{Digest, Sha256};
+
+/// FR5's limit on the normalized form.
+const MAX_URL_BYTES: usize = 2048;
+
 /// The service's own domain, such as `short.ly`, held ASCII-lowercased.
 ///
 /// FR5 rejects a long URL on this domain or any of its subdomains, and FR6
@@ -55,7 +60,17 @@ pub enum InvalidUrl {
 
 impl fmt::Display for InvalidUrl {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!("InvalidUrl::fmt")
+        match self {
+            InvalidUrl::NotAbsoluteHttp => {
+                f.write_str("the long URL is not an absolute http or https URL with a host")
+            }
+            InvalidUrl::TooLong { bytes } => write!(
+                f,
+                "the normalized long URL is {bytes} bytes, over the {MAX_URL_BYTES}-byte limit"
+            ),
+            InvalidUrl::OwnDomain => f.write_str("the long URL is on the shortener's own domain"),
+            InvalidUrl::Unparseable => f.write_str("the long URL does not parse as a URL"),
+        }
     }
 }
 
@@ -70,7 +85,105 @@ impl std::error::Error for InvalidUrl {}
 /// decides acceptance only and never builds the returned form.
 /// See design-doc/url-shortener/requirement.md, FR4, FR5; rfc.md, Normalizer.
 pub fn normalize(raw: &str, own_domain: &Domain) -> Result<NormalizedUrl, InvalidUrl> {
-    todo!("normalize")
+    let form = normal_form(raw).ok_or(InvalidUrl::NotAbsoluteHttp)?;
+    if form.len() > MAX_URL_BYTES {
+        return Err(InvalidUrl::TooLong { bytes: form.len() });
+    }
+    let parsed = url::Url::parse(&form).map_err(|_| InvalidUrl::Unparseable)?;
+    // The parsed host, not the split one, is where a client of the short URL
+    // would land: it undoes percent-encoding and reads `\` as a path separator.
+    if parsed
+        .host_str()
+        .is_some_and(|host| on_domain(host, own_domain))
+    {
+        return Err(InvalidUrl::OwnDomain);
+    }
+    Ok(NormalizedUrl(form))
+}
+
+/// FR4's form of `raw`, or `None` when `raw` has no http(s) scheme, no `//`
+/// authority, or an empty host.
+///
+/// The split is RFC 3986's Appendix B: scheme up to the first `:` that comes
+/// before any `/`, `?` or `#`; authority after `//` up to the next `/`, `?` or
+/// `#`; path up to the next `?` or `#`; the rest, query and fragment, as given.
+fn normal_form(raw: &str) -> Option<String> {
+    let trimmed = raw.trim_matches([' ', '\t', '\r', '\n']);
+
+    let scheme_end = trimmed.find([':', '/', '?', '#'])?;
+    if scheme_end == 0 || !trimmed[scheme_end..].starts_with(':') {
+        return None;
+    }
+    let scheme = trimmed[..scheme_end].to_ascii_lowercase();
+    let default_port = match scheme.as_str() {
+        "http" => "80",
+        "https" => "443",
+        _ => return None,
+    };
+
+    let after_scheme = trimmed[scheme_end + 1..].strip_prefix("//")?;
+    let authority_end = after_scheme
+        .find(['/', '?', '#'])
+        .unwrap_or(after_scheme.len());
+    let (authority, rest) = after_scheme.split_at(authority_end);
+    let path_end = rest.find(['?', '#']).unwrap_or(rest.len());
+    let (path, query_and_fragment) = rest.split_at(path_end);
+
+    // The last `@`, as the `url` crate reads it, so the part lowercased here is
+    // the part it takes for the host.
+    let (userinfo, host_port) = match authority.rfind('@') {
+        Some(at) => authority.split_at(at + 1),
+        None => ("", authority),
+    };
+    let (host, port) = split_host_port(host_port);
+    if host.is_empty() {
+        return None;
+    }
+
+    let mut form = String::with_capacity(trimmed.len());
+    form.push_str(&scheme);
+    form.push_str("://");
+    form.push_str(userinfo);
+    form.push_str(&host.to_ascii_lowercase());
+    if let Some(port) = port.filter(|&port| port != default_port) {
+        form.push(':');
+        form.push_str(port);
+    }
+    form.push_str(path.strip_suffix('/').unwrap_or(path));
+    form.push_str(query_and_fragment);
+    Some(form)
+}
+
+/// Splits `host[:port]`. An IP literal's host runs through its `]`. The port is
+/// everything after the first `:` that follows the host, so a second `:` stays
+/// in it and the `url` crate rejects the URL rather than this split dropping
+/// half of a malformed port.
+fn split_host_port(host_port: &str) -> (&str, Option<&str>) {
+    let host_end = if host_port.starts_with('[') {
+        host_port
+            .find(']')
+            .map_or(host_port.len(), |close| close + 1)
+    } else {
+        host_port.find(':').unwrap_or(host_port.len())
+    };
+    let (host, tail) = host_port.split_at(host_end);
+    match tail.strip_prefix(':') {
+        Some(port) => (host, Some(port)),
+        // Anything else after an IP literal's `]` stays with the host, for the
+        // `url` crate to reject.
+        None => (host_port, None),
+    }
+}
+
+/// Whether `host`, as the `url` crate serialized it, is `domain` or one of its
+/// subdomains. One trailing dot, the DNS root, is ignored.
+fn on_domain(host: &str, domain: &Domain) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    let domain = domain.as_str();
+    host == domain
+        || host
+            .strip_suffix(domain)
+            .is_some_and(|prefix| prefix.ends_with('.'))
 }
 
 /// SHA-256 of a normalized form's bytes: the `url_hash` column, whose unique
@@ -81,10 +194,56 @@ pub struct UrlHash([u8; 32]);
 
 impl UrlHash {
     pub fn of(url: &NormalizedUrl) -> UrlHash {
-        todo!("UrlHash::of")
+        UrlHash(Sha256::digest(url.as_str().as_bytes()).into())
     }
 
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(raw: &str) -> Result<String, InvalidUrl> {
+        normalize(raw, &Domain::new("short.ly")).map(|u| u.0)
+    }
+
+    /// FR4 drops the default port as written, `80` or `443`; a spelling such
+    /// as `080` is an edge case Amendment 11/27/26 gives no rule.
+    #[test]
+    fn only_the_default_port_as_written_is_dropped() {
+        assert_eq!(
+            check("http://a.com:080/x").as_deref(),
+            Ok("http://a.com:080/x")
+        );
+        assert_eq!(
+            check("https://a.com:0443/x").as_deref(),
+            Ok("https://a.com:0443/x")
+        );
+    }
+
+    /// The split never turns a malformed authority into a valid one by
+    /// dropping part of it.
+    #[test]
+    fn malformed_ports_and_ip_literals_stay_unparseable() {
+        for raw in [
+            "http://a.com:80:80/",
+            "http://[::1]x/",
+            "http://[::1]:80:80/",
+        ] {
+            assert_eq!(check(raw), Err(InvalidUrl::Unparseable), "{raw:?}");
+        }
+    }
+
+    /// The host is what follows the last `@`, as the `url` crate reads it, so
+    /// that is the part lowercased.
+    #[test]
+    fn host_follows_the_last_at_sign() {
+        assert_eq!(
+            check("http://A@B@EXAMPLE.com/").as_deref(),
+            Ok("http://A@B@example.com")
+        );
     }
 }
