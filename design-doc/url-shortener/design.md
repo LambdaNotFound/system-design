@@ -94,7 +94,67 @@ This RFC defines a stateless Rust gRPC service over a 3-way replicated Cockroach
 
 Three conditions bound this, the first two accepted in Amendment 11/27/26: NFR9 holds only within CockroachDB's 500 ms clock offset bound, peak store read capacity rests on an unmeasured cache hit rate, and a node whose store reads fail only in part stays in rotation (Failure Modes).
 
-*Diagram: clients, an L4 balancer passing TLS through, service nodes across zones with caches and SQL pools, and CockroachDB across three zones with code and `url_hash` index ranges, three replicas and a leaseholder each. Arrows: create commits across a code range and an index range; resolve goes cache, then leaseholder.*
+Creates and resolves take these paths from the client to the leaseholders:
+
+```mermaid
+flowchart TB
+  clients(["Clients, no login (FR1)"]):::external
+
+  subgraph region [Region, zones A B C]
+    lb{{"L4 balancer, TLS passed through"}}
+
+    subgraph svc [Service node ×21]
+      server("tonic server<br/>Create, Resolve, TLS ends here")
+      cache[("moka cache<br/>hits only")]
+      rpool("strong-read pool")
+      cpool("create SQL pool")
+    end
+
+    subgraph crdb [CockroachDB]
+      subgraph coderange [code range]
+        code_l[("leaseholder<br/>zone A")]:::leader
+        code_b[("replica<br/>zone B")]
+        code_c[("replica<br/>zone C")]
+      end
+      subgraph idxrange [url_hash index range]
+        idx_l[("leaseholder<br/>zone B")]:::leader
+        idx_a[("replica<br/>zone A")]
+        idx_c[("replica<br/>zone C")]
+      end
+    end
+  end
+
+  clients ==>|gRPC over TLS| lb
+  lb ==>|TCP| server
+  server -->|R1. get code, a hit returns the URL| cache
+  server -->|R2. on a miss| rpool
+  rpool -->|R3. strong read by code| code_l
+  server -->|Create| cpool
+  cpool -->|C1. read url_hash, C2. write index key, C3. read back url_hash| idx_l
+  cpool -->|C2. write row, C3. read row| code_l
+  code_l -.->|Raft| code_b
+  code_l -.->|Raft| code_c
+  idx_l -.->|Raft| idx_a
+  idx_l -.->|Raft| idx_c
+
+  classDef default fill:#f8fafc,stroke:#475569,color:#1e293b
+  classDef leader fill:#f8fafc,stroke:#1e293b,stroke-width:3px,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  linkStyle 2,3,4 stroke:#16a34a,color:#16a34a
+  linkStyle 5,6,7 stroke:#2563eb,color:#2563eb
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+  style svc fill:#f8fafc,stroke:#94a3b8,color:#475569
+  style crdb fill:#f8fafc,stroke:#94a3b8,color:#475569
+  style coderange fill:#f1f5f9,stroke:#cbd5e1,color:#475569
+  style idxrange fill:#f1f5f9,stroke:#cbd5e1,color:#475569
+```
+
+- **Blue (C1 to C3):** create. C2 is one transaction that commits across both ranges.
+- **Green (R1 to R3):** resolve.
+- **Thick arrows:** the ingress both RPCs share. **Dashed:** Raft replication from each leaseholder.
+- **Thick outline:** a range's leaseholder.
+- **Placement:** one range of each kind stands for many, and the leaseholder zones and one replica per zone are one example placement.
+- **Gray:** outside the service.
 
 ### API
 
@@ -470,6 +530,8 @@ SHA-256:      n^2 / 2^257 = (1.825e11)^2 / 2.3e77 = 1.4e-55
 - editorial: adopted
 - A1.1: amended for Amendment 11/27/26. Scope: Out of Scope adds the storage cluster's provisioning, configuration, deployment, load testing, operation, license and live wiring, with the schema, `LinkStore` and URL-gated integration tests in; Overview says the operator runs the cluster; Data model's con, the clock and license failure modes and the Resolve Path deadline point to Out of Scope; Work Breakdown Task 4 loses the local cluster and the license blocker, the load test is removed, and Deployment (now Task 7) keeps only its service-side settings, blocked on the external cluster. NFR2: Estimates' request rates count repeat creates inside NFR2. Decisions: Open Questions 1 to 8 closed, their surviving consequences moved to Estimates (URL size, growth past NFR6, hit rate), the Overview's conditions, Normalizer (FR4 edge cases), Alternatives (keyed hash ruled out by C6, shared cache) and Metrics (NFR4 at the service node); Problem Statement's keyed-hash clause; one new Open Question on whether deploying the service stays in scope. References: the Licensing FAQs line. Evidence: a row for the amendment, and the rows that named Task 7, Task 8 or Task 4's local cluster. FR and NFR rows unchanged. Words 3,971 of 4,000.
 - A1.2: answered A1.1-1 to A1.1-3, all accepted. Out of Scope adds deploying the service tier with the settings NFR10 assumes of its deployer; Open Questions removed; Work Breakdown drops Task 7 and names the health port in Task 6; Overview names the deployer; Data model cites NFR2; Failure Modes attributes the balancer, service certificate rotation, telemetry tracking and store certificate reload to the deployer or the cluster's operator; Metrics splits the operator's store-side signals from the service's; Evidence's amendment row carries the service-tier clause and the old Q3. FR and NFR rows unchanged. Words 3,934 of 4,000.
+- diagram: embedded (Mermaid, from diagrams/architecture.md)
+- diagram: legend fitted to budget. Overview only: the lead sentence and the legend bullets after the Mermaid block are rewritten, dropping the NFR7, NFR9, NFR10 and NFR12 claims, the read-back rule and the schema mapping that the Overview, Data model and Create Path already state; the Mermaid block is unchanged. Words 3,965 of 4,000.
 
 ## Objection responses
 
