@@ -342,6 +342,8 @@ Node A gets `HTTP://Example.com/menu/`, normalizes it to `http://example.com/men
 
 ### Store and uniqueness
 
+**Chosen:** CockroachDB, one `links` table keyed by code with a unique index on the URL's hash.
+
 - **Sharded Postgres, partitioned by code.** Pro: a familiar engine, with cheap local unique indexes and no distributed commit. Con: a shard's index sees only its own rows, so two shards could each take a URL (NFR7).
 - **Co-located keys: the code's first 2 characters are a keyed hash of the URL, naming one of 3,844 shards.** Pro: a URL and its code share a shard, so a single-shard Postgres transaction enforces both constraints. Con: the shard count is baked into every code forever (NFR11), the hash key is a permanent secret whose leak exposes 2 characters of every code (NFR14), and per-shard replication and failover for NFR8 and NFR10 are built by hand, to save a commit that fits in NFR5.
 - **DynamoDB.** Pro: no nodes to run; `TransactWriteItems` commits a code item and a URL item atomically under `attribute_not_exists` conditions, and strongly consistent reads give NFR9. Con: no requirement rules it out; it ties the store to one cloud, and each transactional write costs two. The closest call here, it flips if the service runs on AWS and the team won't operate a database.
@@ -349,11 +351,15 @@ Node A gets `HTTP://Example.com/menu/`, normalizes it to `http://example.com/men
 
 ### Code generation
 
+**Chosen:** 9 random characters from the OS's CSPRNG, with the insert's constraints catching collisions.
+
 - **Keyed hash with probing.** Pro: the code is 9 base62 characters of HMAC(k, url ‖ i), probing i = 0, 1, … past slots other URLs hold, sound because nothing is deleted (FR8). One conditional insert on one key holds FR3 and NFR11, with no URL index (67 TB less replicated), no two-range commit, on any store with per-key compare-and-set. Con: NFR14 holds only while k, present on every create node, stays secret. A leak makes every code computable from its URL for good: NFR11 forbids reissue, and FR3 needs every key ever used to find old URLs, so no key is ever retired. It would win on cost, but Amendment 11/27/26 reads C6 as ruling it out.
 - **Counter under a keyed permutation.** Pro: never collides, and codes look random without the key. Con: the key is a permanent secret whose leak makes every code computable from its counter, beyond repair by reissue (NFR11, NFR14).
 - **Pre-generated key service.** Pro: create never meets a collision. Con: one more stateful service that creates depend on (NFR10), to save 0.08 retries a second that the primary key already catches.
 
 ### Resolve path
+
+**Chosen:** A per-node cache of hits, then a strong read at the code's leaseholder, the only source of NOT_FOUND.
 
 - **Shared cache tier (Redis or Memcached).** Pro: one copy of the hot set across nodes, so warm links hit more often. Con: a network hop and a failure domain on every resolve, to fix a hit rate nobody has measured; it flips if h proves too low.
 - **Negative cache or Bloom filter of issued codes.** Pro: misses never reach the store. Con: without synchronous fan-out on every create, a node can't know a code another committed a millisecond ago, so it answers NOT_FOUND for a live link (NFR9).
