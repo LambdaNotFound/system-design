@@ -6,6 +6,7 @@
 - Sections: what each of the four sections holds
 - Rules: wording, citations, labels, conflicts, and IDs
 - Scoping record: its template, progress lines and sections
+- Interview log: its template and how each question is written
 
 The requirement doc, `design-doc/<slug>/requirement.md`, is what downstream work builds on. `/scope-problem` writes it, and `/new-design`, `/review-design` and `/implement-design` read it where it is. A signed-off doc that meets this spec can be treated as the user's own words. It is a quality bar, not a gate: a skill handed a draft, an informal doc, or no doc at all should still run, say so, and name the gaps rather than guess past them.
 
@@ -67,13 +68,6 @@ Create it from this template. Keep the section headings and the table columns ex
 Mode: interview
 Origin: scope-problem <MM/DD/YY>
 
-## Questions asked
-
-| # | Date | Question | Answer |
-| --- | --- | --- | --- |
-| F1 | 11/09/26 | What are we trying to change or build? | A rate limiter in front of the public API. |
-| 2.3 | 11/09/26 | Is the gap the retry count, or that nobody is told after the third? Default: the second. | 3: yes |
-
 ## Round plan
 
 | Round | Theme | State |
@@ -114,7 +108,7 @@ Origin: scope-problem <MM/DD/YY>
 ## Humanizer
 ```
 
-The rows shown are examples of the format; a new record starts with empty tables. Question numbers are `F1` to `F5` for the frame and `<round>.<number>` after that.
+The rows shown are examples of the format; a new record starts with empty tables.
 
 ### Header lines
 
@@ -138,7 +132,6 @@ When work goes back to an earlier phase and the doc changes, that phase's line a
 
 ### Sections
 
-- **Questions asked:** every question and its answer, logged as soon as it is answered, the frame questions included.
 - **Round plan:** the phase 3 rounds by theme, written before round 1 is asked. State is `done` when the round has closed, `cut` when the user dropped it, and empty until then. In `freeform` mode the table stays empty.
 - **Coverage:** one row per line of the coverage list, with its state: `settled`, `defaulted`, `assumed`, or `collapsed` with the reason.
 - **Evidence:** one row per claim, written as it is read. The label is `observed`, `inferred` or `assumed`.
@@ -149,3 +142,41 @@ When work goes back to an earlier phase and the doc changes, that phase's line a
 - **Humanizer:** the date, the sections changed, and the lines kept original.
 
 When an artifact investigation ran, a third file sits beside the doc and the record: `investigation.md`, with its draft requirement doc, evidence, and open questions, one dated section per run. The investigating agent alone writes that file, and `/scope-problem` folds what holds into the doc and the record.
+
+## Interview log
+
+`scoping-interview.md`, beside the record, holds every question scoping asked and the user's answer to it, so the user can follow the interview in one place. `/scope-problem` alone writes it: the user answers in the conversation or by annotating the file, and the answer is copied in. Downstream skills may read it for context; nothing in it binds them.
+
+Create it from this template:
+
+```markdown
+# Scoping interview: <title>
+
+Scoping record: design-doc/<slug>/scoping.md
+
+## Frame
+
+### F1
+Question: What are we trying to change or build?
+Asked: 11/09/26
+Answer: A rate limiter in front of the public API. (11/09/26)
+
+## Round 1 of 6: Goal and users
+
+### 1.1
+Question: The scheduler already retries three times (`scheduler.rs:141`). Is the gap the retry count, or that nobody is told after the third?
+Default: the second.
+Asked: 11/09/26
+Answer: open
+
+### 1.4
+Question: If the store is down, fail open or fail closed?
+Options: fail open, costs over-limit traffic during the outage; fail closed, costs every client's requests.
+Asked: 11/09/26
+Answer: fail open. (11/09/26)
+```
+
+- One `## ` section per stage: `Frame`, then `Round <n> of <total>: <theme>` as the round plan names it, written when the round is asked. A question asked outside a round (a follow-up to a frame answer, a conflict in the sweep) goes under the section it came from.
+- One `### ` entry per question, numbered `F1` to `F5` for the frame and `<round>.<number>` after that; a follow-up takes the next free number in its section, such as `F6`. A dialog question continues its round's numbering and lists its options with what each costs on an `Options:` line.
+- `Question:`, `Asked:` and `Answer:` are plain `Key: value` lines, with no bold. `Default:` appears when the question carried one. `Answer:` reads `open` until the user answers, then the answer in the user's words with its date. When a later answer changes an earlier one, the earlier entry keeps its answer and adds `Revised by: <number>`.
+

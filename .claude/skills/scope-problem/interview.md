@@ -36,8 +36,8 @@ A plan always ends with the Trade-offs and Walk-back rounds. Write the plan into
 
 Open each round with its number, the plan's length and its theme ("Round 4 of 6: failure and correctness"). A round has two halves:
 
-1. **Open questions, in plain text.** Three to six numbered questions, each led by what you already found and carrying a proposed default. End the turn there and take the answers, shorthand included.
-2. **Trade-offs, in a dialog.** A question is a trade-off when every answer costs something against another requirement or another answer. Put the round's trade-offs, including the ones the answers just opened, to the user with `AskUserQuestion`: at most four a dialog, two to four options each, your recommendation first, and each option's description saying what it costs. The user may see only the dialog, so each question names the behavior and the rows it touches in full. A round with no trade-off has no dialog.
+1. **Open questions, in plain text.** Three to six numbered questions, each led by what you already found and carrying a proposed default. Write the round's heading and its questions into the interview log, each with `Answer: open`, and tell the user the log has them. End the turn there and take the answers, shorthand included, then copy each into the log.
+2. **Trade-offs, in a dialog.** A question is a trade-off when every answer costs something against another requirement or another answer. Put the round's trade-offs, including the ones the answers just opened, to the user with `AskUserQuestion`: at most four a dialog, two to four options each, your recommendation first, and each option's description saying what it costs. The user may see only the dialog, so each question names the behavior and the rows it touches in full. A round with no trade-off has no dialog. Each dialog question goes into the log too, with its options and the one the user picked.
 
 Check whether a source answers a question before you ask it. A round left with fewer than three questions merges into the next one: never pad a round to fill the plan.
 
@@ -46,7 +46,7 @@ Check whether a source answers a question before you ask it. A round left with f
 When a round's answers are in the doc, look for what the sweep and the fresh readers would find, while the user is still in the conversation:
 
 - **Clashes:** each row against every other row and against the `Out of scope:` line, by the list in [sign-off.md](sign-off.md), phase 6, step 1.
-- **Gaps:** walk each functional requirement as a scenario and ask what the doc says when the input is invalid, when the request repeats, when two arrive at once, when the thing it acts on has changed state (disabled, deleted, expired), and at each limit an NFR sets. Then check that every answer in Questions asked has reached a row.
+- **Gaps:** walk each functional requirement as a scenario and ask what the doc says when the input is invalid, when the request repeats, when two arrive at once, when the thing it acts on has changed state (disabled, deleted, expired), and at each limit an NFR sets. Then check that every answer in the interview log has reached a row.
 
 Keep a finding only when it leaves a behavior the user would notice, or a bar the design must meet, open to two readings. How to meet a bar is the design's to decide. What you keep opens the next round: a clash or a gap with real options goes into that round's dialog, and the rest become its numbered questions. Log each clash in the Conflicts table with the decision.
 

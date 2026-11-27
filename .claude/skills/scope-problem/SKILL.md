@@ -31,13 +31,14 @@ Read each one when its line says to:
 They live in `design-doc/<slug>/`. The files are the whole state, and each has one writer:
 
 - `requirement.md` is the requirement doc. You alone write it until sign-off. Rewrite it as understanding changes so it always reads as a clean draft, never a patch trail.
-- `scoping.md` is the scoping record: everything that is not the doc. You alone write it. Its header carries the progress lines that Resuming reads.
-- `investigation.md` exists only when the artifact investigator ran, and it alone writes it. Fold what holds into the other two files, note each folded section under Evidence, and never edit it.
+- `scoping.md` is the scoping record: everything that is not the doc or the interview log. You alone write it. Its header carries the progress lines that Resuming reads.
+- `scoping-interview.md` is the interview log: every question you ask and the user's answer to it, round by round. You alone write it; the user answers in the conversation or by annotating the file, and you copy each answer in. It is how the user tracks the interview, so keep it current.
+- `investigation.md` exists only when the artifact investigator ran, and it alone writes it. Fold what holds into the doc and the record, note each folded section under Evidence, and never edit it.
 
 These rules hold in every phase:
 
-- End every turn by updating the doc and the record and telling the user what changed in the doc.
-- Log each question and its answer under Questions asked as soon as it is answered, the frame questions included.
+- End every turn by updating the doc, the record and the interview log, and telling the user what changed in the doc.
+- Write each question into the interview log when you ask it, with `Answer: open`, and its answer as soon as it is given, the frame questions and dialog questions included.
 - Add a progress line to the record when its phase is finished. When work goes back to an earlier phase and the doc changes, delete that phase's progress line and every line after it, so the later checks run again on the new text. A row the phase 6 sweep adds is the exception: `Reader test:` stays, and the final check reads the new row ([sign-off.md](sign-off.md)).
 - Dates are `MM/DD/YY` (`date +%m/%d/%y`).
 - Commit only when the user asks (CLAUDE.md has the format). No agent you dispatch commits.
@@ -57,10 +58,10 @@ The files are the checkpoint; no conversation context is needed. Read this file 
 
 | Missing line | Resume at |
 | --- | --- |
-| `Frame:` | Phase 1. Re-read Questions asked and ask only what it does not answer. With `Origin: investigation` in the record, ask what the draft's Open questions raise and what its `(assumed)` lines need confirmed. |
+| `Frame:` | Phase 1. Re-read the interview log and ask only what it does not answer, starting with its open questions. With `Origin: investigation` in the record, ask what the draft's Open questions raise and what its `(assumed)` lines need confirmed. |
 | `Grounded:` | Phase 2. |
 | `Exit check:` | "After phase 2". |
-| `Covered:` | Phase 3. Re-read Questions asked so you do not re-ask, and continue at the first round in the record's Round plan that is not done. With no plan there, make one first. |
+| `Covered:` | Phase 3. Re-read the interview log so you do not re-ask, and continue at the first round in the record's Round plan that is not done. With no plan there, make one first. |
 | `Decomposed:` | Phase 4. |
 | `Reader test:` | Phase 5. |
 | `Swept:` | Phase 6, step 1. |
@@ -93,7 +94,7 @@ Then invite the dump explicitly: everything they have, unorganized (background, 
 When they answer, in this order:
 
 1. Restate the problem in your own words and get the restatement corrected.
-2. Create the requirement doc and the record from the spec: sort what you know into the doc's sections and log every gap.
+2. Create the requirement doc, the record and the interview log from the spec: sort what you know into the doc's sections, log every gap, and write the frame questions and their answers into the log.
 3. Add the system to the Designs table in the root `README.md`, and remove the "None yet" line if it's there: `| [System Name](design-doc/<slug>/) | Scoping | MM/DD/YY | — |`. If the system already has a row, leave it as it is.
 4. If their answers say the requirements already live in artifacts that nobody has written down (an existing system whose real guarantees are the question, a spec, an upstream contract), **offer** an artifact investigation and wait for the answer. The investigator (prompt A) writes `investigation.md`, a grounded draft with its evidence. Fold it into the doc and the record, then interview against it. Never dispatch it on your own judgment: a draft-first session and an interview-first session are different shapes, and the choice is theirs.
 5. Add `Frame: <date>` to the record.

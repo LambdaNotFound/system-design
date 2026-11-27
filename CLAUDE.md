@@ -17,6 +17,7 @@ scripts/            check-skills (lint) · eval-skills (runs the eval cases) ·
 concepts/           <slug>.md notes on building blocks and theory, linked from the designs;
                     <slug>/ holds the implementation loop's files when a concept has a crate
 design-doc/<slug>/  requirement.md is the signed-off requirements; scoping.md is its working record;
+                    scoping-interview.md logs the scoping questions and answers;
                     design.md is the RFC with its loop state; review.md is the review ledger;
                     rfc.md is the exported RFC; diagrams/ holds its Excalidraw drawings;
                     deck/ holds its slides (deck.md; deck.pdf is a build output);

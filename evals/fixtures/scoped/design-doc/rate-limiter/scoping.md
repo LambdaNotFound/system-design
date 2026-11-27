@@ -12,16 +12,15 @@ Swept: 11/09/26
 Humanized: 11/09/26
 Final check: 11/09/26
 
-## Questions asked
+## Round plan
 
-| # | Date | Question | Answer |
-| --- | --- | --- | --- |
-| F1 | 11/09/26 | What are we trying to change or build? | A per-client rate limiter in front of the public API. |
-| F2 | 11/09/26 | Who is it for, and who else is affected? | API clients; the on-call operators. |
-| F3 | 11/09/26 | What does done look like? | A client over its limit gets 429s and nobody else slows down. |
-| F4 | 11/09/26 | Anything that must or must not be used? | No new datastore beyond Redis, which we already run. |
-| F5 | 11/09/26 | Anything I should read first? | Nothing. |
-| 2.1 | 11/09/26 | If the store is down, fail open or fail closed? Default: open. | 1: open |
+| Round | Theme | State |
+| --- | --- | --- |
+| 1 | Goal and users | done |
+| 2 | Failure behavior | done |
+| 3 | Scale and performance | done |
+| 4 | Trade-offs | done |
+| 5 | Walk-back | done |
 
 ## Coverage
 

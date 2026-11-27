@@ -6,6 +6,7 @@ One folder per system, named by its slug:
 design-doc/url-shortener/
 ├── requirement.md                    the signed-off requirements
 ├── scoping.md                        the working record behind them
+├── scoping-interview.md              every scoping question and your answer, round by round
 ├── design.md                         the RFC, with the design loop's state below its marker
 ├── review.md                         the review ledger: loop rounds and on-demand reviews
 ├── loop.md                           your decisions during the loop, when there were any
