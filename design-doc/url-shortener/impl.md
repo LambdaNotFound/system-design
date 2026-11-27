@@ -80,6 +80,8 @@ pub struct OsCodes;
 impl CodeSource for OsCodes { /* ... */ }
 #[derive(Debug, PartialEq, Eq)]
 pub struct RngUnavailable;
+impl std::fmt::Display for RngUnavailable { /* ... */ }
+impl std::error::Error for RngUnavailable {}
 
 // ---- Create protocol (rfc.md, Create Path; Serving Tier's store boundary) ----
 
@@ -99,6 +101,7 @@ impl<S: LinkStore> LinkStore for std::sync::Arc<S> { /* forwards */ }
 pub enum StoreError { Retryable, Timeout, Unavailable }          // departs: no CodeTaken
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InsertError { CodeTaken, Store(StoreError) }
+// StoreError and InsertError: Display, one distinct text per variant, and std::error::Error.
 
 /// In-memory `LinkStore`: one mutex over both maps, so an insert lands both keys or neither.
 #[derive(Debug, Default)]
@@ -133,6 +136,10 @@ pub enum CreateError {
     HashCollision,         // INTERNAL: a url_hash row holds a different URL (FR9)
     Unavailable,           // UNAVAILABLE with RetryInfo, safe to retry by FR3
 }
+impl std::fmt::Display for CreateError { /* one distinct text per variant */ }
+impl std::error::Error for CreateError {}
+
+#[derive(Debug)]  // over S, C, K that are Debug
 
 pub struct Engine<S, C = OsCodes, K = MonotonicClock> { /* store, codes, clock, domain */ }
 impl<S: LinkStore, C: CodeSource, K: Clock> Engine<S, C, K> {
@@ -151,6 +158,7 @@ Departures from the RFC's sketches, each with its reason:
 - **Async kept.** A sync trait would be simpler to test. Kill reason: the trait's consumers, the CockroachDB store and the `tonic` handlers (LLD2), are async, and a sync engine would block a runtime worker for every store round trip. The tests drive the futures with a std-only `block_on` in `tests/common/` (Dependencies).
 - **`rand::TryCryptoRng` at the crate root** was marked assumed in design.md's evidence table. Checked at the tests stage: rand 0.10.4, which `Cargo.lock` pins, re-exports `rand_core::{TryCryptoRng, TryRng}` at its root (src/lib.rs line 59) and `getrandom::SysRng` as `rand::rngs::SysRng` under `sys_rng` (src/rngs/mod.rs line 119), so the bound stays as sketched.
 - **`MemStore::row_count`, not `len`.** Clippy's `len_without_is_empty` flags a public `len` without `is_empty`, which `-D warnings` turns into a failed check. The rename adds no API, where an `is_empty` would.
+- **`Display` and `std::error::Error` on every error type, `Debug` on `Engine`** (tests round 1, T1-7). A caller logs these and puts them behind `?` into a boxed error; `InvalidUrl` already had both. `Engine`'s `Debug` is derived, so it exists only when the store, code source and clock are `Debug`.
 - **Derives and `Default`s.** `StoreError` and `InsertError` are `Clone, Copy` so a test store can hold one in its script and return it. `MemStore` and `MonotonicClock` implement `Default` for clippy's `new_without_default`. `Domain` derives `Clone, Debug, PartialEq, Eq`.
 
 Behavior the RFC leaves open, decided here for plan approval:
@@ -158,12 +166,12 @@ Behavior the RFC leaves open, decided here for plan approval:
 1. **Attempts.** The RFC says "generate a new code and go to 2, at most 5 times". Read as: the first code plus at most 5 new ones, so at most 6 inserts per create. design.md's R1-11 speaks of a create's "5 retries". When the read-back finds no row after the 6th insert, the create returns `Unavailable`. The RFC doesn't say what happens then; UNAVAILABLE matches its Error handling paragraph, since FR3 makes the client's retry safe.
 2. **Restarts.** `Retryable` or `Timeout` from any store call restarts at phase 1 while less than 150 ms have passed since the create began; at 150 ms or later the create returns `Unavailable`. `StoreError::Unavailable` returns `Unavailable` without a restart. A restart doesn't reset the attempt count.
 3. **Host lowercasing is ASCII.** FR4 says "host lowercased", and the RFC splits with RFC 3986's Appendix B, whose case rule (6.2.2.1, cited in design.md) covers ASCII. A non-ASCII host keeps its bytes, under Amendment 11/27/26's decision on Q7 that FR4 gets no further edge-case rules. Userinfo and port are not host, so their case stays.
-4. **FR5's checks run in this order**, and an input that breaks more than one rule gets the first reason: scheme absent or not http/https, or no authority (`NotAbsoluteHttp`); normalized form over 2,048 bytes (`TooLong`); rejected by `url::Url::parse` (`Unparseable`); host on the own domain (`OwnDomain`). Tests pin only single-rule inputs.
+4. **FR5's checks run in this order**, and an input that breaks more than one rule gets the first reason: scheme absent or not http/https, no authority, or an authority whose host is empty, as in `http:///x`, `https://` and `http://:80/` (`NotAbsoluteHttp`, tests round 1, T1-3: an absolute http URL names a host); normalized form over 2,048 bytes (`TooLong`); rejected by `url::Url::parse` (`Unparseable`); host on the own domain (`OwnDomain`). Tests pin only single-rule inputs.
 5. **The own-domain check reads the host `url` parses**, so a percent-encoded or IDNA-mapped spelling of the domain is caught. The check also ignores one trailing dot. This is acceptance only: the stored form stays FR4's output.
 
 ## Test plan
 
-Integration tests in `src/url-shortener/tests/`: `normalize.rs`, `code.rs`, `create.rs`, and `common/mod.rs` (a `block_on`, a `ManualClock`, `ScriptedCodes`, a single-use `Gate` that panics after 10 s instead of hanging when a node never arrives, `expect_crash` and `join`, which pass on any panic but the scripted crash unchanged, and a `FaultyStore`, one node's view of a shared `MemStore`, that can gate a lookup, fail a call, drop or land an insert while reporting an error, crash after an insert lands, return a forged row, advance the clock on a failing call, and count calls). The own domain in every test is `short.ly`. Tests write the brief's numbers (2,048, 9, 150 ms, 5) as literals, never through the crate's constants.
+Integration tests in `src/url-shortener/tests/`: `normalize.rs`, `code.rs`, `create.rs`, and `common/mod.rs` (a `block_on`, a `ManualClock`, `ScriptedCodes`, a single-use `Gate` that panics after 10 s instead of hanging when a node never arrives, `expect_crash` and `join`, which pass on any panic but the scripted crash unchanged, and a `FaultyStore`, one node's view of a shared `MemStore`, that can gate a lookup, fail a call, drop or land an insert while reporting an error, crash after an insert lands, return a forged row, advance the clock on a failing call, and count calls). The own domain is `short.ly`, except in the two tests that set it to `sho.rt` to show it is not fixed. Tests write the brief's numbers (2,048, 9, 150 ms, 5) as literals, never through the crate's constants.
 
 | Test | Proves | Kind |
 | --- | --- | --- |
@@ -175,22 +183,24 @@ Integration tests in `src/url-shortener/tests/`: `normalize.rs`, `code.rs`, `cre
 | `normalize::keeps_path_query_fragment_bytes`: `%7e`, `%2F`, mixed case untouched | FR4 | behavior |
 | `normalize::ip_literal_host_and_port`: `http://[FE80::1]:80/` becomes `http://[fe80::1]` | FR4 | boundary |
 | `normalize::equal_forms_compare_equal`: variants differing only in FR4's rules are equal; differing in path case, query, fragment or percent-encoding are not | FR9 | behavior |
-| `normalize::rejects_non_http`: ftp, mailto, `javascript:`, no scheme, `//a.com`, `http:a.com`, empty, whitespace only | FR5 | failure |
+| `normalize::rejects_non_http`: ftp, mailto, `javascript:`, no scheme, `//a.com`, `http:a.com`, empty, whitespace only, an empty host (`http:///x`, `http:///evil.example/p`, `https://`, `http://:80/`, `http://user@/x`) | FR5 | failure |
 | `normalize::length_boundary`: normalized 2,048 bytes accepted, 2,049 is `TooLong { bytes: 2049 }` | FR5 | boundary |
 | `normalize::length_measured_after_normalization`: raw input over 2,048 bytes that normalizes to 2,048 (whitespace, `:80`, trailing slash) is accepted | FR5 | boundary |
 | `normalize::rejects_unparseable`: space in host, port 99999 | FR5 | failure |
-| `normalize::rejects_own_domain_and_subdomains`: `short.ly`, `SHORT.LY`, `a.b.short.ly`, with userinfo, with a port, with a trailing dot, percent-encoded `%73hort.ly` | FR5 | failure |
+| `normalize::rejects_own_domain_and_subdomains`: `short.ly`, `SHORT.LY`, `a.b.short.ly`, with userinfo, with a port, with a trailing dot, percent-encoded `%73hort.ly`, the backslash form `http://short.ly\@evil.example/` | FR5 | failure |
+| `normalize::own_domain_is_the_given_one`: with `sho.rt` as the own domain, `sho.rt`, a subdomain and an uppercase spelling with a port are rejected; `short.ly`, `evilsho.rt`, `sho.rt.evil.example` accepted | FR5 | behavior |
 | `normalize::accepts_lookalike_domains`: `notshort.ly`, `short.ly.evil.example`, `evil.example/short.ly` | FR5 | boundary |
 | `normalize::rejection_reasons_are_distinct`: each variant's Display is non-empty and differs from the others | FR5 | behavior |
 | `normalize::url_hash_is_sha256_of_normalized_form`: against a vector computed with `shasum -a 256` | rfc.md, Data model and storage | behavior |
 | `code::parse_boundaries`: 9 alphanumerics accepted; 8, 10, `-`, non-ASCII rejected; `aaaaaaaaa` differs from `AAAAAAAAA` | FR6 | boundary |
-| `code::generate_yields_nine_alphanumerics` | FR6 | behavior |
+| `code::generate_yields_nine_alphanumerics`: 1,000 draws over `SysRng`, all valid, no repeats | FR6 | behavior |
 | `code::generate_is_exactly_uniform_over_bytes`: each byte value 0 to 255 is fed alone, by an RNG that fills every request with it for at most 9 requests and then fails; the accepted values cover all 62 characters, each the same number of times | NFR14; rfc.md, Code Generator | behavior |
 | `code::generate_returns_rng_error`: a failing RNG gives `Err`, with no fallback code | rfc.md, Code Generator | failure |
-| `code::os_codes_are_valid_and_distinct`: 10,000 draws from `OsCodes`, all valid, no repeats | NFR14 | behavior |
+| `code::os_codes_are_valid_and_distinct`: 10,000 draws from `OsCodes`, all valid, no repeats, and each of the 9 positions takes all 62 characters | NFR14 | behavior |
 | `create::returns_short_url_on_own_domain`: `https://short.ly/` plus 9 alphanumerics | FR1, FR6 | behavior |
+| `create::uses_the_engine_domain`: an engine on `sho.rt` returns `https://sho.rt/` plus the code, rejects `http://a.sho.rt/x` as `OwnDomain`, and stores `http://short.ly/x` | FR1, FR5, FR6 | behavior |
 | `create::stores_normalized_form`: `url_by_code` returns `normalize(raw)`, not the raw input | FR2 | behavior |
-| `create::repeat_create_returns_same_code` | FR3 | behavior |
+| `create::repeat_create_returns_same_code`: on the same node and another; one code drawn and one insert in all, none by the second node | FR3 | behavior |
 | `create::equal_urls_share_a_code`: `HTTP://Example.com:80/menu/` and `http://example.com/menu` | FR3, FR9 | behavior |
 | `create::unequal_urls_get_distinct_codes`: path case differs | FR9 | behavior |
 | `create::invalid_url_never_reaches_store`: `Invalid(..)`, zero store calls | FR5 | failure |
@@ -207,12 +217,13 @@ Integration tests in `src/url-shortener/tests/`: `normalize.rs`, `code.rs`, `cre
 | `create::hash_collision_in_read_back_fails_closed`: the read-back returns a row with another URL; `HashCollision` | FR9 | failure |
 | `create::retryable_errors_restart`: `Retryable` then `Timeout` on the lookup, then success | FR1; rfc.md, Create Path | failure |
 | `create::deadline_boundary`: a restart decided at 149 ms elapsed proceeds; one decided at 150 ms returns `Unavailable` | NFR5 | boundary |
-| `create::store_unavailable_fails_fast`: `Unavailable` on the lookup; `Unavailable` after one store call | NFR10 | failure |
+| `create::store_unavailable_fails_fast`: `Unavailable` on the lookup, the insert or the read-back; `Unavailable` with no store call after it | NFR10 | failure |
 | `create::attempt_limit`: 5 taken codes then a free one succeeds; 6 taken codes is `Unavailable`, and a 7th is never drawn | rfc.md, Create Path | boundary |
 | `create::rng_failure_is_unavailable`: `CodeSource` errors; `Unavailable`, no insert | rfc.md, Code Generator | failure |
+| `create::errors_and_engine_are_loggable`: `CreateError`, `StoreError`, `InsertError` and `RngUnavailable` are `std::error::Error + Send + Sync + 'static`, each variant's text non-empty and distinct within its type; `Engine<MemStore>` is `Debug` | rfc.md, API and Create Path | behavior |
 | `create::create_future_is_send`: compile-time `Send` check on `Engine::create`'s future over `MemStore` | rfc.md, Serving Tier | concurrency |
 
-44 tests. The concurrency tests use `std::thread::scope` and a `Gate` inside each node's `FaultyStore` that holds only that node's first `code_by_hash`, after its read, so every lookup misses before any insert, every run.
+47 tests. The concurrency tests use `std::thread::scope` and a `Gate` inside each node's `FaultyStore` that holds only that node's first `code_by_hash`, after its read, so every lookup misses before any insert, every run.
 
 ## Not proven here
 
@@ -251,5 +262,14 @@ cargo test -p url-shortener --no-fail-fast
 ## Revision log
 
 - T0: (11/27/26) Created `src/Cargo.toml` (workspace) and `src/Cargo.lock`; the crate `src/url-shortener/` with `Cargo.toml` (rand 0.10.4 with `sys_rng`, sha2 0.11.2, url 2.5.9), `src/lib.rs`, `src/normalize.rs`, `src/code.rs`, `src/store.rs`, `src/create.rs`; tests `tests/normalize.rs` (16), `tests/code.rs` (5), `tests/create.rs` (23), `tests/common/mod.rs`. Every logic body is `todo!("<item>")`, and the three `Arc<S>` forwards are `async move { todo!() }`. Real bodies: `Domain::new` (ASCII-lowercases) and the plain constructors `MemStore::new`, `MonotonicClock::new`, `Engine::new`, the `Default` impls that call them, and the accessors `Domain::as_str`, `NormalizedUrl::as_str`, `UrlHash::as_bytes`, `Code::as_str`, `ShortUrl::as_str`, `ShortUrl::code`. Types changed from the plan: `MemStore::len` is `row_count` (clippy `len_without_is_empty`); `StoreError` and `InsertError` derive `Clone, Copy`; `Default` for `MemStore` and `MonotonicClock`; `generate`'s contract now says one byte per character, used or rejected, which the uniformity test relies on. Test plan change: the uniformity test feeds each byte value alone through a constant RNG instead of a cycling stream, because a stream's per-character counts depend on how many bytes `generate` requests at a time and how many it discards, so a correct generator could fail it. Its RNG serves all three `TryRng` methods instead of panicking on two. Additions within existing rows: `drops_only_default_ports` checks an empty port stays (rfc.md, Normalizer); `length_boundary` checks a 2,048-character, 2,049-byte URL; `deadline_boundary` checks that 100 ms plus 50 ms over two restarts is `Unavailable`; `retryable_errors_restart` also faults the insert and the read-back; `repeat_create_returns_same_code` repeats on a second node. The `url` crate's acceptance of the inputs the tests rely on was checked with a scratch program against url 2.5.9 (empty port, trailing NBSP, `%73hort.ly` and `short.ly.` hosts, bracketed IPv6, the three unparseable inputs). Commands, from `src/`: `cargo fmt -p url-shortener -- --check` exit 0; `cargo clippy -p url-shortener --all-targets` exit 0, warnings only in `src/` (unused stub parameters and fields, `manual_async_fn` on the `Arc` forwards), none in `tests/`; `cargo test -p url-shortener --no-fail-fast` compiled and ran 44 tests: 0 passed, 44 failed, each at a panic starting `not yet implemented` (`normalize` 19, `Engine::create` 17, `Code::parse` 3, `generate` 3, `OsCodes::next_code` 1, `InvalidUrl::fmt` 1). Passed against stubs: none. The lead's record is impl-checks/T0.md.
+- T1: (11/27/26) Tests round 1. Source: `src/code.rs` (`Display` and `Error` for `RngUnavailable`), `src/store.rs` (the same for `StoreError` and `InsertError`), `src/create.rs` (the same for `CreateError`; `#[derive(Debug)]` on `Engine`), every new `fmt` body `todo!("<Type>::fmt")`; `src/normalize.rs` (`NotAbsoluteHttp`'s doc names the empty host). Tests: `tests/normalize.rs` (`rejects_non_http` gains 5 empty-host inputs; `rejects_own_domain_and_subdomains` gains the backslash form; new `own_domain_is_the_given_one`), `tests/code.rs` (`generate_yields_nine_alphanumerics` checks no repeats; `os_codes_are_valid_and_distinct` checks every position takes 62 characters), `tests/create.rs` (new `uses_the_engine_domain` and `errors_and_engine_are_loggable`; `repeat_create_returns_same_code` runs over two `FaultyStore`s with scripted codes and counts draws and inserts; `store_unavailable_fails_fast` covers the lookup, the insert and the read-back). `impl.md`: Types, decision 4, Test plan (47 tests). Real bodies added: none; `Engine`'s `Debug` is a derive. Commands, from `src/`: `cargo fmt -p url-shortener -- --check` exit 0; `cargo clippy -p url-shortener --all-targets` exit 0, warnings only in `src/` (unused stub parameters and fields, `manual_async_fn` on the `Arc` forwards), none in `tests/`; `cargo test -p url-shortener --no-fail-fast` compiled and ran 47 tests: 0 passed, 47 failed, every panic starting `not yet implemented` (`Engine::create` 27, `normalize` 20, `Code::parse` 3, `generate` 3, `CreateError::fmt` 1, `InvalidUrl::fmt` 1, `OsCodes::next_code` 1; the race tests panic once per node thread). Passed against stubs: none.
 
 ## Objection responses
+
+- T1-1: accepted. `tests/normalize.rs` `own_domain_is_the_given_one` rejects `sho.rt`, `a.sho.rt` and `SHO.RT:8443` under `Domain::new("sho.rt")` and accepts `short.ly`; `tests/create.rs` `uses_the_engine_domain` builds an engine on `sho.rt`, checks the short URL is `https://sho.rt/<code>`, that `http://a.sho.rt/x` is `Invalid(OwnDomain)` through the engine, and that `http://short.ly/x` is stored.
+- T1-2: accepted. `tests/code.rs` `os_codes_are_valid_and_distinct` asserts each of the 9 positions takes all 62 characters over the 10,000 draws; `generate_yields_nine_alphanumerics` asserts the 1,000 codes don't repeat. Each doc comment states the false-failure bound.
+- T1-3: accepted. An empty host is `NotAbsoluteHttp` (decision 4 updated, `InvalidUrl::NotAbsoluteHttp`'s doc in `src/normalize.rs`). `tests/normalize.rs` `rejects_non_http` adds `http:///x`, `http:///evil.example/p`, `https://`, `http://:80/` and `http://user@/x`, so the empty-host check is ours and runs before `url` parses: url 2.5.9 would read `http:///x`'s host as `x` (the reviewer's probe).
+- T1-4: accepted. `tests/create.rs` `repeat_create_returns_same_code` gives node A one scripted code and node B none (a draw past the script panics), over two counting `FaultyStore`s, and asserts draws `(1, 0)` and inserts `(1, 0)` after the three creates.
+- T1-5: accepted. `tests/create.rs` `store_unavailable_fails_fast` runs three cases, `Unavailable` on the lookup, the insert and the read-back, and asserts `Unavailable` after 1, 2 and 3 store calls: none after the failing one, so neither a restart nor a read-back after a failed insert passes.
+- T1-6: accepted. `tests/normalize.rs` `rejects_own_domain_and_subdomains` adds `http://short.ly\@evil.example/`, `OwnDomain` by the parsed host under decision 5.
+- T1-7: accepted. `Display` and `std::error::Error` for `CreateError` (`src/create.rs`), `StoreError` and `InsertError` (`src/store.rs`), `RngUnavailable` (`src/code.rs`), bodies `todo!()`; `#[derive(Debug)]` on `Engine`. `tests/create.rs` `errors_and_engine_are_loggable` requires each to be `std::error::Error + Send + Sync + 'static` with distinct non-empty variant texts, and formats an `Engine<MemStore>` with `{:?}`.

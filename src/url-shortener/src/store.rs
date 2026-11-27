@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::{Arc, Mutex};
 
 use crate::code::Code;
@@ -78,6 +79,14 @@ pub enum StoreError {
     Unavailable,
 }
 
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        todo!("StoreError::fmt")
+    }
+}
+
+impl std::error::Error for StoreError {}
+
 /// Why an insert failed. Only an insert can find its code taken.
 /// See design-doc/url-shortener/rfc.md, Serving Tier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +95,14 @@ pub enum InsertError {
     CodeTaken,
     Store(StoreError),
 }
+
+impl fmt::Display for InsertError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        todo!("InsertError::fmt")
+    }
+}
+
+impl std::error::Error for InsertError {}
 
 /// An in-memory [`LinkStore`] that keeps the trait's contract.
 ///

@@ -1,3 +1,5 @@
+use std::fmt;
+
 use rand::TryCryptoRng;
 
 /// A short URL's code: exactly 9 ASCII letters and digits, case-sensitive.
@@ -55,3 +57,11 @@ impl CodeSource for OsCodes {
 /// The OS generator failed. The create fails as UNAVAILABLE (rfc.md, Code Generator).
 #[derive(Debug, PartialEq, Eq)]
 pub struct RngUnavailable;
+
+impl fmt::Display for RngUnavailable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        todo!("RngUnavailable::fmt")
+    }
+}
+
+impl std::error::Error for RngUnavailable {}

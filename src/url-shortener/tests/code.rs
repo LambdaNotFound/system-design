@@ -31,13 +31,20 @@ fn parse_boundaries() {
     assert_ne!(Code::parse("aaaaaaaaa"), Code::parse("AAAAAAAAA"));
 }
 
-/// Proves FR6: `generate` over the OS generator gives 9 alphanumerics.
+/// Proves FR6: `generate` over the OS generator gives 9 alphanumerics, and a
+/// fresh code each time.
+///
+/// Two uniform codes out of 62^9 collide among 1,000 draws with probability
+/// under 4e-11. A `generate` that repeats one accepted byte in all 9 positions
+/// has only 62 codes to give, and repeats.
 #[test]
 fn generate_yields_nine_alphanumerics() {
+    let mut seen = HashSet::new();
     for _ in 0..1_000 {
         let c = generate(&mut rand::rngs::SysRng).expect("the OS generator works here");
         assert!(is_code_form(c.as_str()), "{:?}", c.as_str());
         assert_eq!(Code::parse(c.as_str()), Some(c));
+        assert!(seen.insert(c), "repeated code {:?}", c.as_str());
     }
 }
 
@@ -129,13 +136,31 @@ fn generate_returns_rng_error() {
     assert!(matches!(generate(&mut dead), Err(Exhausted)));
 }
 
-/// Proves NFR14: `OsCodes` draws valid codes that don't repeat.
+/// Proves NFR14: `OsCodes` draws valid codes that don't repeat, and every
+/// position takes every character.
+///
+/// A source that counts, in base 62 or any other way, keeps its high positions
+/// fixed over 10,000 draws and fails the per-position check. A uniform source
+/// misses some character at some position with probability about
+/// 9 x 62 x (61/62)^10000, under 1e-67.
 #[test]
 fn os_codes_are_valid_and_distinct() {
     let mut seen = HashSet::new();
+    let mut at: [HashSet<u8>; 9] = Default::default();
     for _ in 0..10_000 {
         let c = OsCodes.next_code().expect("the OS generator works here");
         assert!(is_code_form(c.as_str()), "{:?}", c.as_str());
         assert!(seen.insert(c), "repeated code {:?}", c.as_str());
+        for (pos, b) in c.as_str().bytes().enumerate() {
+            at[pos].insert(b);
+        }
+    }
+    for (pos, chars) in at.iter().enumerate() {
+        assert_eq!(
+            chars.len(),
+            62,
+            "position {pos} took {} characters",
+            chars.len()
+        );
     }
 }

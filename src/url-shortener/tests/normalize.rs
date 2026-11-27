@@ -135,6 +135,12 @@ fn rejects_non_http() {
         "https:/a.com",
         "",
         "   ",
+        // An authority with an empty host: FR5's absolute http URL names a host.
+        "http:///x",
+        "http:///evil.example/p",
+        "https://",
+        "http://:80/",
+        "http://user@/x",
     ] {
         assert_eq!(rejected(raw), InvalidUrl::NotAbsoluteHttp, "{raw:?}");
     }
@@ -191,6 +197,9 @@ fn rejects_own_domain_and_subdomains() {
         "http://short.ly:8080/",
         "http://short.ly./x",
         "http://%73hort.ly/",
+        // The parsed host, where a browser goes, is short.ly; RFC 3986's split
+        // would put the host at evil.example.
+        "http://short.ly\\@evil.example/",
     ] {
         assert_eq!(rejected(raw), InvalidUrl::OwnDomain, "{raw:?}");
     }
@@ -198,6 +207,30 @@ fn rejects_own_domain_and_subdomains() {
         normalize("http://short.ly/x", &Domain::new("SHORT.ly")),
         Err(InvalidUrl::OwnDomain)
     );
+}
+
+/// Proves FR5: the own domain is the one `normalize` is given, not a fixed one.
+#[test]
+fn own_domain_is_the_given_one() {
+    let other = Domain::new("sho.rt");
+    for raw in [
+        "http://sho.rt/x",
+        "http://a.sho.rt/",
+        "https://SHO.RT:8443/",
+    ] {
+        assert_eq!(
+            normalize(raw, &other),
+            Err(InvalidUrl::OwnDomain),
+            "{raw:?}"
+        );
+    }
+    for raw in [
+        "http://short.ly/x",
+        "http://evilsho.rt/",
+        "http://sho.rt.evil.example/",
+    ] {
+        assert!(normalize(raw, &other).is_ok(), "{raw:?} should be accepted");
+    }
 }
 
 /// Proves FR5: a host that only contains or resembles the own domain is accepted.

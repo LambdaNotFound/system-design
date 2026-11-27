@@ -1,3 +1,4 @@
+use std::fmt;
 use std::time::{Duration, Instant};
 
 use crate::code::{Code, CodeSource, OsCodes};
@@ -68,9 +69,18 @@ pub enum CreateError {
     Unavailable,
 }
 
+impl fmt::Display for CreateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        todo!("CreateError::fmt")
+    }
+}
+
+impl std::error::Error for CreateError {}
+
 /// The create protocol, one per service node.
 ///
 /// See design-doc/url-shortener/rfc.md, Create Path.
+#[derive(Debug)]
 pub struct Engine<S, C = OsCodes, K = MonotonicClock> {
     store: S,
     codes: C,

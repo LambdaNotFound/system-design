@@ -42,7 +42,8 @@ impl NormalizedUrl {
 /// See design-doc/url-shortener/requirement.md, FR5; rfc.md, Normalizer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InvalidUrl {
-    /// The scheme is absent or not `http`/`https`, or there is no `//` authority.
+    /// The scheme is absent or not `http`/`https`, there is no `//` authority,
+    /// or the authority's host is empty (`http:///x`).
     NotAbsoluteHttp,
     /// The normalized form is longer than 2,048 bytes; `bytes` is its length.
     TooLong { bytes: usize },

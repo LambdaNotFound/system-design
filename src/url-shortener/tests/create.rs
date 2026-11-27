@@ -13,8 +13,8 @@ use common::{
     expect_crash, join, norm, seed, url_at,
 };
 use url_shortener::{
-    Clock, CodeSource, CreateError, Engine, InsertError, LinkStore, MemStore, MonotonicClock,
-    OsCodes, ShortUrl, StoreError, UrlHash, normalize,
+    Clock, CodeSource, CreateError, Domain, Engine, InsertError, InvalidUrl, LinkStore, MemStore,
+    MonotonicClock, OsCodes, RngUnavailable, ShortUrl, StoreError, UrlHash, normalize,
 };
 
 const URL: &str = "http://example.com/menu";
@@ -58,6 +58,28 @@ fn returns_short_url_on_own_domain() {
     assert_eq!(code, short.code().as_str());
 }
 
+/// Proves FR1, FR5 and FR6 for a deployment on another domain: the short URL is
+/// on the engine's own domain, and that domain is the one FR5 rejects.
+#[test]
+fn uses_the_engine_domain() {
+    let mem = Arc::new(MemStore::new());
+    let engine = Engine::new(Arc::clone(&mem), OsCodes, clock(), Domain::new("sho.rt"));
+    let short = created(&engine, URL);
+    assert_eq!(
+        short.as_str(),
+        format!("https://sho.rt/{}", short.code().as_str())
+    );
+    assert_eq!(
+        block_on(engine.create("http://a.sho.rt/x")),
+        Err(CreateError::Invalid(InvalidUrl::OwnDomain))
+    );
+    let other = created(&engine, "http://short.ly/x");
+    assert_eq!(
+        url_at(&mem, &code_of(&other)).as_deref(),
+        Some("http://short.ly/x")
+    );
+}
+
 /// Proves FR2's stored half: the row holds the normalized form, not the raw input.
 #[test]
 fn stores_normalized_form() {
@@ -71,15 +93,24 @@ fn stores_normalized_form() {
 }
 
 /// Proves FR3: creating a URL again, on the same node or another, returns the
-/// same short URL and stores nothing new.
+/// same short URL, and a repeat stops at phase 1: it draws no code and makes no
+/// insert.
 #[test]
 fn repeat_create_returns_same_code() {
     let mem = Arc::new(MemStore::new());
-    let a = node(Arc::clone(&mem), OsCodes);
-    let b = node(Arc::clone(&mem), OsCodes);
+    let (store_a, store_b) = (
+        Arc::new(FaultyStore::over(&mem)),
+        Arc::new(FaultyStore::over(&mem)),
+    );
+    let (codes_a, codes_b) = (ScriptedCodes::new(&["XXXXXXXXX"]), ScriptedCodes::new(&[]));
+    let a = node(Arc::clone(&store_a), codes_a.clone());
+    let b = node(Arc::clone(&store_b), codes_b.clone());
     let first = created(&a, URL);
+    assert_eq!(code_of(&first), "XXXXXXXXX");
     assert_eq!(created(&a, URL), first);
     assert_eq!(created(&b, URL), first);
+    assert_eq!((codes_a.drawn(), codes_b.drawn()), (1, 0));
+    assert_eq!((store_a.insert_calls(), store_b.insert_calls()), (1, 0));
     assert_eq!(mem.row_count(), 1);
 }
 
@@ -441,17 +472,41 @@ fn deadline_boundary() {
     assert_eq!(store.lookup_calls(), 2);
 }
 
-/// Proves NFR10's create side: `StoreError::Unavailable` fails the create at
-/// once, after one store call, rather than retrying into an outage.
+/// Proves NFR10's create side: `StoreError::Unavailable` from the lookup, the
+/// insert or the read-back fails the create at once, with no further store
+/// call, rather than retrying into an outage.
 #[test]
 fn store_unavailable_fails_fast() {
-    let store = Arc::new(
-        FaultyStore::over(&Arc::new(MemStore::new()))
-            .lookups(vec![Lookup::Fail(StoreError::Unavailable)]),
-    );
-    let engine = node(Arc::clone(&store), ScriptedCodes::new(&[]));
-    assert_eq!(block_on(engine.create(URL)), Err(CreateError::Unavailable));
-    assert_eq!(store.calls(), 1);
+    let down = StoreError::Unavailable;
+    for (case, store, calls) in [
+        (
+            "lookup",
+            FaultyStore::over(&Arc::new(MemStore::new())).lookups(vec![Lookup::Fail(down)]),
+            1,
+        ),
+        (
+            "insert",
+            FaultyStore::over(&Arc::new(MemStore::new())).inserts(vec![Insert::Fail(down)]),
+            2,
+        ),
+        (
+            "read-back",
+            FaultyStore::over(&Arc::new(MemStore::new()))
+                .lookups(vec![Lookup::Pass, Lookup::Fail(down)]),
+            3,
+        ),
+    ] {
+        let store = Arc::new(store);
+        let codes = ScriptedCodes::new(&["XXXXXXXXX", "YYYYYYYYY"]);
+        let engine = node(Arc::clone(&store), codes.clone());
+        assert_eq!(
+            block_on(engine.create(URL)),
+            Err(CreateError::Unavailable),
+            "{case}"
+        );
+        assert_eq!(store.calls(), calls, "{case}");
+        assert!(codes.drawn() <= 1, "{case}: drew {} codes", codes.drawn());
+    }
 }
 
 const TAKEN: [&str; 6] = [
@@ -501,6 +556,48 @@ fn rng_failure_is_unavailable() {
     let engine = node(Arc::clone(&store), ScriptedCodes::failing());
     assert_eq!(block_on(engine.create(URL)), Err(CreateError::Unavailable));
     assert_eq!(store.insert_calls(), 0);
+}
+
+fn assert_error<E: std::error::Error + Send + Sync + 'static>(variants: &[E]) {
+    let texts: Vec<String> = variants.iter().map(ToString::to_string).collect();
+    for (i, a) in texts.iter().enumerate() {
+        assert!(
+            !a.trim().is_empty(),
+            "{}: variant {i} has no text",
+            std::any::type_name::<E>()
+        );
+        for b in &texts[i + 1..] {
+            assert_ne!(a, b, "{}", std::any::type_name::<E>());
+        }
+    }
+}
+
+/// Proves the errors and the engine can be logged and boxed: each error type is a
+/// `std::error::Error` whose variants say distinct things, and `Engine` is `Debug`
+/// over debuggable parts. A caller turns these into gRPC statuses and log lines
+/// (rfc.md, API and Create Path).
+#[test]
+fn errors_and_engine_are_loggable() {
+    assert_error(&[
+        CreateError::Invalid(InvalidUrl::OwnDomain),
+        CreateError::HashCollision,
+        CreateError::Unavailable,
+    ]);
+    assert_error(&[
+        StoreError::Retryable,
+        StoreError::Timeout,
+        StoreError::Unavailable,
+    ]);
+    assert_error(&[
+        InsertError::CodeTaken,
+        InsertError::Store(StoreError::Retryable),
+        InsertError::Store(StoreError::Timeout),
+        InsertError::Store(StoreError::Unavailable),
+    ]);
+    assert_error(&[RngUnavailable]);
+    let engine: Engine<MemStore> =
+        Engine::new(MemStore::new(), OsCodes, MonotonicClock::new(), domain());
+    assert!(format!("{engine:?}").contains("short.ly"));
 }
 
 /// Requires `create`'s future to be `Send` for any `LinkStore`, `CodeSource` and
