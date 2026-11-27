@@ -198,9 +198,9 @@ The primary key holds NFR11 and the unique index NFR7, both checked in the inser
 
 ### Normalizer
 
-The Normalizer, the first half of the Rust core engine (LLD1), applies FR4 exactly, since any extra rule would merge URLs that FR9 calls different. It splits the trimmed input with RFC 3986's Appendix B expression, applies FR4's rules to the parts, removing one trailing `/`, and rejoins, keeping path case, query and fragment byte for byte. IDN hosts, percent-encoding, userinfo, repeated trailing slashes, IP literals and an empty port get no rule beyond FR4's (Amendment 11/27/26), so `/a//` loses one slash.
+The Normalizer, the first half of the Rust core engine (LLD1), applies FR4 exactly, since any extra rule would merge URLs that FR9 calls different. It splits the trimmed input with RFC 3986's Appendix B expression, ending the authority at `\` too (Amendment A2), applies FR4's rules to the parts, removing one trailing `/`, and rejoins, keeping path case, query and fragment byte for byte: `http://A.com\Path` becomes `http://a.com\Path`. IDN hosts, percent-encoding, userinfo, repeated trailing slashes, IP literals and an empty port get no rule beyond FR4's (Amendment 11/27/26), so `/a//` loses one slash.
 
-Validation then checks the result (FR5): scheme `http` or `https`, a host outside the service's domain and its subdomains, at most 2,048 bytes, and an absolute URL under the `url` crate. That parser decides acceptance only, since its serialization adds a `/` to an empty path and percent-encodes queries (FR4).
+Validation then checks the result (FR5): scheme `http` or `https`, at most 2,048 bytes, no ASCII control byte (Amendment A2), an absolute URL under the `url` crate, and its host outside the service's domain and subdomains. The parser decides acceptance only: it would add a `/` to an empty path and percent-encode queries (FR4), and it repairs control bytes, hence their check first.
 
 Sketch of the types:
 
@@ -212,7 +212,7 @@ pub enum InvalidUrl {           // each maps to one BadRequest description (FR5)
     NotAbsoluteHttp,
     TooLong { bytes: usize },   // measured after normalization
     OwnDomain,
-    Unparseable,
+    Unparseable,                // a control byte (A2), or `url` rejects it
 }
 
 pub fn normalize(raw: &str, own_domain: &Domain) -> Result<NormalizedUrl, InvalidUrl>;
@@ -491,6 +491,9 @@ SHA-256:      n^2 / 2^257 = (1.825e11)^2 / 2.3e77 = 1.4e-55
 | A restored snapshot replays `ThreadRng` output, so its codes collide with codes already issued | inferred from the rand page's snapshot warning and the primary key on `code` | inferred |
 | Rejection sampling a byte into 62 symbols gives each symbol probability 1/62 | rejecting bytes >= 248 = 4 x 62 and taking the rest mod 62 leaves 4 bytes per symbol | inferred |
 | The `url` crate (2.5.9) follows the WHATWG URL Standard, drops default ports, serializes an empty path as `/` and percent-encodes queries | https://docs.rs/url/latest/url/struct.Url.html, read 11/27/26 | observed |
+| Amendment A2: for http and https the authority ends at the first `/`, `?`, `#` or `\`, so a `\` after the host starts the path and the path keeps its case; a normalized form holding an ASCII control byte (0x00 to 0x1F, or 0x7F) is not an absolute http or https URL and create rejects it with INVALID_ARGUMENT | `design-doc/url-shortener/requirement.md:61`, `:63`, `:65` | observed |
+| `url` 2.5.9 reads a `\` after the host as the path's start (`http://A.COM\Path?Q#F` parses to host `a.com`, path `/Path`; `http://short.ly\@evil.example/` to host `short.ly`), percent-decodes the host (`http://sh%6Frt.ly/x` to `short.ly`), strips tab, CR and LF (`http://exa\tmple.com/` to `example.com`) and percent-encodes NUL, DEL and ESC, accepting every one of these inputs | a scratch `url = "=2.5.9"` probe of `Url::parse`, `cargo run --offline` with rustc 1.99.0, run 11/27/26; matches the R1-1 and R2-1 probes in `design-doc/url-shortener/impl-review.md:76`, `:101` | observed |
+| With the amended split, the authority the Normalizer lowercases ends where `url`'s does on a `\`; a percent-encoded host still differs (stored as `sh%6frt.ly`, read by `url` as `short.ly`), since FR4 gives percent-encoding no rule, so the own-domain check reads `url`'s host, the one a client lands on; a control byte in the stored form would be handed back raw by resolve (FR2) while `url` accepted a repaired copy, so the control-byte check precedes the parse | the two rows above, FR2, FR4 | inferred |
 | RFC 3986: scheme and host are case-insensitive and normalize to lowercase (6.2.2.1); an empty path normalizes to `/` and a default port is dropped (6.2.3); only scheme convention makes `/a` and `/a/` equivalent (6.2.4); Appendix B's split regex | https://www.rfc-editor.org/rfc/rfc3986, read 11/27/26 | observed |
 | FR4's trailing-slash removal merges paths RFC 3986 treats as different; the user accepted this | interview 5.2, F7; RFC 3986 6.2.4 | observed |
 | INVALID_ARGUMENT, NOT_FOUND and UNAVAILABLE semantics; UNAVAILABLE is "most likely a transient condition" fixed by retrying with backoff | https://grpc.io/docs/guides/status-codes/, read 11/27/26 | observed |
@@ -532,6 +535,7 @@ SHA-256:      n^2 / 2^257 = (1.825e11)^2 / 2.3e77 = 1.4e-55
 - A1.2: answered A1.1-1 to A1.1-3, all accepted. Out of Scope adds deploying the service tier with the settings NFR10 assumes of its deployer; Open Questions removed; Work Breakdown drops Task 7 and names the health port in Task 6; Overview names the deployer; Data model cites NFR2; Failure Modes attributes the balancer, service certificate rotation, telemetry tracking and store certificate reload to the deployer or the cluster's operator; Metrics splits the operator's store-side signals from the service's; Evidence's amendment row carries the service-tier clause and the old Q3. FR and NFR rows unchanged. Words 3,934 of 4,000.
 - diagram: embedded (Mermaid, from diagrams/architecture.md)
 - diagram: legend fitted to budget. Overview only: the lead sentence and the legend bullets after the Mermaid block are rewritten, dropping the NFR7, NFR9, NFR10 and NFR12 claims, the read-back rule and the schema mapping that the Overview, Data model and Create Path already state; the Mermaid block is unchanged. Words 3,965 of 4,000.
+- A2.1: amended for Amendment A2. Normalizer only: the split ends the authority at `\` too, with `http://A.com\Path` to `http://a.com\Path` as its example; validation adds the control-byte check, before the `url` parse, and names `url`'s host as the one the own-domain check reads; the parser sentence says it repairs control bytes; the `InvalidUrl` sketch maps a control byte to `Unparseable`, the variant for a form that isn't an absolute URL. Evidence: rows for the amendment, a `url` 2.5.9 probe and the split's agreement with it. FR and NFR rows unchanged, since A2 adds sentences rather than rewording them. Words 3,998 of 4,000.
 
 ## Objection responses
 

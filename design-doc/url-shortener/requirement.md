@@ -57,3 +57,9 @@ Any user, with no account, needs a short form of a long URL wherever text must b
 **NFR2.** NFR2's 100 million creates a day count every create call, including a repeat create of an already-shortened URL (FR3). NFR6's 182.5 billion links stays the capacity floor.
 
 **Decisions on the RFC's open questions.** These keep the RFC's current design and change no requirement: average normalized URL size stays an assumed 200 bytes (Q1); the cache hit rate and per-node rate stay assumed and unmeasured (Q2); the store keeps growing past NFR6 (Q4); NFR9 may rest on the store's clock offset bound, with clock mitigations (Q5); C6 also rules out a keyed hash, so codes stay random (Q6); FR4 stays as written, with no further edge-case rules (Q7); NFR4 is measured at the service node (Q8).
+
+## Amendment 11/27/26 (after approval), A2
+
+**FR4.** For http and https, the authority ends at the first `/`, `?`, `#` or `\`, so a backslash after the host starts the path and the path keeps its case, as browsers read such a URL.
+
+**FR5.** A long URL whose normalized form holds an ASCII control byte (0x00 to 0x1F, or 0x7F) is not an absolute http or https URL, and create rejects it with INVALID_ARGUMENT.
