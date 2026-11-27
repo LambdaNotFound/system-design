@@ -8,7 +8,7 @@ In a leader-based store, a consistent read goes to the leader, because only the 
 
 Follower reads remove all three costs for reads that tolerate bounded staleness.
 
-Used in: [url-shortener](../design-doc/url-shortener/)
+Used in: [url-shortener v1](https://github.com/LambdaNotFound/system-design/blob/188504e5bc114483adee7f4a6427770d35e723e7/design-doc/url-shortener/rfc.md) (archived at tag `url-shortener-v1`)
 
 ## How it works
 A follower can't serve an arbitrary read, because a write it hasn't applied yet may belong in the answer. The leader removes that doubt with a promise.
@@ -31,7 +31,7 @@ Then the link to the leader drops at `12:00:10`. The follower's closed timestamp
 
 ## Trade-offs and variants
 - **Session guarantees.** A client that writes and then reads through a follower inside the lag doesn't see its own write. Two reads that land on replicas with different closed timestamps can go backwards in time [7]. A read that must see the caller's own write goes to the leader.
-- **Which data tolerates it.** The url-shortener design reads a redirect with a 30 s bound because a link's URL never changes: staleness can hide a new code or a disable for a while, but can't return a wrong target. A miss on the follower falls through to a consistent read at the leader [8]. An account balance read the same way would be wrong.
+- **Which data tolerates it.** The first url-shortener design (v1) reads a redirect with a 30 s bound because a link's URL never changes: staleness can hide a new code or a disable for a while, but can't return a wrong target. A miss on the follower falls through to a consistent read at the leader [8]. An account balance read the same way would be wrong.
 - **A lagging follower.** When a follower falls behind, an exact-staleness read that was local becomes a leader read [1]. Under load this moves a whole region's reads onto the leader at the moment replication is already struggling. The fallback needs a rate limit or a fail-fast mode.
 - **The size of the lag.** Closing timestamps closer to now makes follower reads fresher and pushes more writes forward, so more transactions retry [2]. TiDB's interval for advancing its equivalent defaults to 20 s, and its docs warn that lowering it raises CPU and inter-node traffic [5].
 - **Version retention.** A stale read needs the version it asks for. Spanner keeps versions for 1 hour by default and fails a read older than that [3].
@@ -68,4 +68,4 @@ In the ReadIndex variant the follower asks the leader for its latest commit inde
 5. [Usage Scenarios of Stale Read](https://docs.pingcap.com/tidb/stable/stale-read), PingCAP, 2026. Read 11/16/26.
 6. [Read Preference maxStalenessSeconds](https://www.mongodb.com/docs/manual/core/read-preference-staleness/), MongoDB, 2026. Read 11/16/26.
 7. *Designing Data-Intensive Applications*, ch. 5, "Replication", section "Problems with Replication Lag". From memory.
-8. [design-doc/url-shortener/rfc.md](../design-doc/url-shortener/rfc.md), this repository, 2026. Read 11/16/26.
+8. [design-doc/url-shortener/rfc.md at tag `url-shortener-v1`](https://github.com/LambdaNotFound/system-design/blob/188504e5bc114483adee7f4a6427770d35e723e7/design-doc/url-shortener/rfc.md), this repository, 2026. Read 11/16/26.
