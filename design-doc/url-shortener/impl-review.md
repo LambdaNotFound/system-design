@@ -26,3 +26,35 @@ Checked: Ownership and borrowing ok, unsafe n/a, Async ok, Atomics n/a, Errors a
 Worth keeping: the race tests' gate sits after the read inside each node's first lookup, and `ScriptedCodes` panics on a draw past its script. So an engine that trusts the insert's `Ok` after a skip, or that retries on a foreign row in the read-back, fails every run, not by luck. The uniformity test's constant-byte RNG makes its counts independent of how many bytes `generate` asks for at a time, which a cycling stream would not.
 
 Verdict: revise
+
+## Tests round 2
+
+Date: 11/27/26
+
+Derivation carried from tests round 1, unchanged (no new amendment, no `Scope:` line, no rebuttal):
+- Normalizer: FR4's exact whitespace set, scheme and host lowercased only, default port per scheme, one trailing `/` off the path; FR5 measured after normalization, own domain and subdomains rejected with a suffix trap, matchable variants; the empty-host and backslash cases of T1-3 and T1-6.
+- Code generator: 9 chars of `a-zA-Z0-9`, uniform by rejection, an RNG error returned with no fallback, `OsCodes` actually random across positions (T1-2).
+- Create protocol: phase 1 hit short-circuits, read-back after every insert outcome, bounded retries, collision fails closed, Retryable/Timeout restart under a 150 ms injected deadline, Unavailable from any store call fails fast, a forced race yields one code and one row; the domain is a parameter, not a constant (T1-1).
+- Interface: `Engine` shared across threads over a scriptable `LinkStore`, injected clock, matchable and loggable errors (T1-7).
+
+What changed: the T0 and T1 manifests differ in `src/code.rs`, `src/create.rs`, `src/normalize.rs`, `src/store.rs`, `tests/code.rs`, `tests/create.rs` and `tests/normalize.rs`, which are exactly the files the `T1:` entry names; `tests/common/mod.rs`, `Cargo.toml` and `Cargo.lock` are unchanged. The tree's manifest matches impl-checks/T1.sha256. Every file in the crate read whole. Record impl-checks/T1.md read with its three logs: fmt exit 0; clippy (no `-D warnings`) exit 0 with 28 warnings, all in `src/` (unused stub parameters and fields, `manual_async_fn` on the three `Arc` forwards), none in `tests/`; the test command compiled and ran 47 tests (17 + 5 + 25), 0 passed, 56 panics (the race tests panic once per node thread), each followed by `not yet implemented`. Passed against stubs: none. The `T1:` entry's claims all match the record and the source. No `todo!()` was replaced by a real body.
+
+Closed from round 1:
+- T1-1 resolved. `own_domain_is_the_given_one` and `uses_the_engine_domain` vary the domain both ways: a `normalize` that hardcodes `short.ly` accepts `http://sho.rt/x` and rejects `http://short.ly/x`, and an engine that formats `https://short.ly/` fails the prefix check.
+- T1-2 resolved. The per-position check fails any counter over 10,000 draws (10,000 < 62^3, so from any start at most 4 positions change and at least 5 stay fixed), and the no-repeat check fails a one-byte-repeated `generate`, which has 62 codes to give. Both stated bounds check out: 1e6 / (2 x 62^9) = 3.7e-11, and 558 x (61/62)^10000 = 1.3e-68.
+- T1-3 resolved. Five empty-host inputs pinned to `NotAbsoluteHttp`, decision 4 and the variant's doc updated.
+- T1-4 resolved. Draws `(1, 0)` and inserts `(1, 0)` over three creates on two nodes; a phase-1 hit that still draws panics in `ScriptedCodes` on node B.
+- T1-5 resolved. One, two and three store calls for the lookup, insert and read-back cases: neither a restart nor a read-back after an `Unavailable` passes.
+- T1-6 resolved. The backslash form is pinned to `OwnDomain`.
+- T1-7 resolved. All four error types are bounded `std::error::Error + Send + Sync + 'static` with distinct texts, including the inner `StoreError` under `InsertError::Store`, and `Engine` derives `Debug`.
+
+T2-1 | should-fix | Missed in round 1. Nothing pins the 150 ms deadline on a restart caused by an insert or read-back fault. `deadline_boundary` advances the clock only on the phase-1 lookup, and `retryable_errors_restart` never moves it. An engine that checks the deadline only in the lookup's error branch and restarts unchecked after an insert or read-back `Retryable`/`Timeout` passes the whole suite. Because the insert count survives restarts, that engine stops after 6 inserts, but each one can cost a full store timeout, so the create overruns NFR5's 200 ms where the RFC's Error handling paragraph promises UNAVAILABLE at 150 ms "from any store call" (decision 2). | In the implementation stage, a new integration test (in a new file, or with a store defined in it, since `tests/common/mod.rs` is frozen): the clock reaches 150 ms after the create began, then the insert fails `Retryable` (the case needs a store that moves the clock on an insert), and separately the read-back fails `Timeout` (`Lookup::Pass, Lookup::FailAfter(150 ms, Timeout)` already does this). Each returns `Unavailable` with no store call after the fault.
+T2-2 | nit | `Engine::create`'s doc says phase 3 reads back "whatever the insert returned", but decision 2 and `store_unavailable_fails_fast` stop after an insert's `StoreError::Unavailable` with no read-back. The doc and the test disagree in words, though not in behavior. | Say "after `Ok` or `CodeTaken`" in the doc when the body is written.
+
+Checked: Ownership and borrowing ok, unsafe n/a, Async ok, Atomics n/a, Errors and panics ok, Arithmetic and casts n/a, Traits and API evolution ok, Performance patterns worth flagging n/a, Naming ok, Idiom ok, Tests and tooling T2-1
+
+Worth keeping: `store_unavailable_fails_fast` pins an exact call count per fault site instead of only the result. That one number rules out three different wrong engines: one that restarts, one that reads back after a failed insert, and one that draws again. The per-position check in `os_codes_are_valid_and_distinct` is the right shape for NFR14 at a seam no test can see into. It needs nothing from inside `OsCodes`, and it still fails every counter.
+
+This is the last round of the tests budget. T2-1 is a coverage gap that a test added in the implementation stage closes, and the spec allows such tests. The round 0 implementation review will treat it as an open should-fix against the code's coverage. No blocking objection is open.
+
+Verdict: approve
