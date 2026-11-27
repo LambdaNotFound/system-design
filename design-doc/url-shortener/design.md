@@ -245,7 +245,7 @@ sequenceDiagram
 2. **Strong read.** `SELECT url FROM links WHERE code = $1`, one row by primary key at the leaseholder (NFR9), which alone may answer NOT_FOUND (FR7).
 3. **Deadline.** 45 ms for the strong read, then UNAVAILABLE, never NOT_FOUND (NFR12). Task 7 tunes it against NFR4.
 
-**Miss load.** Each of NFR13's misses costs a store read, since no filter can be current (Alternatives). Strong reads have their own pool and per-node limit, so a flood past NFR13 is shed as UNAVAILABLE without reaching cached hits or creates. Uncached hits share it, since only the read tells them from misses, so it is at least the peak's 68,000 store reads over 12 nodes, 5,700 a second each (Estimates).
+**Miss load.** Each of NFR13's misses costs a store read, since no filter can be current (Alternatives). Strong reads have their own pool and per-node limit, so a flood past NFR13 is shed as UNAVAILABLE without reaching cached hits or creates. Uncached hits share that limit, since only the read tells them from misses, so the limit is at least the peak's 68,000 store reads over 12 nodes, 5,700 a second each (Estimates).
 
 **Pros:** one store read per uncached resolve answers both a hit and a NOT_FOUND. **Cons:** a lease move or a quorum loss makes a range's uncached links UNAVAILABLE until it ends (Failure Modes).
 
@@ -299,7 +299,7 @@ Node A gets `HTTP://Example.com/menu/`, normalizes it to `http://example.com/men
 
 ## Failure Modes and Observability
 
-Seven failure modes matter for this design; each below names the mode, then what to measure for it.
+Seven failure modes follow; each names the mode, then what to measure for it.
 
 - **A service node dies, hangs or loses the store.** A hung node can't close its HTTP/2 connections, so the balancer does: every 5 s it probes a health port answered from memory, and after 2 failures resets the node's connections, and a liveness probe restarts it. The port also fails when all the node's strong reads of the last 5 s failed at the store, a random-code read each second included, so a store-wedged node leaves within 15 s (Estimates). A store-wide fault trips nodes a check apart, but below 12 healthy the balancer routes to all, so 12 carry the peak, two fewer than a zone's loss leaves. A partial wedge stays in; per-node UNAVAILABLE shows it.
 - **A store node dies.** No acknowledged link is lost, since each write reached a quorum (NFR8). Until its ranges get new leaseholders, in a few seconds, their uncached resolves and creates get UNAVAILABLE (Estimates).
@@ -309,7 +309,7 @@ Seven failure modes matter for this design; each below names the mode, then what
 - **The store license throttles.** A Free-tier cluster without telemetry for 7 days is held to 5 concurrent SQL transactions, an outage of both RPCs. A paid Enterprise license never throttles; on Free, telemetry age is tracked (Task 4).
 - **A certificate expires.** An expired service or store certificate fails every call through it (NFR15). Service certificates, the store client certificate among them, rotate by rolling restart, which costs a node its cache; store node certificates reload on `SIGHUP`.
 
-Metrics that track:
+Metrics that track them:
 
 - Resolve latency by outcome (cache, store, NOT_FOUND, UNAVAILABLE), against NFR4, and hit rate h per node (Open Question 2).
 - UNAVAILABLE answers per RPC, node and reason, against NFR10.
@@ -477,6 +477,7 @@ SHA-256:      n^2 / 2^257 = (1.825e11)^2 / 2.3e77 = 1.4e-55
 - R2: answered R2-1 to R2-5, all accepted: balancer reset and liveness restart for a hung node, its window in Estimates and the wedged-store node as a gap and a third Overview condition; strong-read limit shared by uncached hits, with its floor; forward-jump check only without PTP; store certificates reload on `SIGHUP`; three range reads per new create; Normalizer steps folded and two minor rivals moved to the Appendix for the budget.
 - R3: answered R3-1 and R3-2, both accepted: the health port also fails when all a node's strong reads of 5 s failed at the store, with a random-code read each second, and a 66% routing-failover floor across zones caps a store-wide fault at 6 of 18 ejected; the wedge is counted in Estimates (15 s, 1.25 s) with its 8.6-hour cost if left in; the Overview's third condition narrows to a partial wedge; Task 8 keeps connection termination on with no unhealthy-draining grace; cuts for the budget.
 - R4: answered R4-1 and R4-2, both accepted: the serving fleet grows to 21, 7 a zone, so a zone and a node down leave 13; the routing-failover floor becomes a count of 12 healthy, not a percentage of registered targets, with DNS failover off; hang and wedge costs read "at most 1/12"; the partial wedge's 26-hour cost is in Estimates; cuts for the budget.
+- editorial: adopted
 
 ## Objection responses
 
