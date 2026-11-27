@@ -10,3 +10,6 @@ Pass: R0 3cafeda
 C1 | 11/27/26 | R1-1 | rfc.md, Normalizer: "an absolute URL under the `url` crate" decides acceptance | url 2.5.9 accepts strings containing raw CR, LF, tab, NUL, DEL and ESC and silently strips or escapes them, so that test is looser than FR5's "absolute http or https URL" (R1-1 probe in impl-review.md)
 Pass: R1 4c57bdd
 C2 | 11/27/26 | R2-1 | rfc.md, Normalizer: the Appendix B split decides the host, and url's parsed host decides own-domain | the two disagree on \ after the host: Appendix B keeps it in the authority, url and browsers end the authority there, so the crate lowercases what a client reads as path (R2-1 probe: http://a.com\Path is stored as http://a.com\path, url reads path /Path)
+D1 | 11/27/26 | C1 | amend | fold the RFC Normalizer acceptance sentence into the C2 amendment
+D2 | 11/27/26 | C2 | amend | FR4: a backslash also ends the authority for http and https
+Closed: 11/27/26, approve-with-risks
