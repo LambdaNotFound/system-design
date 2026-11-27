@@ -13,3 +13,4 @@ C2 | 11/27/26 | R2-1 | rfc.md, Normalizer: the Appendix B split decides the host
 D1 | 11/27/26 | C1 | amend | fold the RFC Normalizer acceptance sentence into the C2 amendment
 D2 | 11/27/26 | C2 | amend | FR4: a backslash also ends the authority for http and https
 Closed: 11/27/26, approve-with-risks
+Deferred: 11/27/26, A2 (FR4 backslash ends the authority; empty split host rejected as Unparseable) not yet in the crate, by the user's decision; the next /implement-design url-shortener reopens it as round A2
