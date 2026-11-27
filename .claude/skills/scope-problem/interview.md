@@ -16,10 +16,10 @@ The interview is where the requirements are argued out. A clash or a gap the use
 
 Size the interview before the first question:
 
-- **A system-sized problem** (`Exit check:` reads `not offered`) gets five to eight rounds.
+- **A system-sized problem** (`Exit check:` reads `not offered`) gets five rounds at most. The cap is on the plan: a round past the fifth is added only on the user's word.
 - **A small change** (the exit was offered and declined) gets as many rounds as its coverage rows need, often one or two.
 
-Then give the user the plan: the rounds by theme, in order, in one short list. They can reorder it, cut a round or add one. The default themes, merged down to the count the problem needs:
+Then give the user the plan: the rounds by theme, in order, in one short list. They can reorder it, cut a round or add one. The default themes, merged down to five rounds or fewer:
 
 1. **Goal and users:** the real goal, who it serves, why now, why doing nothing loses.
 2. **Core behavior:** what each caller can do, walked as scenarios, and the check that proves each.
@@ -30,11 +30,13 @@ Then give the user the plan: the rounds by theme, in order, in one short list. T
 7. **Trade-offs:** the answers so far that pull against each other.
 8. **Walk-back:** the edge cases and trade-offs stated back for the user to confirm, then anything else.
 
+For a system, the usual merge is goal, users and core behavior; scale, performance, failure and correctness; abuse, security, operations and constraints; then trade-offs and walk-back.
+
 A plan always ends with the Trade-offs and Walk-back rounds. Write the plan into the record's Round plan table before you ask round 1, and mark each round `done` when it closes, so a resume continues at the first round that is not done.
 
 ### Run one round
 
-Open each round with its number, the plan's length and its theme ("Round 4 of 6: failure and correctness"). A round has two halves:
+Open each round with its number, the plan's length and its theme ("Round 2 of 5: scale and failure"). A round has two halves:
 
 1. **Open questions, in plain text.** Three to six numbered questions, each led by what you already found and carrying a proposed default. Write the round's heading and its questions into the interview log, each with `Answer: open`, and tell the user the log has them. End the turn there and take the answers, shorthand included, then copy each into the log.
 2. **Trade-offs, in a dialog.** A question is a trade-off when every answer costs something against another requirement or another answer. Put the round's trade-offs, including the ones the answers just opened, to the user with `AskUserQuestion`: at most four a dialog, two to four options each, your recommendation first, and each option's description saying what it costs. The user may see only the dialog, so each question names the behavior and the rows it touches in full. A round with no trade-off has no dialog. Each dialog question goes into the log too, with its options and the one the user picked.
@@ -54,7 +56,7 @@ Keep a finding only when it leaves a behavior the user would notice, or a bar th
 
 The interview ends when the plan's rounds are done, the check after the last round finds nothing new, and the user has confirmed the walk-back. In the walk-back, ask outright, once, whether there is anything else: what a user volunteers at that prompt is routinely the constraint that would have invalidated the design.
 
-Fewer rounds than planned happens only when the user cuts the plan or says to stop. If the eighth round still opens new clashes, ask the user whether to add a round or to carry what is left as open questions with defaults.
+Fewer rounds than planned happens only when the user cuts the plan or says to stop. If the last planned round still opens new clashes, ask the user whether to add a round or to carry what is left as open questions with defaults.
 
 ### Word the questions
 

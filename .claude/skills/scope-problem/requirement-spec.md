@@ -161,7 +161,7 @@ Question: What are we trying to change or build?
 Asked: 11/09/26
 Answer: A rate limiter in front of the public API. (11/09/26)
 
-## Round 1 of 6: Goal and users
+## Round 1 of 5: Goal and users
 
 ### 1.1
 Question: The scheduler already retries three times (`scheduler.rs:141`). Is the gap the retry count, or that nobody is told after the third?
