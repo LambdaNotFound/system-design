@@ -90,7 +90,7 @@ impl std::error::Error for InvalidUrl {}
 /// acceptance only and never builds the returned form.
 /// See design-doc/url-shortener/requirement.md, FR4, FR5; rfc.md, Normalizer.
 pub fn normalize(raw: &str, own_domain: &Domain) -> Result<NormalizedUrl, InvalidUrl> {
-    let form = normal_form(raw).ok_or(InvalidUrl::NotAbsoluteHttp)?;
+    let form = normal_form(raw)?;
     if form.len() > MAX_URL_BYTES {
         return Err(InvalidUrl::TooLong { bytes: form.len() });
     }
@@ -103,7 +103,7 @@ pub fn normalize(raw: &str, own_domain: &Domain) -> Result<NormalizedUrl, Invali
     }
     let parsed = url::Url::parse(&form).map_err(|_| InvalidUrl::Unparseable)?;
     // The parsed host, not the split one, is where a client of the short URL
-    // would land: it undoes percent-encoding and reads `\` as a path separator.
+    // would land: it undoes percent-encoding and IDNA mapping.
     if parsed
         .host_str()
         .is_some_and(|host| on_domain(host, own_domain))
@@ -113,29 +113,37 @@ pub fn normalize(raw: &str, own_domain: &Domain) -> Result<NormalizedUrl, Invali
     Ok(NormalizedUrl(form))
 }
 
-/// FR4's form of `raw`, or `None` when `raw` has no http(s) scheme, no `//`
-/// authority, or an empty host.
+/// FR4's form of `raw`. `NotAbsoluteHttp` when `raw` has no http(s) scheme;
+/// `Unparseable` when it has no `//` authority or the authority's host is
+/// empty.
 ///
-/// The split is RFC 3986's Appendix B: scheme up to the first `:` that comes
-/// before any `/`, `?` or `#`; authority after `//` up to the next `/`, `?` or
-/// `#`; path up to the next `?` or `#`; the rest, query and fragment, as given.
-fn normal_form(raw: &str) -> Option<String> {
+/// The split is RFC 3986's Appendix B with Amendment A2's `\`: scheme up to
+/// the first `:` that comes before any `/`, `?` or `#`; authority after `//` up
+/// to the next `/`, `?`, `#` or `\`; path up to the next `?` or `#`; the
+/// rest, query and fragment, as given.
+fn normal_form(raw: &str) -> Result<String, InvalidUrl> {
     let trimmed = raw.trim_matches([' ', '\t', '\r', '\n']);
 
-    let scheme_end = trimmed.find([':', '/', '?', '#'])?;
+    let scheme_end = trimmed
+        .find([':', '/', '?', '#'])
+        .ok_or(InvalidUrl::NotAbsoluteHttp)?;
     if scheme_end == 0 || !trimmed[scheme_end..].starts_with(':') {
-        return None;
+        return Err(InvalidUrl::NotAbsoluteHttp);
     }
     let scheme = trimmed[..scheme_end].to_ascii_lowercase();
     let default_port = match scheme.as_str() {
         "http" => "80",
         "https" => "443",
-        _ => return None,
+        _ => return Err(InvalidUrl::NotAbsoluteHttp),
     };
 
-    let after_scheme = trimmed[scheme_end + 1..].strip_prefix("//")?;
+    // `http:\\a.com` and `http:/\a.com` have no authority: only the `//` opens
+    // one, though the `url` crate repairs either to a host.
+    let after_scheme = trimmed[scheme_end + 1..]
+        .strip_prefix("//")
+        .ok_or(InvalidUrl::Unparseable)?;
     let authority_end = after_scheme
-        .find(['/', '?', '#'])
+        .find(['/', '?', '#', '\\'])
         .unwrap_or(after_scheme.len());
     let (authority, rest) = after_scheme.split_at(authority_end);
     let path_end = rest.find(['?', '#']).unwrap_or(rest.len());
@@ -149,7 +157,7 @@ fn normal_form(raw: &str) -> Option<String> {
     };
     let (host, port) = split_host_port(host_port);
     if host.is_empty() {
-        return None;
+        return Err(InvalidUrl::Unparseable);
     }
 
     let mut form = String::with_capacity(trimmed.len());
@@ -163,7 +171,7 @@ fn normal_form(raw: &str) -> Option<String> {
     }
     form.push_str(path.strip_suffix('/').unwrap_or(path));
     form.push_str(query_and_fragment);
-    Some(form)
+    Ok(form)
 }
 
 /// Splits `host[:port]`. An IP literal's host runs through its `]`. The port is
@@ -247,6 +255,17 @@ mod tests {
             "http://[::1]:80:80/",
         ] {
             assert_eq!(check(raw), Err(InvalidUrl::Unparseable), "{raw:?}");
+        }
+    }
+
+    /// The split host is checked before the length, so a host-less form over
+    /// 2,048 bytes is `Unparseable`, not `TooLong`.
+    #[test]
+    fn no_split_host_comes_before_the_length() {
+        let long_path = "x".repeat(MAX_URL_BYTES);
+        for prefix in [r"http://\a.com/", "http:a.com/"] {
+            let raw = format!("{prefix}{long_path}");
+            assert_eq!(check(&raw), Err(InvalidUrl::Unparseable), "{prefix:?}");
         }
     }
 
