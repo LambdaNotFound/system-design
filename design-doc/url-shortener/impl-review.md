@@ -214,3 +214,37 @@ Worth keeping: hand-polling on one thread is the right call for the join tests, 
 Derivation reconciled: parsing (every reject form, the empty code, 1 to 8 as `NotFound` with no read or token, case), hits from the cache past a failing store and an empty budget, misses never cached, store errors and the deadline as `Unavailable`, the deadline from the call's start, coalescing, the joined-miss re-read, the hand-off from a dropped loader, and shedding that spares hits, creates and other nodes each have a test that a wrong implementation fails. The gaps: the re-read's token (A3.T1-1), the bucket's fractional carry (A3.T1-2), a failure that must not stick (A3.T1-3), and the long idle (A3.T1-4). The interface carries all of them as it stands: the fixes are test additions only.
 
 Verdict: revise
+
+## A3 tests round 2
+
+Date: 11/27/26
+
+Derivation carried forward from A3 tests round 1, unchanged (no new amendment, no new `Scope:` line, no rebuttal that held forces a change):
+- Parse: only `https://<domain>/` plus 1 to 9 ASCII alphanumerics is a short URL, the empty code Invalid (D3); 1 to 8 characters is `NotFound` with no read and no token; codes are case-sensitive.
+- Hits come from the cache past a failing store and an empty budget; misses and failures are never cached, so the next call reads again.
+- `NotFound` only from a strong read that found no row; every store error and the 45 ms deadline from the call's start answer `Unavailable` with a retry hint.
+- Concurrent misses of one code coalesce into one read; a joiner of a load that found no row re-reads, and that re-read spends the same per-node budget.
+- The token bucket runs on an injected clock, carries fractional tokens across checks, caps at one second's worth, and survives any idle without overflow; shed reads are `Unavailable`, never `NotFound`.
+
+What I read: the ledger in full; impl.md's decisions 13 to 15, the A3 Test plan rows, the `### A3` paragraph, Follow-ups, the `A3.T1:` entry and the five A3.T1 objection responses; impl-checks/A3.T1.md and its three logs (fmt exit 0, empty; clippy without `-D warnings` exit 0, the same three warnings in `src/resolve.rs` as A3.T0, none in `tests/`; test exit 101, 87 run, 63 passed, 24 failed, 22 at `src/resolve.rs:118` `Resolver::resolve`, 1 at line 53 `ResolveError::fmt`, 1 at line 132 `weight`). `diff A3.T0.sha256 A3.T1.sha256` changes `src/resolve.rs`, `tests/resolve.rs`, `tests/resolve_deadline.rs`, `tests/resolve_join.rs` and `tests/resolve_limit.rs`, exactly the entry's list; `tests/resolve_common/mod.rs`, `tests/common/mod.rs` and every A2.R0 test file are unchanged, so the 63 frozen tests are as approved. `git diff 2511875 dca6501 -- src/` matches the entry. Read whole: `src/resolve.rs` and `tests/resolve_limit.rs`; the changed tests in `tests/resolve.rs`, `tests/resolve_deadline.rs` and `tests/resolve_join.rs`, with `join` and the two tests beside the new one. The tree matches impl-checks/A3.T1.sha256 before this review. Passed before the change: none. No probe was run: every body is still `todo!()`, and each question below is settled by arithmetic on the tests' own numbers.
+
+Closed:
+- A3.T1-1 resolved. `joined_miss_re_read_takes_a_read_from_the_limit`, at 2 a second: the loader's read leaves one token, so the first joiner's re-read takes it and the other two are `Unavailable` with 2 reads in all. An unbudgeted re-read gives three URLs and 4 reads; a shed re-read read as a miss gives `NotFound`; both fail. That the second and third joiners don't find the first joiner's hit follows from decision 13, approved by the user ("its hit is not put in the cache"), which `joined_miss_re_reads`' 4 reads already pinned in round 1, so the new test adds no coupling the plan did not already carry.
+- A3.T1-2 resolved. The ten steps start from exactly zero: the 10 s step caps the bucket at 5,700 and the 5,700 reads that follow spend it whole, so no fraction carries in. Each 100 µs step is 570,000,000 read-nanoseconds against 10^9 a read; the running remainders are 0.57, 0.14, 0.71, 0.28, 0.85, 0.42, 0.99, 0.56, 0.13, 0.70 of a read, which gives passes at steps 2, 4, 6, 8 and 9, the asserted array. The nearest margin, 0.99 at step 7, is exact in integer nanoseconds and 0.01 of a read in an `f64` bucket, and a GCRA that rounds the 175,438.6 ns interval either way crosses each threshold at least 22 µs from a step, so every correct bucket gets the same array. Floor-and-reset sheds all ten; rounding up passes step 1. `read_passes` panics on any third outcome, so a read that is neither a one-read `NotFound` nor a zero-read `Unavailable` cannot be counted as either.
+- A3.T1-3 resolved. Both tests resolve the code again on the same resolver and expect the store's answer after exactly one more read, for all three errors and the timeout, on an issued and a never-issued code. A resolver that keeps the failure answers `Unavailable` there and fails.
+- A3.T1-4 resolved. 365 days is 3.15 × 10^16 ns, times 5,700 is 1.8 × 10^20, past `u64`'s 1.8 × 10^19, so a `u64` product panics in the test profile the checks run. A saturating or `u128` product, or an elapsed time capped first, passes.
+- A3.T1-5 resolved, at this stage rather than R0. `weight_is_the_code_and_the_url_bytes` asserts 21 and 2,057 and checks that its long URL is 2,048 bytes after normalizing, so the number is not an accident of the input.
+
+No new objections.
+
+Checked: Ownership and borrowing ok, unsafe n/a, Async ok, Atomics n/a, Errors and panics ok, Arithmetic and casts ok, Traits and API evolution ok, Performance patterns worth flagging n/a, Naming ok, Idiom ok, Tests and tooling ok
+
+Worth keeping: the ten-step assertion pins the pattern, not the count, and starts from a bucket the test has provably emptied to zero, so one array tells a carrying bucket from one that drops or rounds the fraction, and holds for integer, float and GCRA designs alike. Two risks to watch at R0. The year-idle test catches a `u64` overflow only because debug arithmetic panics: in release the product wraps, lands above the cap, and the same test passes, so the fix has to be in the arithmetic, not inferred from a green run. And the weigher returns `u32` from a `usize` length: `NormalizedUrl`'s 2,048-byte bound makes `as u32` safe, and the cast wants a one-line comment saying so, or a `try_from` with an `expect` that names that bound.
+
+Derivation reconciled: every line of the carried derivation now has a test that a wrong implementation fails, the re-read's token, the bucket's fraction, the year's idle and a failure that must not stick included. The interface is unchanged from round 1 and carries them.
+
+Verdict: approve
+
+Correction to A3.T1-2's closing line above: the GCRA margin is not 22 µs. The 4th read comes due at 4 × 175,438.6 = 701,754 ns, 1,754 ns after step 7, the same 0.01 of a read as the `f64` case; rounding the interval to a whole nanosecond moves that by under 3 ns, so the conclusion holds and every correct bucket gets the same array.
+
+Verdict: approve
