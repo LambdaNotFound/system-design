@@ -220,3 +220,16 @@ Answer: "lets proceed", taken as yes to 5.1 and nothing to add for 5.2. (11/27/2
 Question: Is there anything else, such as a constraint, an incident, a caller or an expectation, that the doc doesn't yet say?
 Asked: 11/27/26
 Answer: "lets proceed", taken as yes to 5.1 and nothing to add for 5.2. (11/27/26)
+
+## Sweep
+
+### S1
+Question: C5, C6, C7 and G1 as put in the conversation on 11/27/26: adjustments below zero, downtime counting, key results, order readability.
+Asked: 11/27/26
+Answer: "C5: a, C6: a, C7: a, G1: a" (11/27/26)
+
+### S2
+Question: C8: what does an adjustment's "set the count" mean, given orders that commit between the stock check and the call?
+Options: set as of the check, costs a check time on each call and order history to net out; remove units only, costs DCs computing the difference; blind overwrite, costs NFR2 between adjustments.
+Asked: 11/28/26
+Answer: set as of the check. (11/28/26)

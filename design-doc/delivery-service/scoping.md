@@ -8,6 +8,9 @@ Exit check: 11/27/26, not offered
 Covered: 11/27/26
 Decomposed: 11/27/26
 Reader test: 11/27/26
+Swept: 11/27/26
+Humanized: 11/27/26
+Final check: 11/28/26, capped after two runs
 
 ## Round plan
 
@@ -29,8 +32,8 @@ Reader test: 11/27/26
 | Why now | collapsed: a design exercise with no live system; proposed 11/27/26, not objected | |
 | The null option | collapsed: as for Why now | |
 | Scale | settled | NFR3, NFR4, NFR5; 2.2 |
-| Correctness bar | settled | NFR2, NFR6, NFR7, FR8; 2.3, 2.4, 2.7 |
-| Failure behavior | settled | NFR7, NFR9; 2.7, 2.8 |
+| Correctness bar | settled | NFR2, NFR6, NFR7, FR8, FR11, FR12, FR13; 2.3, 2.4, 2.7, C5, C7, G1 |
+| Failure behavior | settled | NFR7, NFR9, NFR10; 2.7, 2.8, C6 |
 | Existing state | settled | NFR13; 3.6 |
 | Blast radius | settled: callers are search and checkout for queries and orders, DCs for restocks, fulfillment reading orders | FR11, NFR11; 3.4 |
 | Operations | settled | NFR12; 3.5 |
@@ -92,6 +95,10 @@ Left to the design: the rule that picks a DC per unit (FR6); the shape of a shor
 
 Put to the user in the sweep: adjustments that take a count below orders already sold, and what "set the count" means (NFR2, FR7, NFR12); whether stale-data failures and refusals count against 99.99% (NFR7, NFR9, NFR10); whether a failed order's result is remembered under its key, and a repeated key with different items (FR8); how soon a placed order is readable (FR11).
 
+**11/27/26, final check 1.** The reader built the right system and named six contradictions, each a wording gap against a decision already made: FR8 vs FR13 on a reused key (C7 rejects any mismatch), FR3 vs NFR11 (FR3 now names the 1-minute lag), NFR6 vs NFR7 (NFR6 now excepts the degraded mode), FR12 vs NFR12 (the alert now guards FR12), NFR9 vs FR5 (shortages don't count as downtime, refusals do, per C6), NFR2's "physical unit" (now the DC's count, per C5). All fixed in wording. Left to the design: the DC-picking rule (FR6), clamp or reject for an adjustment below 0 (FR12), concurrent requests on one key, a restock key reused with a different payload (FR10), partial vs whole failure under NFR7, clocks for NFR6, order record retention, error shapes, geometry, the intake for DC status and areas.
+
+**11/28/26, final check 2.** The reader built the right system and named one real contradiction: an absolute "set the count" overwrites orders that commit between the stock check and the call, against NFR2. Put to the user as C8 and decided (FR14). Two more were wording against decisions already made: whether a just-closed DC's units count as confirmed (FR5 now names that DC outright, per C4) and which of NFR2 and NFR9 wins in a partition (NFR9 now says NFR2 wins, per 2.8's "refuse rather than oversell"). Left to the design: key scope (global or per customer, per DC), "same items" (quantities, location), a duplicate key in flight, a key reused after 24 h, restock key payload mismatch, an adjustment below 0, the DC-picking rule and order record shape, the degraded-mode trigger, geometry, input validation beyond the limits, how uptime is measured, order read volume and retention. The cap of two final checks is reached; the user reads FR5, FR14 and NFR9 in the walk.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
@@ -100,5 +107,12 @@ Put to the user in the sweep: adjustments that take a count below orders already
 | C2 | FR8, FR10 | A key remembered for no stated time leaves "a repeat is never applied twice" open to two readings. | 24 hours; 7 days; forever | 24 hours (NFR14) | 11/27/26 |
 | C3 | NFR4, NFR8 | A system-wide 350 orders a second says nothing about demand piled on one item at one DC. | 100 a second; 10 a second; no bar | 100 a second (NFR15) | 11/27/26 |
 | C4 | NFR11, FR3 | A closing that takes 1 minute to reach orders lets an order take units from a closed DC. | within 1 minute; orders see it at once | within 1 minute, stated in NFR11 | 11/27/26 |
+| C5 | FR7, NFR2, NFR12 | An adjustment after a stock check could take a count below units already sold, and "set the count" reads two ways. | a: set sellable units, never below 0; b: allow negative, alert | a (FR7, FR12) | 11/27/26 |
+| C6 | NFR7, NFR9, NFR10 | Failing a stale query and refusing an unconfirmed order are correct behavior, so it is open whether either counts as downtime. | a: both count; b: neither counts | a (NFR9, NFR10) | 11/27/26 |
+| C7 | FR8 | Whether a failed order's result is remembered under its key, and what a key reused with different items does. | a: only successes remembered, a failed key retries, a mismatched body is an error; b: all results remembered, mismatch returns the first | a (FR8, FR13) | 11/27/26 |
+| C8 | FR7, NFR2 | An absolute set from a stock check overwrites orders committed between the check and the call, so their units can be sold twice. | set as of the check; remove units only; blind overwrite | set as of the check (FR14) | 11/28/26 |
+| G1 | FR11 | Nothing says how soon a placed order is readable, so fulfillment could miss an order the customer was told succeeded. | a: readable once placing it returns success; b: left to the design | a (FR11) | 11/27/26 |
 
 ## Humanizer
+
+11/27/26: humanizer skill pass over the Problem Statement, FR and NFR tables. Found no dashes, no staged contrasts or closers, no inflated or stock AI words. Changed FR3 (dropped "where both ... given to the system", a run-on qualifier) and FR9 (split a nested subject into two cases). Kept original: NFR2's "refused rather than risked", a house-style scope contrast; every bold NFR lead-in; the Problem Statement as written.
