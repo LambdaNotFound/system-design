@@ -16,3 +16,4 @@ Closed: 11/27/26, approve-with-risks
 Deferred: 11/27/26, A2 (FR4 backslash ends the authority; empty split host rejected as Unparseable) not yet in the crate, by the user's decision; the next /implement-design url-shortener reopens it as round A2
 Reopened: 11/27/26, A2
 Plan approved: 11/27/26, 2 amendments, 0 scope lines
+Pass: A2.T0 a64d693
