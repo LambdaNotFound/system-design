@@ -25,3 +25,4 @@ Scope: name the dropped strong read on the real CockroachDB store client (design
 Plan approved: 11/27/26, 3 amendments, 1 scope lines
 D3 | 11/27/26 | A3 plan: crate size, empty code, read limit | continue | one crate of 4 mechanisms; https://<domain>/ is Invalid; token bucket per node
 Pass: A3.T0 2511875
+Pass: A3.T1 dca6501
