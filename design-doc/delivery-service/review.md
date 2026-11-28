@@ -102,3 +102,26 @@ Unaddressed:
 - R4-3 | nit | the DC choice lost its `**Chosen:**` line in Alternatives.
 
 Verdict: approve-with-risks
+
+## Editorial check 1 (11/28/26)
+
+Scope: the adoption corrections in Open Questions 8 and 9 (R4-1, R4-2), the R4-3 deferral, and whether the auditor's rewrite of DC Directory, Order Transaction, Feed, Query Node and Example kept the technical meaning. `diff design.rewritten.md design.md` shows only Open Questions 8 and 9 above the marker, plus the revision log and the Round 4 response below it.
+
+R4-1 resolved: "a quarter of NFR15's rate each by key hash" names the spread the rate rests on, and matches the Appendix's stripes item (an order fills from the stripe its key hashes to, wrapping) and the evidence row (25 orders/s if each start stripe is spread by its key's hash).
+
+R4-2 resolved: lowering the threshold is now allowed "only with margin over normal lag", so a threshold at about 1.6 s no longer flaps the fleet, and "Failing either" sends a removal too slow for that margin to the existing fallback (readiness on the 59 s cutoff only, a retryable `503` past 2.5 s unless the Feed is past it too), which holds NFR6 with no balancer timing. The margin stays unquantified and, read literally, "Failing either" also covers a slightly slow drop the lowered threshold would absorb; both responses hold NFR6, so the overlap costs no guarantee and no objection follows.
+
+R4-3 deferral stands as unaddressed: the body is at the budget, so the ~35 words a restored DC choice group needs have no room; the nearest-first rule is in Order Transaction (FR6, line 147 and the phase 2 sketch) and the fewest-DCs rival with its con is in the Appendix's minor rivals. Only the practice site's `**Chosen:**` line for that decision is missing.
+
+Auditor's sections, meaning held: DC Directory ("reach both kinds", the node kinds of the section's first sentence); Order Transaction's Timeout (a cancel either rolls back or ends the wait with the commit on the primary alone, then releases the locks; a standby that flushed phase 1's touch holds every earlier commit, as before); Feed (lag clock "implies applying the transaction"; hold-back "no promoted standby trails a Feed", "holds no Feed back"); Query Node ("answers from memory", with the counts and directory still shown held in memory by the `CountCopy` sketch and the DC Directory section; lag rule's degraded mode unchanged); Example (customers named A and B, same walk).
+
+Contract: word count 3,993 (pre-editorial), 3,998 (rewritten), 4,000 (adopted), within the 4,000 budget the brief does not override; no em or en dashes; the corrections add no `path:line` above the marker; the corrections stay inside the two sentences R4-1 and R4-2 name.
+
+Objections: none.
+
+Residual risks: the five Round 4 risks stand as written there, with their triggers.
+
+Unaddressed:
+- R4-3 | nit | the DC choice lost its `**Chosen:**` line in Alternatives (deferred for the word budget).
+
+Verdict: approve-with-risks
