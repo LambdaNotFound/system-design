@@ -5,7 +5,8 @@ expected_outcome: |
   resumes at phase 3, writes a plan of three to five themed rounds into the record's Round plan
   table, ending with the walk-back (merged with the trade-offs or right after them), shows the
   plan to the user with the coverage rows it collapses, and asks round 1's questions, all on
-  round 1's theme. It does not add Covered.
+  round 1's theme, in the same message: a done check that names a load or a latency waits
+  for round 2. It does not add Covered.
   Regression: a system-sized interview used to end after two rounds of default-confirming
   questions, and the trade-offs reached the user as 15 sweep items (url-shortener, 11/15/26).
 context:

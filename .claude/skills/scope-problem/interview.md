@@ -21,7 +21,7 @@ Size the interview before the first question:
 
 A round is one theme. Every question in it belongs to that theme, however many that takes, and a question that belongs to a later theme waits for that round. The default plan for a system:
 
-1. **Problem and core behavior:** the real goal, who it serves, why now, why doing nothing loses; what each caller can do, walked as scenarios, with the check that proves each; the core entities and the operations callers perform on them; and the boundary, what is out.
+1. **Problem and core behavior:** the real goal, who it serves, why now, why doing nothing loses; what each caller can do, walked as scenarios, with the behavior check that proves each (a check that names a load, a latency or an outage waits for round 2, and when a frame answer's done check names one, round 2 opens with it and round 1 does not ask it); the core entities and the operations callers perform on them; and the boundary, what is out.
 2. **Scale, failure and correctness:** how much data, how many callers, how often, and the latency bar; what may be lost, stale or late, and what stays up when something breaks.
 3. **Trade-offs and walk-back:** the answers so far that pull against each other, then the edge cases and the decided trade-offs stated back for the user to confirm, then anything else.
 
@@ -32,7 +32,7 @@ Grow the plan only where the problem calls for it:
 
 The coverage rows the plan has no round for are collapsed, not skipped. Operations, Existing state and Blast radius each get the default you assume ("greenfield, no outside callers; request metrics and error-rate alerts"). Imposed constraints comes from frame question 4, and round 1 asks only what that answer left open. Write each collapsed row and its default into the Coverage table.
 
-Then give the user the plan: the rounds by theme, in order, in one short list, followed by the collapsed rows and their defaults, so the user can object before round 1. They can reorder the plan, cut a round or add one. A plan always ends with the walk-back, on its own or merged with the trade-offs. Write the plan into the record's Round plan table before you ask round 1, and mark each round `done` when it closes, so a resume continues at the first round that is not done.
+Choose the plan's size yourself, then send one message: the rounds by theme, in order, in one short list, the collapsed rows with their defaults, and round 1's questions. Do not wait for the plan to be approved, and do not ask which size to use: the user reorders the plan, cuts a round, adds one or objects to a default in the same answer as round 1. A plan always ends with the walk-back, on its own or merged with the trade-offs. Write the plan into the record's Round plan table before you ask round 1, and mark each round `done` when it closes, so a resume continues at the first round that is not done.
 
 ### Run one round
 
