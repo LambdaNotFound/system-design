@@ -17,3 +17,4 @@ Deferred: 11/27/26, A2 (FR4 backslash ends the authority; empty split host rejec
 Reopened: 11/27/26, A2
 Plan approved: 11/27/26, 2 amendments, 0 scope lines
 Pass: A2.T0 a64d693
+Pass: A2.T1 b8bfaab
