@@ -32,8 +32,8 @@ pub trait LinkStore: Send + Sync {
         u: &NormalizedUrl,
     ) -> impl Future<Output = Result<(), InsertError>> + Send;
 
-    /// The normalized URL of the row whose code is `c`. The engine doesn't call
-    /// it; the resolve path and the tests do.
+    /// The normalized URL of the row whose code is `c`: the strong read
+    /// (NFR9), and the resolve path's only store call. Create never makes it.
     fn url_by_code(
         &self,
         c: &Code,

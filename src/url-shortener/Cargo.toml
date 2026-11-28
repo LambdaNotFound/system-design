@@ -7,3 +7,4 @@ edition.workspace = true
 rand = { version = "0.10", default-features = false, features = ["sys_rng"] }
 sha2 = "0.11.2"
 url = "2.5"
+moka = { version = "0.12", default-features = false, features = ["future"] }
