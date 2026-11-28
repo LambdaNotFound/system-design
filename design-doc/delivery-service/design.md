@@ -137,7 +137,7 @@ A missing count row is 0 (FR9). Items need no registry; a DC exists from its fir
 
 Both node kinds find serving DCs in an in-memory directory of each DC's `open` flag and area (FR3): a scan of 10,000 bounding boxes, then a radius or polygon test (Open Question 6).
 
-Each `PUT` takes the next `dc_config_version` under that row's lock, so versions commit in order, and reach both within 1 minute (NFR11):
+Each `PUT` takes the next `dc_config_version` under that row's lock, so versions commit in order and reach both kinds within 1 minute (NFR11):
 
 - **Order nodes** poll `SELECT now(), ... FROM dcs WHERE version > $last` every 10 s and stamp the directory with that `now()`. Past a 50 s stamp they refuse orders with `503 REFUSED` (NFR2), so a change committed at t reaches orders by t + 50 s.
 - **Query nodes** take `dcs` from the Feed under the counts' lag rule (NFR7, NFR11).
@@ -170,7 +170,7 @@ Phases inside the call (its signature is in the Appendix):
 
 **MVP choice: optimistic first, pessimistic last.** Attempts 1 and 2 lock only the rows an order takes, keeping NFR15 per DC (Alternatives); attempt 3 bounds the retries.
 
-**Timeout.** PostgreSQL disables `statement_timeout` (800 ms) before commit, so it doesn't bound the synchronous wait. On its own 900 ms deadline (NFR8) or a lost connection, the order node sends a cancel and returns `503 UNCONFIRMED` (NFR2 over NFR9). A cancel rolls back execution, or ends the synchronous wait, releasing the locks with the commit on the primary alone. A same-key retry returns that order only once a standby holds it, as one that flushed phase 1's touch holds every earlier commit; else it tries again (FR8, FR13). Standbys report each second (`wal_receiver_status_interval`), so phase 0 narrows the both-standbys-gone case to 3 s, allowing 1 s of clock offset.
+**Timeout.** PostgreSQL disables `statement_timeout` (800 ms) before commit, so it doesn't bound the synchronous wait. On its own 900 ms deadline (NFR8) or a lost connection, the order node sends a cancel and returns `503 UNCONFIRMED` (NFR2 over NFR9). A cancel either rolls back execution or ends the synchronous wait with the commit on the primary alone, and releases the locks. A same-key retry returns that order only once a standby holds it, since a standby that flushed phase 1's touch holds every earlier commit; else it tries again (FR8, FR13). Standbys report each second (`wal_receiver_status_interval`), so phase 0 narrows the both-standbys-gone case to 3 s, allowing 1 s of clock offset.
 
 ```mermaid
 sequenceDiagram
@@ -214,8 +214,8 @@ With Patroni's defaults (`ttl` 30 s, `loop_wait` 10 s), a lost primary is replac
 
 Query nodes need every committed change to counts and DCs, in commit order, with a measurable lag (NFR6, NFR7). Each zone's Feed holds a logical slot on the primary, decoding the `feed` publication with `pgoutput`.
 
-- **Lag clock.** Each commit carries the primary's commit timestamp, and each Feed updates its `feed_heartbeat` row every 500 ms, so the watermark moves at least that often. A transaction acknowledged before a commit's timestamp has a smaller LSN, so applying that commit implies applying it.
-- **Hold-back.** A Feed applies a commit only once some `quorum` standby's `flush_lsn` (`pg_stat_replication`, polled every 100 ms) passes it. Promotion takes the highest flushed standby (Failover), so none trails a Feed, and one slow or stopped standby holds none back; `synchronized_standby_slots` stays empty (Alternatives).
+- **Lag clock.** Each commit carries the primary's commit timestamp, and each Feed updates its `feed_heartbeat` row every 500 ms, so the watermark moves at least that often. A transaction acknowledged before a commit's timestamp has a smaller LSN, so applying that commit implies applying the transaction.
+- **Hold-back.** A Feed applies a commit only once some `quorum` standby's `flush_lsn` (`pg_stat_replication`, polled every 100 ms) passes it. Promotion takes the highest flushed standby (Failover), so no promoted standby trails a Feed, and one slow or stopped standby holds no Feed back; `synchronized_standby_slots` stays empty (Alternatives).
 - **Failover.** Slots are created with `failover = true` and standbys run `sync_replication_slots`, so after a promotion a Feed resumes from its LSN, skipping replays; a standby skips syncing a slot ahead of its own WAL. As a backstop the Feed reads the new timeline's switch point with `TIMELINE_HISTORY`, and past it re-snapshots, as must its subscribers past it.
 - **Restart.** Every 60 s a Feed saves its copy and applied LSN, then confirms that LSN to the slot. With no file, or its slot missing or `lost`, it recreates its zone's slot and copies the tables from the exported snapshot. `max_slot_wal_keep_size` caps a slot at one hour of Task 1's peak WAL, alerting at half.
 
@@ -223,7 +223,7 @@ Query nodes need every committed change to counts and DCs, in commit order, with
 
 ### Query Node
 
-A query node holds the counts and directory in memory and answers with no network call (NFR1, NFR10). It boots from a Feed snapshot and subscribes from its LSN, which any zone's Feed can resume.
+A query node answers from memory, with no network call (NFR1, NFR10). It boots from a Feed snapshot and subscribes from its LSN, which any zone's Feed can resume.
 
 Sketch of the copy:
 
@@ -249,7 +249,7 @@ impl CountCopy {
 
 **Concurrency.** The apply task stores cells with `Relaxed` ordering, then the commit timestamp with `Release`. A query loads the watermark with `Acquire` first, so every cell it reads is at least that new; it may see part of a newer transaction, which FR2 and NFR6 allow. Its 100 × K loads are short, so it runs inline on the Tokio worker.
 
-**The lag rule.** Lag is the node's clock minus the watermark. Past 2.5 s it reports not ready, and a 1 s readiness probe plus 0.5 s for the balancer to act drop it before its true lag passes 5 s (NFR6; Appendix). It still answers, for NFR7's degraded mode: no node ready, with the balancer routing to all (Open Question 9). Past 59 s it fails queries with `503` (NFR7). Each answer carries the watermark as `as_of`.
+**The lag rule.** Lag is the node's clock minus the watermark. Past 2.5 s it reports not ready, and a 1 s readiness probe plus 0.5 s for the balancer to act drop it before its true lag passes 5 s (NFR6; Appendix). It still answers, for NFR7's degraded mode: when no node is ready, the balancer routes to all (Open Question 9). Past 59 s it fails queries with `503` (NFR7). Each answer carries the watermark as `as_of`.
 
 ```mermaid
 sequenceDiagram
@@ -270,7 +270,7 @@ sequenceDiagram
 
 ### Example
 
-DC 7 and DC 9 serve two customers; DC 7 is nearer, with 1 milk, and DC 9 has 5. Both order 2 milk, each planning 1 from each DC. A commits first; B's update on DC 7 re-checks `units >= 1`, finds 0, and B replans: 2 from DC 9. Both succeed.
+DC 7 and DC 9 serve customers A and B; DC 7 is nearer, with 1 milk, and DC 9 has 5. Both order 2 milk, each planning 1 from each DC. A commits first; B's update on DC 7 re-checks `units >= 1`, finds 0, and B replans: 2 from DC 9. Both succeed.
 
 ## Alternatives Considered
 
@@ -332,8 +332,8 @@ Metrics that track:
 5. **How long are orders kept?** Current design: assumed 30 days; FR14 needs 24 h.
 6. **How are service areas measured?** Current design: assumed great-circle radius, planar polygon, no area across the antimeridian, boundary inside.
 7. **Are clocks close?** The lag rule and FR14's `checked_at` compare clocks. Current design: assumed within 1 s of the primary's. A larger offset lowers the 2.5 s and 59 s thresholds by the difference.
-8. **Does a hot row's lock hold fit 5 ms?** It spans the order's later writes and a cross-zone synchronous commit. Current design: assumed yes (Task 1). If not, a hot count splits into four rows keyed `(dc_id, item_id, stripe)`, a quarter of NFR15's rate each, still locked in key order and summed to one count for FR14 and the copy (Appendix).
-9. **Does the query balancer drop a not-ready node within 1.5 s, and route to every node when none is ready?** NFR6 needs the first; a slower drop lowers the 2.5 s threshold by the excess, but no lower than normal lag, about 1.6 s. NFR7's degraded mode needs the second, which Envoy gives with a panic threshold below one node's share, so at most 100 nodes per priority level (it truncates to 1%), and `fail_traffic_on_panic` false. Current design: assumed yes (Task 4). Without the second, readiness tracks only the 59 s cutoff, and past 2.5 s a node returns a retryable `503` unless its Feed's keepalive shows the Feed past 2.5 s too.
+8. **Does a hot row's lock hold fit 5 ms?** It spans the order's later writes and a cross-zone synchronous commit. Current design: assumed yes (Task 1). If not, a hot count splits into four rows keyed `(dc_id, item_id, stripe)`, a quarter of NFR15's rate each by key hash, still locked in key order and summed to one count for FR14 and the copy (Appendix).
+9. **Does the query balancer drop a not-ready node within 1.5 s, and route to every node when none is ready?** NFR6 needs the first; a slower drop lowers the 2.5 s threshold by the excess only with margin over normal lag, about 1.6 s. NFR7's degraded mode needs the second, which Envoy gives with a panic threshold below one node's share, so at most 100 nodes per priority level (it truncates to 1%), and `fail_traffic_on_panic` false. Current design: assumed yes (Task 4). Failing either, readiness tracks only the 59 s cutoff, and past 2.5 s a node returns a retryable `503` unless its Feed's keepalive shows the Feed past 2.5 s too.
 
 ## Work Breakdown
 
@@ -509,6 +509,7 @@ normal lag: 0.5 s heartbeat + 0.1 s hold-back poll + 1 s clock offset ahead < 2.
 - R1: duplicate-key path forces a synchronous commit, new Failover section with the manager's four properties, Feed switch-point backstop and slot cap, lag thresholds 2.5 s and 59 s, order-node deadline with cancel, hot-row striping fallback (Open Question 8), `PUT` revision, Distributed SQL con restated, repetition cut.
 - R2: Feed hold-back on the most advanced quorum standby's flush LSN replaces `synchronized_standby_slots` (rival added), manager down to three properties, `place_order` phase 0 and `503 REFUSED` vs `503 UNCONFIRMED`, striping spread by key hash, balancer panic property as Open Question 9, manager failure mode points to the primary's, lag arithmetic and two Feed details moved to the Appendix.
 - R3: balancer removal time named in the lag rule, Open Question 9 and Task 4 (NFR6 condition in the Overview), Envoy's 1% truncation and `fail_traffic_on_panic` in Open Question 9, `ReadyForQuery` success rule in Task 7, standby failure mode says refused or unconfirmed, count rows sized to 10,000 DC slots, Feed re-snapshots on a missing slot; Debezium, fewest-DCs and stripe mechanics moved to the Appendix to fit.
+- editorial: adopted with corrections: Open Question 8 adds "by key hash" to the quarter-rate claim (R4-1); Open Question 9 says a slower drop lowers the threshold "only with margin over normal lag" and its fallback opens "Failing either" (R4-2); R4-3 deferred for the word budget. Count 4,000 of 4,000.
 
 ## Objection responses
 
@@ -543,3 +544,9 @@ normal lag: 0.5 s heartbeat + 0.1 s hold-back poll + 1 s clock offset ahead < 2.
 - **R3-5 | accepted.** Rows are sized to NFR3's 10,000 DC slots, so a new DC takes a free slot and the write lock is taken only for a new item. The cost is 40 KB per stocked item from its first restock, at most the 4 GB the Estimates already size every node for.
 - **R3-6 | accepted.** Feed, Restart: "With no file, or its slot missing or `lost`". Verified: a synced slot that isn't sync-ready stays `RS_TEMPORARY`, and synced temporary slots are cleaned up (slotsync.c:18-35, 1814-1822).
 - **Word budget.** Cuts to fit: the Debezium rival and the DC choice group's only rival moved to the Appendix's minor rivals (the nearest-first rule stays in Order Transaction), Open Question 8's stripe mechanics moved to an Appendix item with the body keeping the shape, key-order locking and one summed count, and the query-node failure mode points to the lag rule instead of restating it. Task 9's stale "debug endpoints" became "alert". Count 3,993 of 4,000.
+
+### Round 4 (Unaddressed, answered at adoption)
+
+- **R4-1 | accepted.** Open Question 8's sentence now says the quarter rate comes "by key hash", so the claim names the spread it rests on; the fill-and-wrap mechanics stay in the Appendix's stripes item.
+- **R4-2 | accepted.** Open Question 9: a slower drop lowers the 2.5 s threshold "only with margin over normal lag, about 1.6 s", and the fallback now opens "Failing either", so a removal too slow to leave that margin takes the existing fallback (readiness on the 59 s cutoff only, a retryable `503` past 2.5 s unless the Feed is past it too), which needs no balancer timing.
+- **R4-3 | deferred.** Restoring the DC choice group means a new Alternatives subsection with its `**Chosen:**` line and the fewest-DCs bullet, about 35 counted words; after the editorial pass and the two edits above the body stands at 4,000 of 4,000, and the adoption pass can't cut sentences no objection names. It doesn't block: the nearest-first rule is stated in Order Transaction (FR6), the rival and its con stand in the Appendix's minor rivals, and only the practice site's one-line winner for that decision is missing. A later amendment or review fix with a word allowance can restore it.
