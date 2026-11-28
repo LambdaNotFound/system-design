@@ -1,5 +1,8 @@
 use std::fmt;
+use std::future::poll_fn;
+use std::pin::pin;
 use std::sync::Mutex;
+use std::task::Poll;
 use std::time::Duration;
 
 use moka::future::Cache;
@@ -49,8 +52,12 @@ pub enum ResolveError {
 }
 
 impl fmt::Display for ResolveError {
-    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!("ResolveError::fmt")
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            ResolveError::Invalid => "not a short URL of this service",
+            ResolveError::NotFound => "no link has this code",
+            ResolveError::Unavailable => "the link could not be confirmed; retry",
+        })
     }
 }
 
@@ -72,26 +79,67 @@ pub struct Resolver<S, T> {
     budget: Mutex<ReadBudget>,
 }
 
+/// The time from a resolve's start after which it answers `Unavailable`.
+/// See design-doc/url-shortener/rfc.md, Resolve Path, step 3.
+const DEADLINE: Duration = Duration::from_millis(45);
+
+/// One strong read, in the bucket's units: a read refills at `reads_per_second`
+/// units a nanosecond, so the level stays an integer and no fraction is lost
+/// between checks.
+const READ: u64 = 1_000_000_000;
+
 /// The strong-read token bucket (rfc.md, Resolve Path, Miss load).
 #[derive(Debug)]
 struct ReadBudget {
     reads_per_second: u32,
+    /// In `READ`s, at most one second's reads.
+    level: u64,
+    /// The clock at the last refill.
+    refilled: Duration,
+}
+
+impl ReadBudget {
+    fn full(reads_per_second: u32, now: Duration) -> ReadBudget {
+        ReadBudget {
+            reads_per_second,
+            level: u64::from(reads_per_second) * READ,
+            refilled: now,
+        }
+    }
+
+    /// Takes one read if the bucket holds one.
+    fn take(&mut self, now: Duration) -> bool {
+        let cap = u64::from(self.reads_per_second) * READ;
+        // In u128, so a long idle can't overflow the product: a year of
+        // nanoseconds times 5,700 is past u64::MAX.
+        let refill = now
+            .saturating_sub(self.refilled)
+            .as_nanos()
+            .saturating_mul(u128::from(self.reads_per_second));
+        let level = u128::from(self.level).saturating_add(refill);
+        self.level = u64::try_from(level).map_or(cap, |l| l.min(cap));
+        self.refilled = self.refilled.max(now);
+        if self.level >= READ {
+            self.level -= READ;
+            true
+        } else {
+            false
+        }
+    }
 }
 
 impl<S: LinkStore, T: Timer> Resolver<S, T> {
     pub fn new(store: S, timer: T, domain: Domain, limits: ResolveLimits) -> Self {
         Resolver {
             store,
-            timer,
             domain,
             limits,
             cache: Cache::builder()
                 .max_capacity(limits.cache_bytes)
                 .weigher(weight)
                 .build(),
-            budget: Mutex::new(ReadBudget {
-                reads_per_second: limits.reads_per_second,
-            }),
+            budget: Mutex::new(ReadBudget::full(limits.reads_per_second, timer.now())),
+            timer,
         }
     }
 
@@ -115,21 +163,101 @@ impl<S: LinkStore, T: Timer> Resolver<S, T> {
     /// `Unavailable`, never retried. The returned future is `Send` (rfc.md,
     /// Serving Tier).
     pub async fn resolve(&self, short_url: &str) -> Result<NormalizedUrl, ResolveError> {
-        todo!("Resolver::resolve")
+        let deadline = self.timer.now() + DEADLINE;
+        let code = self.parse(short_url)?;
+        let mut work = pin!(self.lookup(code));
+        let mut expiry = pin!(self.timer.sleep_until(deadline));
+        // The work is polled first, so an answer the store has already given
+        // is kept even when the deadline has passed too.
+        poll_fn(|cx| {
+            if let Poll::Ready(answer) = work.as_mut().poll(cx) {
+                return Poll::Ready(answer);
+            }
+            expiry
+                .as_mut()
+                .poll(cx)
+                .map(|()| Err(ResolveError::Unavailable))
+        })
+        .await
+    }
+
+    /// `https://<domain>/` and a code, byte for byte. A code of 1 to 8 letters
+    /// and digits was never issued, so it is `NotFound` here.
+    fn parse(&self, short_url: &str) -> Result<Code, ResolveError> {
+        let code = short_url
+            .strip_prefix("https://")
+            .and_then(|rest| rest.strip_prefix(self.domain.as_str()))
+            .and_then(|rest| rest.strip_prefix('/'))
+            .ok_or(ResolveError::Invalid)?;
+        if code.is_empty() || code.len() > 9 || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err(ResolveError::Invalid);
+        }
+        Code::parse(code).ok_or(ResolveError::NotFound)
+    }
+
+    /// The cache, then one coalesced load, then for a joined miss one read of
+    /// the caller's own.
+    async fn lookup(&self, code: Code) -> Result<NormalizedUrl, ResolveError> {
+        let mut led = false;
+        let loaded = self
+            .cache
+            .try_get_with(code, async {
+                led = true;
+                self.strong_read(&code).await
+            })
+            .await;
+        match loaded {
+            Ok(url) => Ok(url),
+            // The load that found no row may have begun before this call did,
+            // and so before a create that returned since (NFR9). Its hit is
+            // not cached: the next caller's load finds the row anyway.
+            Err(e) if *e == ResolveError::NotFound && !led => self.strong_read(&code).await,
+            Err(e) => Err(*e),
+        }
+    }
+
+    /// One strong read, if the per-node limit has one left. No row is
+    /// `NotFound`; a store error or an empty limit is `Unavailable`.
+    async fn strong_read(&self, code: &Code) -> Result<NormalizedUrl, ResolveError> {
+        if !self.take_read() {
+            return Err(ResolveError::Unavailable);
+        }
+        match self.store.url_by_code(code).await {
+            Ok(Some(url)) => Ok(url),
+            Ok(None) => Err(ResolveError::NotFound),
+            Err(_) => Err(ResolveError::Unavailable),
+        }
+    }
+
+    // Not async, so the guard is dropped before any await and `resolve`'s
+    // future stays `Send`.
+    fn take_read(&self) -> bool {
+        let now = self.timer.now();
+        let mut budget = self
+            .budget
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        budget.take(now)
     }
 }
 
 /// Lists the node's settings, not the cache's entries: moka's own `Debug`
 /// prints every entry, which at the RFC's 16 GiB is not a log line.
 impl<S: fmt::Debug, T: fmt::Debug> fmt::Debug for Resolver<S, T> {
-    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!("Resolver::fmt")
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Resolver")
+            .field("store", &self.store)
+            .field("timer", &self.timer)
+            .field("domain", &self.domain)
+            .field("limits", &self.limits)
+            .finish_non_exhaustive()
     }
 }
 
 /// An entry's weight against `cache_bytes`: the code's 9 bytes and the URL's.
-fn weight(_code: &Code, _url: &NormalizedUrl) -> u32 {
-    todo!("weight")
+fn weight(code: &Code, url: &NormalizedUrl) -> u32 {
+    // A normalized URL is at most 2,048 bytes (FR5), so this never saturates.
+    u32::try_from(code.as_str().len() + url.as_str().len()).unwrap_or(u32::MAX)
 }
 
 #[cfg(test)]
@@ -150,5 +278,17 @@ mod tests {
         let long = url(&format!("http://example.com/{}", "a".repeat(2_029)));
         assert_eq!(long.as_str().len(), 2_048);
         assert_eq!(weight(&code, &long), 9 + 2_048);
+    }
+
+    /// A clock reading earlier than the last refill adds nothing and doesn't
+    /// move the refill time back, so the time between is not counted twice.
+    #[test]
+    fn budget_ignores_a_clock_that_steps_back() {
+        let t = Duration::from_secs(10);
+        let mut budget = ReadBudget::full(1, t);
+        assert!(budget.take(t));
+        assert!(!budget.take(t - Duration::from_secs(5)));
+        assert!(!budget.take(t + Duration::from_millis(999)));
+        assert!(budget.take(t + Duration::from_secs(1)));
     }
 }
