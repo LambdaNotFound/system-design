@@ -29,7 +29,7 @@ README.md           index of all designs (status · started · code)
 
 - Each system or concept has one kebab-case slug (`url-shortener`), used unchanged in folder names, the README index and commit messages. No number prefixes.
 - Design docs link to concept notes instead of re-explaining a building block.
-- Every `design-doc/<slug>/rfc.md` is published on the Design tab of the practice site (https://lambdanotfound.github.io/practice/#design). The site's deploy copies this repository in daily and parses each RFC by the shape `rfc-spec.md` fixes: section names, the `| ID | Requirement |` tables, the "forcing question" sentence, each Alternatives group's `**Chosen:**` line and `**Name.** Pro: … Con: …` bullets, and one bold bullet per failure mode. The parser is `practice/src/lib/rfc.ts` in `LambdaNotFound/lambdanotfound.github.io`; change it in the same piece of work as any change to that shape.
+- Every `design-doc/<slug>/rfc.md` is published on the Design tab of the practice site (https://lambdanotfound.github.io/practice/#design). The site's deploy copies this repository in daily and parses each RFC by the shape `rfc-spec.md` fixes: section names, the `| ID | Requirement |` tables, the "forcing question" sentence, each Alternatives group's `**Chosen:**` line and `**Name.** Pro: … Con: …` bullets, one bold bullet per failure mode, and the Overview's architecture drawing (a Mermaid block other than a sequence, an embedded image, or the `*Diagram:` line), which the site shows as its own Architecture diagram step, with a `...:` lead-in paragraph before it and a legend list after it. The parser is `practice/src/lib/rfc.ts` in `LambdaNotFound/lambdanotfound.github.io`; change it in the same piece of work as any change to that shape.
 
 ## How we work
 
