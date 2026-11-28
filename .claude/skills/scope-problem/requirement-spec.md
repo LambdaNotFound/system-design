@@ -176,7 +176,7 @@ Asked: 11/09/26
 Answer: reject. (11/09/26)
 ```
 
-- One `## ` section per stage: `Frame`, then `Round <n> of <total>: <theme>` as the round plan names it, written when the round is asked. A question asked outside a round (a follow-up to a frame answer, a conflict in the sweep) goes under the section it came from.
-- One `### ` entry per question, numbered `F1` to `F5` for the frame and `<round>.<number>` after that; a follow-up takes the next free number in its section, such as `F6`. A dialog question continues its round's numbering and lists its options with what each costs on an `Options:` line.
+- One `## ` section per stage: `Frame`, then `Round <n> of <total>: <theme>` as the round plan names it, written when the round is asked. A follow-up to a frame answer goes under Frame. A question asked after the rounds goes under a section for its phase, written when it is first asked: `## Decomposition`, `## Sweep` for the conflict sweep's items, or `## Sign-off`. It never goes under Frame or a round.
+- One `### ` entry per question, numbered `F1` to `F5` for the frame and `<round>.<number>` in a round; a follow-up takes the next free number in its section, such as `F6`. After the rounds, entries are numbered `D1`, `S1` or `SO1` onward by section, and a sweep entry names the `C` and `G` IDs it puts. A dialog question continues its round's numbering and lists its options with what each costs on an `Options:` line.
 - `Question:`, `Asked:` and `Answer:` are plain `Key: value` lines, with no bold. `Default:` appears when the question carried one. `Answer:` reads `open` until the user answers, then the answer in the user's words with its date. When a later answer changes an earlier one, the earlier entry keeps its answer and adds `Revised by: <number>`.
 

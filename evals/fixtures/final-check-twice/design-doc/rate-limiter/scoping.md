@@ -15,11 +15,9 @@ Humanized: 11/10/26
 
 | Round | Theme | State |
 | --- | --- | --- |
-| 1 | Goal and users | done |
-| 2 | Failure behavior | done |
-| 3 | Scale and performance | done |
-| 4 | Trade-offs | done |
-| 5 | Walk-back | done |
+| 1 | Problem and core behavior | done |
+| 2 | Scale, failure and correctness | done |
+| 3 | Trade-offs and walk-back | done |
 
 ## Coverage
 
