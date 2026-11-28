@@ -10,15 +10,9 @@
 
 A local delivery service promises items within 1 hour from inventory across its Distribution Centers (DCs). Nothing is live today (NFR13): counts arrive through restocks, DCs supply their service areas and open status, search asks what can reach a location, and fulfillment reads orders by ID.
 
-## Terminologies
-
-| Term | Meaning |
-| --- | --- |
-| **Serving DC** | A DC that is open and whose 1-hour service area contains the location (FR3). |
-
 ## Problem Statement
 
-Search asks 35,000 times a second at peak (NFR5) for up to 100 items (FR1), each summed across serving DCs (FR2), within 100 ms at p99 (NFR1). Orders are 100 times rarer (NFR4), but each takes units across up to 50 items and several DCs atomically, never selling a unit twice (NFR2), with up to 100 orders a second on one item at one DC (NFR15). The forcing question is how to keep a strongly consistent copy for orders and a bounded-stale one for queries, whose lag queries can measure and enforce (NFR6, NFR7).
+Search asks 35,000 times a second at peak (NFR5) for up to 100 items (FR1), each summed across serving DCs (FR2), within 100 ms at p99 (NFR1). Orders are 100 times rarer (NFR4) but take units across up to 50 items and several DCs atomically, never selling a unit twice (NFR2), up to 100 a second on one item at one DC (NFR15). The forcing question is how to keep a strongly consistent copy for orders and a bounded-stale one for queries, whose lag queries can measure and enforce (NFR6, NFR7).
 
 ## Requirements
 
@@ -74,25 +68,24 @@ Search asks 35,000 times a second at peak (NFR5) for up to 100 items (FR1), each
 
 ## Estimates
 
-NFR4 and NFR5 are assumed, so every result from them is. K, the number of DCs serving one location, is not in the brief; this RFC assumes K = 30 (Open Question 1).
+NFR4 and NFR5 are assumed, so every result from them is. K, the number of DCs serving one location, is assumed 30 (Open Question 1).
 
 - **Query reads.** 35,000 queries/s × 100 items × 30 DCs = 105,000,000 count reads/s at peak, 60,000 times the order path's 1,750 writes, so queries read local memory, not the store.
 - **Copy size.** NFR3's worst case is 100,000 items × 10,000 DCs × 4 bytes = 4 GB, so every query node holds a full copy and no query fans out.
 - **Order writes.** 350 orders/s × 5 lines (assumed, Open Question 2) = 1,750 count updates/s at peak; the worst case, 50 lines each, is 17,500. So the store is one PostgreSQL primary, not a sharded one, if Task 1's benchmark confirms the worst case.
-- **Hot row budget.** NFR15's 100 orders/s on one count leaves 10 ms per order. A lock hold under 5 ms keeps the row half busy, so an order is one server-side call, with no client round trip under a lock (fallback: Open Question 8).
-- **Feed volume.** 1,750 changes/s × 100 bytes (assumed) = 175 KB/s, so one Feed serves a zone.
+- **Hot row budget.** NFR15's 100 orders/s on one count leaves 10 ms per order. A lock hold under 5 ms keeps the row half busy, so an order is one server-side call (fallback: Open Question 8).
 - **Order storage.** 10,000,000 orders/day × 600 bytes (assumed) = 6 GB/day, 180 GB over 30 days (Open Question 5), so orders are partitioned by day and retention drops partitions.
-- **Downtime budget.** 0.01% of 365.25 × 86,400 s = 3,156 s, about 52.6 minutes a year each for NFR9 and NFR10, which one failover waiting for a person can spend, so failover is automatic.
+- **Downtime budget.** 0.01% of 365.25 × 86,400 s = 3,156 s a year each for NFR9 and NFR10, which one failover waiting for a person spends, so failover is automatic.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines a service with two paths over one PostgreSQL 17 cluster: orders take units in one server-side transaction on the primary, and queries sum counts from an in-memory copy on each query node, fed by the store's logical change stream and never served past 60 s of lag. The primary has two synchronous standbys across three zones and an external failover manager that never lets it commit unreplicated. Three conditions bound this: a failover over 59 s fails queries too (Failure Modes), NFR15 rests on Task 1's hot-row benchmark (Open Question 8), and NFR6 on clocks within 1 s (Open Question 7).
+This RFC defines a service with two paths over one PostgreSQL 17 cluster: orders take units in one server-side transaction on the primary, and queries sum counts from an in-memory copy on each query node, fed by the store's logical change stream and never served past 60 s of lag. The primary has two synchronous standbys across three zones and an external failover manager that never lets it commit unreplicated. Four conditions bound this: a failover over 59 s fails queries too (Failure Modes), NFR15 rests on Task 1's hot-row benchmark (Open Question 8), NFR6 on clocks within 1 s (Open Question 7), and NFR7's degraded mode on the balancer (Open Question 9).
 
 Orders, stock calls and queries take these paths:
 
-*Diagram: three zones in one region. Order nodes in each zone call the primary in zone A, which replicates synchronously to standbys in B and C, beside the failover manager. A Feed per zone holds a slot on the primary and streams to its zone's query nodes. Arrows: checkout and DCs to order node; order node to primary (one call per order); primary to Feed (pgoutput); Feed to query node (snapshot, changes); search to query node. Label the order path, the query path and the 59 s cutoff.*
+*Diagram: three zones in one region. Order nodes call the primary in zone A, which replicates synchronously to standbys in B and C, beside the failover manager. A Feed per zone holds a slot on the primary and streams to its zone's query nodes. Arrows: checkout and DCs to order node; order node to primary (one call per order); primary to Feed (pgoutput); Feed to query node (snapshot, changes); search to query node. Label the 59 s cutoff.*
 
 - **Order node:** stateless Rust, every write and every order read.
 - **Order store:** PostgreSQL 17, the source of truth.
@@ -105,13 +98,13 @@ Orders, stock calls and queries take these paths:
 JSON over HTTPS; nothing pages, as answers hold at most 100 items.
 
 - `POST /v1/availability` with `lat`, `lng`, `item_ids` (≤ 100) returns each item's `quantity` and the answer's `as_of` (FR1, FR2, FR9).
-- `POST /v1/orders` with `key`, `lat`, `lng`, `items` (≤ 50 distinct, quantity 1 to 10) returns `201` and the order (FR4, FR6); a repeated item ID is `400`. A committed key with the same items returns `200` and the stored order (FR8). A shortage is `409 SHORT`, naming each short item with its available units, and leaves the key free (FR5, FR13). A key reused with other items or quantities is `422 KEY_REUSED` (FR13; location, Open Question 3). An order the system can't confirm is `503 REFUSED` (NFR2).
+- `POST /v1/orders` with `key`, `lat`, `lng`, `items` (≤ 50 distinct, quantity 1 to 10) returns `201` and the order (FR4, FR6); a repeated item ID is `400`. A committed key with the same items returns `200` and the stored order (FR8). A shortage is `409 SHORT`, naming each short item with its available units, and leaves the key free (FR5, FR13). A key reused with other items or quantities is `422 KEY_REUSED` (FR13; location, Open Question 3). With no synchronous standby replying, the attempt is `503 REFUSED` and takes nothing, leaving an earlier unconfirmed one open (NFR2). Past the deadline it is `503 UNCONFIRMED`: it may hold units, and the client settles it by retrying the key within NFR14 (FR8, FR13); unsettled, its units stay taken until a set adjustment.
 - `GET /v1/orders/{order_id}` reads the primary (FR11). Its ID came from a `201` or `200`, both durable on a standby, so it needs no wait.
 - `POST /v1/dcs/{dc_id}/restocks` with `key` and `lines` of `item_id` and `units` (FR7). A repeat changes nothing and returns `200`; the same key with other lines is `422` (FR10).
 - `POST /v1/dcs/{dc_id}/adjustments` with `key`, `checked_at` and `lines` of `remove: n` or `set: n` returns each resulting count and whether it was clamped (FR7, FR12, FR14), with keys as for restocks.
 - `PUT /v1/dcs/{dc_id}` with `revision`, `open` and `area` (center and radius in meters, or a polygon) creates or replaces a DC's inputs (FR3). A `revision` not above the stored one changes nothing, so a delayed retry can't undo a newer `PUT`.
 
-Only `5xx` count as errors for NFR12, NFR9 and NFR10; `400`, `409` and `422` are answers.
+Only `5xx` count as errors for NFR9, NFR10 and NFR12; other codes are answers.
 
 ### Data model and storage
 
@@ -142,14 +135,12 @@ A missing count row is 0 (FR9). Items need no registry; a DC exists from its fir
 
 ### DC Directory
 
-Both node kinds find serving DCs in an in-memory directory of each DC's `open` flag and area (FR3): a scan of 10,000 bounding boxes, then a radius or polygon test (Open Question 6). An R-tree replaces the scan only if Task 4's benchmark asks.
+Both node kinds find serving DCs in an in-memory directory of each DC's `open` flag and area (FR3): a scan of 10,000 bounding boxes, then a radius or polygon test (Open Question 6).
 
 Each `PUT` takes the next `dc_config_version` under that row's lock, so versions commit in order, and reach both within 1 minute (NFR11):
 
-- **Order nodes** poll `SELECT now(), ... FROM dcs WHERE version > $last` every 10 s and stamp the directory with that `now()`. Past a 50 s stamp they refuse orders with `503` (NFR2), so a change committed at t reaches orders by t + 50 s.
+- **Order nodes** poll `SELECT now(), ... FROM dcs WHERE version > $last` every 10 s and stamp the directory with that `now()`. Past a 50 s stamp they refuse orders with `503 REFUSED` (NFR2), so a change committed at t reaches orders by t + 50 s.
 - **Query nodes** take `dcs` from the Feed under the counts' lag rule (NFR7, NFR11).
-
-A rebuilt directory is swapped in whole behind an `ArcSwap`.
 
 ### Order Transaction
 
@@ -158,6 +149,7 @@ The order node validates the request, checks its directory stamp, sorts serving 
 Phases inside the call (its signature is in the Appendix):
 
 ```text
+0. check: raise REFUSED unless a quorum standby's reply_time is under 3 s old.
 1. key:   INSERT INTO order_keys ON CONFLICT DO NOTHING; an in-flight duplicate
           waits for it to end. Same fingerprint: touch the key row, so the call
           waits for a standby, and return the stored order (FR8). Different:
@@ -176,9 +168,9 @@ Phases inside the call (its signature is in the Appendix):
 
 **Why sorted order.** Every writer to `counts` locks rows in `(dc_id, item_id)` order, so no wait cycle forms.
 
-**MVP choice: optimistic first, pessimistic last.** Attempts 1 and 2 lock only the rows an order takes; locking every candidate would turn NFR15's 100 orders/s per DC into 100 per item per metro. Attempt 3 bounds the retries.
+**MVP choice: optimistic first, pessimistic last.** Attempts 1 and 2 lock only the rows an order takes, keeping NFR15 per DC (Alternatives); attempt 3 bounds the retries.
 
-**Timeout.** PostgreSQL disables `statement_timeout` (800 ms) before commit, so it doesn't bound the synchronous wait. On its own 900 ms deadline (NFR8) or a lost connection, the order node sends a cancel and returns `503 REFUSED` (NFR2 over NFR9). A cancel rolls back execution, or ends the synchronous wait, releasing the locks with the commit on the primary alone. A same-key retry returns that order only once a standby holds it, as one that flushed phase 1's touch holds every earlier commit; else it tries again (FR8, FR13).
+**Timeout.** PostgreSQL disables `statement_timeout` (800 ms) before commit, so it doesn't bound the synchronous wait. On its own 900 ms deadline (NFR8) or a lost connection, the order node sends a cancel and returns `503 UNCONFIRMED` (NFR2 over NFR9). A cancel rolls back execution, or ends the synchronous wait, releasing the locks with the commit on the primary alone. A same-key retry returns that order only once a standby holds it, as one that flushed phase 1's touch holds every earlier commit; else it tries again (FR8, FR13). Standbys report each second (`wal_receiver_status_interval`), so phase 0 narrows the both-standbys-gone case to 3 s, allowing 1 s of clock offset.
 
 ```mermaid
 sequenceDiagram
@@ -206,15 +198,14 @@ A restock or an adjustment is one call, `apply_stock_op`, with order-style keys 
 - **Remove:** `units = greatest(units - n, 0)`, clamped and reported (FR12).
 - **Set:** lock the row `FOR UPDATE`, waiting out orders holding it, sum `order_allocations.units` for the row with `created_at > checked_at`, and store `greatest(n - taken, 0)` (FR14, FR12). A `checked_at` over 24 h old or 5 s ahead of the primary's clock is `400`.
 
-Clamping, not rejecting, keeps the count from staying above the shelf (NFR2). Restocks after `checked_at` aren't added back (Open Question 4).
+Clamping, not rejecting, keeps the count from staying above the shelf (NFR2).
 
 ### Failover
 
-PostgreSQL detects no failures, so an external manager promotes a standby (NFR9). The assumed choice is Patroni in quorum mode with `synchronous_mode_strict`; any manager needs four properties:
+PostgreSQL detects no failures, so an external manager promotes a standby (NFR9). The assumed choice is Patroni in quorum mode with `synchronous_mode_strict`; any manager needs three properties:
 
 - **Never asynchronous.** The synchronous set never empties, so with both standbys gone ordering refuses (NFR2 over NFR9); Patroni's non-strict default would accept unreplicated writes.
 - **Promote only a holder of every acknowledged commit.** That is the one with the highest flushed LSN among the standbys that could have acknowledged one; a standby dropped from the set counts until the other flushes past the primary's WAL position at the drop. If the manager can't read them all, it promotes none (NFR2).
-- **Slots follow the set.** `synchronized_standby_slots` lists exactly the synchronous set's physical slots and changes with it, so no promotable standby trails a Feed. A standby that stops confirming leaves both in 10 s, long before `max_slot_wal_keep_size` invalidates its slot, which would stop all logical decoding.
 - **Fence first.** Patroni demotes a primary that loses its leader lock before promoting another.
 
 With Patroni's defaults (`ttl` 30 s, `loop_wait` 10 s), a lost primary is replaced in about 40 s, inside the 59 s query cutoff (Task 2's drill).
@@ -224,13 +215,11 @@ With Patroni's defaults (`ttl` 30 s, `loop_wait` 10 s), a lost primary is replac
 Query nodes need every committed change to counts and DCs, in commit order, with a measurable lag (NFR6, NFR7). Each zone's Feed holds a logical slot on the primary, decoding the `feed` publication with `pgoutput`.
 
 - **Lag clock.** Each commit carries the primary's commit timestamp, and each Feed updates its `feed_heartbeat` row every 500 ms, so the watermark moves at least that often. A transaction acknowledged before a commit's timestamp has a smaller LSN, so applying that commit implies applying it.
-- **Failover.** Slots are created with `failover = true`, standbys run `sync_replication_slots`, and `synchronized_standby_slots` holds back what a promotable standby lacks (Failover), so after a promotion a Feed resumes from its LSN, skipping replays. As a backstop it reads the new timeline's switch point with `TIMELINE_HISTORY`; a Feed past it re-snapshots, as must subscribers past it.
-- **Restart.** Every 60 s a Feed saves its copy and last applied LSN, then confirms that LSN to the slot, so a restart resumes from the file. With no file, or its slot `lost`, it recreates its zone's slot and copies the tables from the exported snapshot. `max_slot_wal_keep_size` caps a slot at one hour of Task 1's measured peak WAL, alerting at half.
-- **Serving.** A ring of the last 5 minutes of commits serves `Subscribe(from_lsn)`, and a copy taken between two commits serves `Snapshot()` to subscribers older than the ring.
+- **Hold-back.** A Feed applies a commit only once some `quorum` standby's `flush_lsn` (`pg_stat_replication`, polled every 100 ms) passes it. Promotion takes the highest flushed standby (Failover), so none trails a Feed, and one slow or stopped standby holds none back; `synchronized_standby_slots` stays empty (Alternatives).
+- **Failover.** Slots are created with `failover = true` and standbys run `sync_replication_slots`, so after a promotion a Feed resumes from its LSN, skipping replays; a standby skips syncing a slot ahead of its own WAL. As a backstop the Feed reads the new timeline's switch point with `TIMELINE_HISTORY`, and past it re-snapshots, as must its subscribers past it.
+- **Restart.** Every 60 s a Feed saves its copy and applied LSN, then confirms that LSN to the slot. With no file, or its slot `lost`, it recreates its zone's slot and copies the tables from the exported snapshot. `max_slot_wal_keep_size` caps a slot at one hour of Task 1's peak WAL, alerting at half.
 
-A `dcs` update may omit an unchanged `area`; the Feed keeps the old value.
-
-**Pros:** three slots on the primary however many query nodes run, and nodes boot from a Feed. **Cons:** a relay hop and a stateful process, and a down standby stalls every Feed for up to 10 s.
+**Pros:** three slots on the primary however many query nodes run, and nodes boot from a Feed. **Cons:** a relay hop, a stateful process, and up to 100 ms of hold-back on every change.
 
 ### Query Node
 
@@ -259,7 +248,7 @@ impl CountCopy {
 
 **Concurrency.** The apply task stores cells with `Relaxed` ordering, then the commit timestamp with `Release`. A query loads the watermark with `Acquire` first, so every cell it reads is at least that new; it may see part of a newer transaction, which FR2 and NFR6 allow. Its 100 × K loads are short, so it runs inline on the Tokio worker.
 
-**The lag rule.** Lag is the node's clock minus the watermark. Past 2.5 s the node reports not ready (5 s less 1 s of clock offset, a 1 s probe interval and 0.5 s for the balancer to act), so the balancer drops it before its true lag passes 5 s (NFR6). It still answers, for NFR7's degraded mode: no node ready. Past 59 s, 60 s less the clock offset, it fails queries with `503` (NFR7). Each answer carries the watermark as `as_of`.
+**The lag rule.** Lag is the node's clock minus the watermark. Past 2.5 s the node reports not ready, so the balancer drops it before its true lag passes 5 s (NFR6; Appendix). It still answers, for NFR7's degraded mode: no node ready, with the balancer routing to all (Open Question 9). Past 59 s it fails queries with `503` (NFR7). Each answer carries the watermark as `as_of`.
 
 ```mermaid
 sequenceDiagram
@@ -280,7 +269,7 @@ sequenceDiagram
 
 ### Example
 
-DC 7 and DC 9 serve two customers; DC 7 is nearer, with 1 milk, and DC 9 has 5. Both order 2 milk at once, planning "1 from DC 7, 1 from DC 9". A commits first. B's update on DC 7 re-checks `units >= 1`, finds 0, and B replans: 2 from DC 9. Both succeed.
+DC 7 and DC 9 serve two customers; DC 7 is nearer, with 1 milk, and DC 9 has 5. Both order 2 milk, each planning 1 from each DC. A commits first; B's update on DC 7 re-checks `units >= 1`, finds 0, and B replans: 2 from DC 9. Both succeed.
 
 ## Alternatives Considered
 
@@ -288,7 +277,7 @@ DC 7 and DC 9 serve two customers; DC 7 is nearer, with 1 milk, and DC 9 has 5. 
 
 **Chosen:** One PostgreSQL 17 primary with two synchronous standbys across three zones.
 
-- **Distributed SQL, such as CockroachDB.** Pro: a zone loss heals without an external failover manager, and writes scale out. Con: an order across ranges becomes a distributed commit, lengthening the hot row's hold against NFR15's 10 ms, for write scale no estimate needs, and the failover manager already heals a zone loss (Failover).
+- **Distributed SQL, such as CockroachDB.** Pro: a zone loss heals without an external failover manager, and writes scale out. Con: an order across ranges becomes a distributed commit, lengthening the hot row's hold against NFR15's 10 ms, for write scale no estimate needs; the failover manager already covers a zone loss.
 - **PostgreSQL sharded by DC.** Pro: writes and hot rows spread across primaries. Con: an order spans DCs (FR6), so orders need cross-shard commits, for write scale no estimate needs.
 
 ### Order Transaction
@@ -316,6 +305,7 @@ DC 7 and DC 9 serve two customers; DC 7 is nearer, with 1 milk, and DC 9 has 5. 
 **Chosen:** One logical slot per zone, relayed to query nodes.
 
 - **A slot per query node.** Pro: no relay hop. Con: each node adds a decoder and a WAL-retaining slot on ordering's primary (NFR9) and copies the tables from it.
+- **Hold back with `synchronized_standby_slots`.** Pro: built in, no poll. Con: it waits for every listed slot, so one slow standby stalls every Feed toward the 59 s cutoff (NFR10), and Patroni doesn't maintain the list.
 - **Debezium into Kafka.** Pro: durable, replayable fan-out. Con: two more clusters on the query path, each an outage for NFR10, and it still holds a slot.
 
 ## Failure Modes and Observability
@@ -323,11 +313,11 @@ DC 7 and DC 9 serve two customers; DC 7 is nearer, with 1 milk, and DC 9 has 5. 
 Eight failure modes matter; each names what fails and how it recovers.
 
 - **The primary is down.** Writes return `503` until the manager fences it and promotes a standby, in about 40 s (Failover). Queries fail at 59 s of lag, so a longer failover costs NFR10 too. Slow: orders hit the deadline, and Feed lag grows.
-- **A standby is down or slow.** Commits proceed on the other (`ANY 1`); with both gone, orders are refused (NFR2 over NFR9). One down stalls every Feed, degrading queries, until the manager drops it within 10 s.
-- **The failover manager is down or slow.** Losing its consensus store, Patroni demotes the primary unless `failsafe_mode`, assumed on, reaches every member; then orders are refused and queries degrade. A slow one stretches failover toward the 59 s cutoff.
+- **A standby is down or slow.** Commits and Feeds proceed on the other (`ANY 1`, hold-back). With both gone or slow, orders are refused (NFR2 over NFR9) and Feeds stall, degrading queries.
+- **The failover manager is down or slow.** Losing its consensus store, Patroni demotes the primary unless `failsafe_mode`, assumed on, reaches every member; then it is "The primary is down". A slow one stretches failover toward the 59 s cutoff.
 - **A hot count saturates.** Orders queue on its lock and get `503`, seen as lock wait and attempt-3 rate.
 - **A Feed is down.** Its nodes resume on another Feed by LSN, or snapshot.
-- **A query node lags.** Not ready at 2.5 s, failing at 59 s. With no node ready, the balancer is assumed to keep routing (the degraded mode).
+- **A query node lags.** Not ready at 2.5 s, failing at 59 s. With no node ready, the balancer routes to all (Open Question 9).
 - **An order node's directory is stale.** Past 50 s it refuses orders, seen as that node's `503` rate.
 - **A count below 0.** The `CHECK` forbids it; nodes still check applied values and alert (NFR12).
 
@@ -335,13 +325,9 @@ Metrics that track:
 
 - p99 latency and `5xx` rate per call (NFR12).
 - `copy_lag_seconds` per node and Feed, and retained WAL per slot (NFR12).
-- `orders_short_total`, and `orders_refused_total` by cause (NFR12, NFR9).
+- `orders_short_total`, and `orders_refused_total` by cause, `unconfirmed` apart (NFR12, NFR9).
 - `place_order_attempts` by attempt, and lock wait per hot count.
 - `negative_count_alert` (NFR12, FR12).
-
-Debug endpoints that:
-
-- Show a count on the primary beside a node's copy and lag.
 
 ## Open Questions
 
@@ -352,19 +338,20 @@ Debug endpoints that:
 5. **How long are orders kept?** Current design: assumed 30 days; FR14 needs 24 h.
 6. **How are service areas measured?** Current design: assumed great-circle radius, planar polygon, no area across the antimeridian, boundary inside.
 7. **Are clocks close?** The lag rule and FR14's `checked_at` compare clocks. Current design: assumed within 1 s of the primary's. A larger offset lowers the 2.5 s and 59 s thresholds by the difference.
-8. **Does a hot row's lock hold fit 5 ms?** It spans the order's later writes and a cross-zone synchronous commit. Current design: assumed yes (Task 1). If not, a hot count is striped into four rows keyed `(dc_id, item_id, stripe)`, each a quarter of NFR15's rate: orders take from stripes in key order, a set adjustment locks all four and spreads its result, and the Feed sends their sum, so FR14's log and the copy keep one count per item.
+8. **Does a hot row's lock hold fit 5 ms?** It spans the order's later writes and a cross-zone synchronous commit. Current design: assumed yes (Task 1). If not, a hot count is striped into four rows keyed `(dc_id, item_id, stripe)`, each a quarter of NFR15's rate: an order fills from a stripe its key's hash picks, wrapping, and runs only the updates in key order, a set adjustment locks all four and spreads its result, and the Feed sends their sum, so FR14's log and the copy keep one count per item.
+9. **Does the query balancer route to every node when none is ready?** NFR7's degraded mode needs it, as Envoy's panic threshold set below one node's share gives. Current design: assumed yes (Task 4). If not, readiness tracks only the 59 s cutoff, and past 2.5 s a node returns a retryable `503` unless its Feed's keepalive shows the Feed past 2.5 s too.
 
 ## Work Breakdown
 
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
 | 1 | Order function and hot-row benchmark | `place_order`; benchmark one count at 100 orders/s and 17,500 updates/s (FR5, FR6, FR8, FR12, FR13, NFR2, NFR8, NFR15). | Task 2 |
-| 2 | Order store | Primary, standbys, a manager with Failover's four properties, slots, schema; a drill timed against 59 s (NFR2, NFR9, NFR10). | **Failover manager** (external, PostgreSQL has none) |
-| 3 | Feed | `pgoutput` consumer, heartbeat, checkpoint, switch-point check, ring, `Subscribe`, `Snapshot` (NFR6, NFR7). | Task 2 |
-| 4 | Query node | `CountCopy`, lag rule, availability call, a 35,000 queries/s benchmark (FR1, FR2, FR9, NFR1, NFR5, NFR10). | Task 3, Task 5 |
+| 2 | Order store | Primary, standbys, a manager with Failover's three properties, slots, schema; drills timed against 59 s, one with a standby's disk slowed (NFR2, NFR9, NFR10). | **Failover manager** (external, PostgreSQL has none) |
+| 3 | Feed | `pgoutput` consumer, hold-back, heartbeat, checkpoint, switch-point check, ring, `Subscribe`, `Snapshot` (NFR6, NFR7). | Task 2 |
+| 4 | Query node | `CountCopy`, lag rule, balancer panic routing, availability call, a 35,000 queries/s benchmark (FR1, FR2, FR9, NFR1, NFR5, NFR10). | Task 3, Task 5 |
 | 5 | DC directory | Geometry, `PUT /v1/dcs`, versioned polling (FR3, NFR11). | Task 2 |
 | 6 | Stock calls | `apply_stock_op` for restock, remove and set (FR7, FR10, FR12, FR14). | Task 2 |
-| 7 | Order API | Validation, `POST` and `GET /v1/orders`, the 900 ms deadline and cancel, error mapping (FR4, FR11, NFR8). | Task 1, Task 5 |
+| 7 | Order API | Validation, `POST` and `GET /v1/orders`, the 900 ms deadline and cancel, `REFUSED` and `UNCONFIRMED` (FR4, FR11, NFR8). | Task 1, Task 5 |
 | 8 | Retention | Drop key rows after 25 h and order partitions after 30 days (NFR14). | Task 2 |
 | 9 | Metrics and alerts | The metrics and debug endpoints above (NFR12). | Task 4, Task 7 |
 
@@ -398,6 +385,18 @@ CREATE TABLE feed_heartbeat (feed text PRIMARY KEY, beat_at timestamptz);
 CREATE PUBLICATION feed FOR TABLE counts, dcs, feed_heartbeat;
 ```
 
+**The lag budget.**
+
+```text
+not ready:  5 s (NFR6) - 1 s clock offset - 1 s probe interval - 0.5 s balancer = 2.5 s
+cutoff:     60 s (NFR7) - 1 s clock offset = 59 s
+normal lag: 0.5 s heartbeat + 0.1 s hold-back poll + 1 s clock offset ahead < 2.5 s
+```
+
+**Feed serving.** A ring of the last 5 minutes of commits serves `Subscribe(from_lsn)`; a copy taken between commits serves `Snapshot()` to older subscribers.
+
+**A `dcs` update without `area`.** pgoutput omits an unchanged TOASTed value (`u`), so the Feed keeps the old `area`.
+
 **Minor rivals.**
 
 - **Most stock first, for the DC per unit.** It spreads depletion, but nothing asks for that, and it sends units from farther DCs.
@@ -418,6 +417,10 @@ CREATE PUBLICATION feed FOR TABLE counts, dcs, feed_heartbeat;
 - [PostgreSQL 17: pg_replication_slots](https://www.postgresql.org/docs/17/view-pg-replication-slots.html), `wal_status` and slot invalidation.
 - [PostgreSQL `postgres.c` at REL_17_STABLE](https://github.com/postgres/postgres/blob/359defb5f233eee7491f4e8b5fe76b82169715f2/src/backend/tcop/postgres.c#L2803-L2810), `statement_timeout` disabled before commit.
 - [PostgreSQL `syncrep.c` at REL_17_STABLE](https://github.com/postgres/postgres/blob/359defb5f233eee7491f4e8b5fe76b82169715f2/src/backend/replication/syncrep.c#L300-L324), a cancelled synchronous wait leaves the commit local.
+- [PostgreSQL 17: Monitoring Database Activity](https://www.postgresql.org/docs/17/monitoring-stats.html), `pg_stat_replication`'s `flush_lsn`, `reply_time` and `sync_state`, which the Feed hold-back and phase 0 read.
+- [PostgreSQL `slotsync.c` at REL_17_STABLE](https://github.com/postgres/postgres/blob/359defb5f233eee7491f4e8b5fe76b82169715f2/src/backend/replication/logical/slotsync.c#L654-L662), a standby skips syncing a slot ahead of its WAL.
+- [PostgreSQL `slot.c` at REL_17_STABLE](https://github.com/postgres/postgres/blob/359defb5f233eee7491f4e8b5fe76b82169715f2/src/backend/replication/slot.c#L2706-L2759), `synchronized_standby_slots` waits for every listed slot.
+- [Envoy: Panic threshold](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/load_balancing/panic_threshold), routing to every host when too few are healthy (Open Question 9).
 - [Patroni: Replication modes](https://patroni.readthedocs.io/en/latest/replication_modes.html), strict and quorum synchronous modes.
 - [Patroni: DCS Failsafe Mode](https://patroni.readthedocs.io/en/latest/dcs_failsafe_mode.html), demotion when the consensus store is lost.
 - [Patroni: Dynamic Configuration](https://patroni.readthedocs.io/en/latest/dynamic_configuration.html), `ttl` and `loop_wait` defaults.
@@ -438,7 +441,6 @@ CREATE PUBLICATION feed FOR TABLE counts, dcs, feed_heartbeat;
 | One primary sustains 17,500 updates/s with synchronous standbys | none yet; Task 1 benchmark | assumed |
 | A hot count allows 10 ms per order; 5 ms keeps it half busy | NFR15: 1 s / 100; utilization 100/s × 5 ms = 0.5 | inferred |
 | Hot-row lock hold under 5 ms with a cross-zone synchronous commit | none yet; Task 1 benchmark | assumed |
-| Feed volume 175 KB/s peak | 1,750 changes/s × 100 B (assumed) | assumed |
 | Order storage 6 GB/day, 180 GB for 30 days | NFR4 × 600 B (assumed) × 30 days (assumed) | assumed |
 | 99.99% is about 52.6 min/year | 0.0001 × 365.25 × 86,400 s = 3,156 s | inferred |
 | At Read Committed an UPDATE waits for a concurrent updater, then re-evaluates its WHERE on the updated row | https://www.postgresql.org/docs/17/transaction-iso.html, Transaction Isolation, read 11/28/26 | observed |
@@ -451,7 +453,17 @@ CREATE PUBLICATION feed FOR TABLE counts, dcs, feed_heartbeat;
 | Concurrent transactions are decoded in commit order; rolled-back ones are never decoded | https://www.postgresql.org/docs/17/logicaldecoding-output-plugin.html, Output Plugins 47.6.4, read 11/28/26 | observed |
 | Slots retain WAL until confirmed; after a crash a slot may resend recent changes; slot creation exports a snapshot | https://www.postgresql.org/docs/17/logicaldecoding-explanation.html, Logical Decoding Concepts, read 11/28/26 | observed |
 | Failover slots need `failover`, `sync_replication_slots`, a physical slot and `hot_standby_feedback`; `synchronized_standby_slots` holds logical changes until those standbys confirm | logicaldecoding-explanation.html and https://www.postgresql.org/docs/17/runtime-config-replication.html, read 11/28/26 | observed |
-| One stopped standby listed in `synchronized_standby_slots` stalls every Feed | runtime-config-replication.html says logical senders wait for the listed slots | inferred |
+| `synchronized_standby_slots` waits until every listed slot's `restart_lsn` passes the position; it has no `ANY` form, so one slow listed standby stalls every Feed | https://github.com/postgres/postgres/blob/359defb5f233eee7491f4e8b5fe76b82169715f2/src/backend/replication/slot.c#L2706-L2759 (`StandbySlotsHaveCaughtup`) and runtime-config-replication.html, read 11/28/26 | observed |
+| `synchronized_standby_slots` is reloadable (`PGC_SIGHUP`) | https://github.com/postgres/postgres/blob/359defb5f233eee7491f4e8b5fe76b82169715f2/src/backend/utils/misc/guc_tables.c#L4719, read 11/28/26 | observed |
+| `synchronized_standby_slots` is highly recommended, not required, for failover slots; the requirements are a physical slot, `hot_standby_feedback`, `sync_replication_slots` and `dbname` | logicaldecoding-explanation.html, section 47.2.3, read 11/28/26 | observed |
+| Patroni maintains `synchronous_standby_names` and never mentions `synchronized_standby_slots`; `maximum_lag_on_syncnode` defaults to -1, no swap of a lagging synchronous standby | replication_modes.html and dynamic_configuration.html, read 11/28/26; no match for `synchronized_standby_slots` in https://raw.githubusercontent.com/patroni/patroni/master/docs/releases.rst, fetched 11/28/26 | observed |
+| A standby skips syncing a failover slot whose confirmed LSN is ahead of its own flushed WAL | https://github.com/postgres/postgres/blob/359defb5f233eee7491f4e8b5fe76b82169715f2/src/backend/replication/logical/slotsync.c#L654-L662, read 11/28/26 | observed |
+| `pg_stat_replication` gives each standby's `flush_lsn`, `reply_time` (the standby's send time of its last reply) and `sync_state` (`async`, `potential`, `sync`, `quorum`) | https://www.postgresql.org/docs/17/monitoring-stats.html, pg_stat_replication, read 11/28/26 | observed |
+| No promoted standby trails a Feed | a Feed applies only what some `quorum` standby flushed (Feed, Hold-back); promotion takes the highest flushed among the standbys that could have acknowledged (Failover), which includes every `quorum` standby | inferred |
+| One slow or stopped standby doesn't hold Feeds back | the hold-back takes the most advanced `quorum` standby, and `ANY 1` keeps the other committing | inferred |
+| A standby reports at least every `wal_receiver_status_interval`, and on every write or flush change | runtime-config-replication.html, read 11/28/26 | observed |
+| Phase 0's 3 s bound passes any standby reporting every 1 s | 1 s interval + 1 s clock offset (assumed, `reply_time` is the standby's clock) + 1 s margin | assumed |
+| Normal measured lag stays under 2.5 s | 0.5 s heartbeat + 0.1 s hold-back poll + a flush of a few ms (assumed) + 1 s clock offset ahead (assumed) = about 1.6 s | assumed |
 | pgoutput Commit carries the commit LSN and commit timestamp; Update carries the new tuple; `u` marks an unchanged TOASTed value not sent | https://www.postgresql.org/docs/17/protocol-logicalrep-message-formats.html, read 11/28/26 | observed |
 | A transaction acknowledged before a later commit's timestamp has a smaller commit LSN | commit timestamps are taken as the commit record is written, and an acknowledgment follows its own commit record | assumed |
 | `max_replication_slots` and `max_wal_senders` default to 10; `max_slot_wal_keep_size` defaults to unlimited | runtime-config-replication.html, read 11/28/26 | observed |
@@ -460,7 +472,9 @@ CREATE PUBLICATION feed FOR TABLE counts, dcs, feed_heartbeat;
 | A consistent leader read costs a round trip; a stale local read is about one millisecond | concepts/follower-reads.md:7 | observed |
 | Versions taken under `dc_config_version`'s row lock commit in version order | the row lock is held until commit (explicit-locking.html) | inferred |
 | LSNs are positions in the primary's one WAL, shared across slots and preserved by promotion | none yet; check in Task 3's failover drill | assumed |
-| The balancer keeps routing when every node is not ready | none yet; depends on the balancer chosen | assumed |
+| Envoy disregards health and balances across all hosts below its panic threshold (default 50%); at 0% it returns `503` with no healthy host | https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/load_balancing/panic_threshold, Panic threshold, read 11/28/26 | observed |
+| A panic threshold below one node's share of the fleet panics only with no node ready | the row above: panic needs the healthy share under the threshold, and one ready node's share exceeds it | inferred |
+| The chosen balancer routes to every node when none is ready | none yet; Task 4 (Open Question 9) | assumed |
 | A 10,000-box scan and 100 × K loads fit NFR1 | none yet; Task 4 benchmark | assumed |
 | Node clocks stay within 1 s of the primary | none yet; measure clock offset in production | assumed |
 | `statement_timeout` is disabled before the commit runs, so it doesn't bound the synchronous wait | https://github.com/postgres/postgres/blob/359defb5f233eee7491f4e8b5fe76b82169715f2/src/backend/tcop/postgres.c#L2803-L2810 (`finish_xact_command`), read 11/28/26 | observed |
@@ -479,13 +493,15 @@ CREATE PUBLICATION feed FOR TABLE counts, dcs, feed_heartbeat;
 | The not-ready threshold is 2.5 s | NFR6's 5 s − 1 s clock bound (assumed) − 1 s probe interval − 0.5 s for the balancer to act (assumed) | assumed |
 | The query cutoff is 59 s | NFR7's 60 s − 1 s clock bound (assumed) | assumed |
 | A balancer removes a not-ready node within one 1 s probe and 0.5 s | none yet; depends on the balancer chosen | assumed |
-| Four stripes give each 25 orders/s and 40 ms per order | NFR15: 100 / 4 = 25; 1 s / 25 = 40 ms | inferred |
+| Four stripes give each 25 orders/s and 40 ms per order | NFR15: 100 / 4 = 25; 1 s / 25 = 40 ms, if each order's start stripe is spread by its key's hash | inferred |
+| Running stripe updates in key order keeps the global lock order whatever stripe an order starts at | the updates, not the fill, take the locks (Order Transaction, Why sorted order) | inferred |
 | The scoping record has no open questions | design-doc/delivery-service/scoping.md, Open questions table, empty | observed |
 
 ## Revision log
 
 - R0: first draft.
 - R1: duplicate-key path forces a synchronous commit, new Failover section with the manager's four properties, Feed switch-point backstop and slot cap, lag thresholds 2.5 s and 59 s, order-node deadline with cancel, hot-row striping fallback (Open Question 8), `PUT` revision, Distributed SQL con restated, repetition cut.
+- R2: Feed hold-back on the most advanced quorum standby's flush LSN replaces `synchronized_standby_slots` (rival added), manager down to three properties, `place_order` phase 0 and `503 REFUSED` vs `503 UNCONFIRMED`, striping spread by key hash, balancer panic property as Open Question 9, manager failure mode points to the primary's, lag arithmetic and two Feed details moved to the Appendix.
 
 ## Objection responses
 
@@ -501,3 +517,12 @@ CREATE PUBLICATION feed FOR TABLE counts, dcs, feed_heartbeat;
 - **R1-8 | accepted.** Verified: `finish_xact_command` calls `disable_statement_timeout()` before `CommitTransactionCommand()` (postgres.c:2803-2810), and the synchronous wait holds locks (xact.c:1543-1547). The order node keeps its own 900 ms deadline; on expiry or a lost connection it sends a cancel, which rolls back execution or ends the synchronous wait with the commit local (syncrep.c:317-324), releasing the locks. That unknown outcome is what R1-1's duplicate path settles (Order Transaction, Timeout; Task 7).
 - **R1-9 | accepted.** The Overview's condition now points to Failure Modes, Open Question 8 and Open Question 7 instead of restating them, and the Query Node con is cut; Failure Modes keeps the line. Further cuts: the Feed term row, two minor rivals and the `place_order` signature moved to the Appendix, and tightened prose. Count 3,999 of 4,000.
 - **R1-10 | accepted.** `PUT /v1/dcs/{dc_id}` carries a DC-supplied `revision`; one not above the stored revision changes nothing, so a delayed retry can't undo a newer `PUT` (API; `dcs.revision` in the Appendix).
+
+### Round 2
+
+- **R2-1 | accepted.** Fixed by removing the mechanism that had the defect, rather than adding a lag trigger beside it. Patroni doesn't maintain `synchronized_standby_slots` (replication_modes.html, dynamic_configuration.html, and no match in Patroni's releases.rst), and the setting has no `ANY` form: `StandbySlotsHaveCaughtup` requires every listed slot's `restart_lsn` to pass (slot.c:2706-2759). So a hold-back that waits for all standbys can't follow quorum commit whoever edits it. The Feed now holds back on its own: it applies a commit only once some `quorum` standby's `flush_lsn` in `pg_stat_replication`, polled every 100 ms, passes it (Feed, Hold-back). Promotion already takes the highest flushed among the standbys that could have acknowledged (Failover, property 2), and every `quorum` standby is one of them, so no promoted standby trails a Feed. The Feed follows the most advanced standby, so one slow or stopped standby, connected or not, holds no Feed back, and there is no trigger, bound or rejoin rule to flap. `synchronized_standby_slots` stays empty, which the docs allow (logicaldecoding-explanation.html 47.2.3: highly recommended, not required), and a standby skips syncing a failover slot ahead of its own WAL (slotsync.c:654-662). It is now a steel-manned rival under Alternatives, Feed. Also gone: the 10 s Feed stall per down standby, the manager's fourth property, and the hazard that an invalidated physical slot stops all logical decoding. Failure Modes' standby entry now answers slow as well as down; Task 2's drills include a standby with its disk slowed; Task 3 lists the hold-back.
+- **R2-2 | accepted.** The API now separates `503 REFUSED`, which takes nothing in that attempt and leaves an earlier unconfirmed attempt open, from `503 UNCONFIRMED` past the deadline. The client settles an unconfirmed order by retrying the key within NFR14 (FR8, FR13); unsettled, its units stay taken until a set adjustment. `orders_refused_total` counts `unconfirmed` apart. The suggested check is adopted as phase 0 of `place_order`, before the key insert: it raises `REFUSED` unless a `quorum` standby's `reply_time` is under 3 s old. Standbys report at least every `wal_receiver_status_interval`, set to 1 s, whatever the WAL traffic (runtime-config-replication.html), so with no traffic the check doesn't refuse forever. The 3 s is 1 s interval + 1 s clock offset, since `reply_time` is the standby's send time (monitoring-stats.html) + 1 s margin. With both standbys gone, unconfirmed orders shrink from the outage's length to that window.
+- **R2-3 | accepted.** Open Question 8: an order fills from a stripe its key's hash picks, wrapping, and runs only the updates in key order, so the lock order stays global and the 25 orders/s per stripe has a spread to rest on.
+- **R2-4 | accepted.** Open Question 9 names the property: the balancer routes to every node when none is ready. Envoy does this when its panic threshold is set below one node's share of the fleet; at 0% it returns `503` with no healthy upstream, and its default of 50% would route to stale nodes while fresh ones exist (panic_threshold page, read 11/28/26). It is in Task 4, in the Overview's conditions and in Failure Modes. Fallback: readiness tracks only the 59 s cutoff, and past 2.5 s a node returns a retryable `503` unless its Feed's keepalive shows the Feed past 2.5 s too. The R2-1 fix also takes the standby case out of this dependency, as one standby no longer stalls the Feeds. Kubernetes Service behavior was not checked and isn't cited.
+- **R2-5 | accepted.** The manager entry now points to "The primary is down".
+- **Word budget.** Cuts to fit the fixes: the Terminologies table (FR3 defines a serving DC), the Feed volume estimate (no decision rested on it beyond what the Feed's Pros say), the debug endpoint, the R-tree aside, the `ArcSwap` line (the sketch shows it), the restock line repeated in Open Question 4. Moved to the Appendix: the lag budget arithmetic, the Feed's serving ring, and the `dcs` area note. Count 3,998 of 4,000.
