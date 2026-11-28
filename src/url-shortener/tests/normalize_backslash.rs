@@ -12,6 +12,9 @@ fn check(raw: &str) -> Result<String, InvalidUrl> {
 /// Proves FR4: a `\` ends the authority, so only what comes before it is
 /// lowercased, and the path from the `\` on keeps its bytes. One trailing `/`
 /// is still removed from that path; a trailing `\` is not a slash and stays.
+/// The authority ends at the first of the four separators, so a `\` after a
+/// `/`, `?` or `#` is already in the path, query or fragment and changes
+/// nothing: a split that looked for `\` before the others would lowercase it.
 #[test]
 fn backslash_ends_the_authority() {
     for (raw, want) in [
@@ -21,6 +24,10 @@ fn backslash_ends_the_authority() {
         (r"http://A.com\/X", r"http://a.com\/X"),
         (r"http://A.com\Menu/", r"http://a.com\Menu"),
         (r"http://A.com\", r"http://a.com\"),
+        (r"http://A.com/P\Q", r"http://a.com/P\Q"),
+        (r"http://A.com?Q\R", r"http://a.com?Q\R"),
+        (r"http://A.com#F\G", r"http://a.com#F\G"),
+        (r"http://u@A.com/P\@B", r"http://u@a.com/P\@B"),
     ] {
         assert_eq!(check(raw).as_deref(), Ok(want), "{raw:?}");
     }
