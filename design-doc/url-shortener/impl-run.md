@@ -22,3 +22,5 @@ Pass: A2.R0 88cb083
 Closed: 11/27/26, approve, A2
 Reopened: 11/27/26, A3
 Scope: name the dropped strong read on the real CockroachDB store client (design A3 check 2 residual risk, A3.2-2) under Not proven here and Follow-ups, owned by Task 4
+Plan approved: 11/27/26, 3 amendments, 1 scope lines
+D3 | 11/27/26 | A3 plan: crate size, empty code, read limit | continue | one crate of 4 mechanisms; https://<domain>/ is Invalid; token bucket per node
