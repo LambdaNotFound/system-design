@@ -15,7 +15,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{ManualClock, ScriptedCodes, block_on, domain, seed};
-use resolve_common::{Hold, Read, ReadStore, finish, miss_code, poll_once, resolver, short};
+use resolve_common::{
+    Hold, Read, ReadStore, finish, miss_code, poll_once, resolver, resolver_at_rate, short,
+};
 use url_shortener::{Clock, Engine, MemStore, NormalizedUrl, ResolveError, Resolver, StoreError};
 
 const CODE: &str = "aB3dE6gH9";
@@ -112,6 +114,50 @@ fn joined_miss_re_reads() {
         assert_eq!(finish(j.as_mut()).as_deref(), Ok(URL));
     }
     assert_eq!(store.read_calls(), 4, "one load and one re-read per joiner");
+}
+
+/// Proves NFR13 and rfc.md, Resolve Path, Miss load: a joined miss's re-read
+/// takes a read from the limit like any strong read. At 2 reads a second, the
+/// loader's read leaves one; of 3 callers that joined its miss, the first to
+/// finish re-reads and resolves the new link, and the other two are shed,
+/// `Unavailable` and never `NotFound`, with 2 reads in all (decision 13).
+#[test]
+fn joined_miss_re_read_takes_a_read_from_the_limit() {
+    const X: &str = "Xq7Rt2Lm9";
+    let mem = Arc::new(MemStore::new());
+    let clock = ManualClock::at(Duration::from_secs(1));
+    let hold = Hold::new();
+    let store = Arc::new(ReadStore::over(&mem).reads(vec![Read::Hold(hold.clone())]));
+    let r = resolver_at_rate(Arc::clone(&store), &clock, 2);
+    let input = short(X);
+
+    let mut loader = pin!(r.resolve(&input));
+    assert!(poll_once(loader.as_mut()).is_pending());
+    assert_eq!(store.read_calls(), 1);
+    let engine = Engine::new(
+        Arc::clone(&mem),
+        ScriptedCodes::new(&[X]),
+        clock.clone(),
+        domain(),
+    );
+    assert_eq!(
+        block_on(engine.create(URL)).expect("create").as_str(),
+        input
+    );
+    let mut joiners = join(&r, &store, &input, 3);
+
+    hold.release();
+    assert_eq!(finish(loader.as_mut()), Err(ResolveError::NotFound));
+    let answers: Vec<_> = joiners.iter_mut().map(|j| finish(j.as_mut())).collect();
+    assert_eq!(
+        answers,
+        [
+            Ok(URL.to_owned()),
+            Err(ResolveError::Unavailable),
+            Err(ResolveError::Unavailable),
+        ]
+    );
+    assert_eq!(store.read_calls(), 2, "a shed re-read reached the store");
 }
 
 /// Proves NFR12: a load whose read fails, with any store error, answers

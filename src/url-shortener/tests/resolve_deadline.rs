@@ -30,7 +30,9 @@ fn seeded() -> Arc<MemStore> {
 
 /// Proves NFR12 and rfc.md, Resolve Path, step 3: a read that never answers is
 /// `Unavailable` once 45 ms have passed since the call began, for an issued
-/// code and a never-issued one, and its future is dropped then.
+/// code and a never-issued one, and its future is dropped then. The timeout is
+/// not cached: the next resolve of the code reads again and gets the store's
+/// answer.
 #[test]
 fn stalled_read_is_unavailable_at_45_ms() {
     let mem = seeded();
@@ -50,6 +52,18 @@ fn stalled_read_is_unavailable_at_45_ms() {
         assert_eq!(clock.now(), ms(1_045), "{code}");
         assert_eq!(store.stall_dropped_at(), Some(ms(1_045)), "{code}");
         assert_eq!(store.read_calls(), 1, "{code}");
+
+        let expected = if code == CODE {
+            Ok(URL.to_owned())
+        } else {
+            Err(ResolveError::NotFound)
+        };
+        assert_eq!(
+            resolve(&r, &short(&code)),
+            expected,
+            "{code}: the timeout was kept"
+        );
+        assert_eq!(store.read_calls(), 2, "{code}");
     }
 }
 

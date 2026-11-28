@@ -206,7 +206,8 @@ fn never_issued_code_is_not_found_after_one_strong_read() {
 
 /// Proves NFR12: a strong read that fails, whatever the error, is
 /// `Unavailable`, never `NotFound`, for an issued code and a never-issued one,
-/// and is not retried.
+/// and is not retried. The failure is not cached: the next resolve of the code
+/// reads again and gets the store's answer.
 #[test]
 fn store_errors_are_unavailable_never_not_found() {
     let mem = seeded();
@@ -224,6 +225,18 @@ fn store_errors_are_unavailable_never_not_found() {
                 "{e:?} on {code}"
             );
             assert_eq!(store.read_calls(), 1, "{e:?} on {code}: retried");
+
+            let expected = if code == CODE {
+                Ok(URL.to_owned())
+            } else {
+                Err(ResolveError::NotFound)
+            };
+            assert_eq!(
+                resolve(&r, &short(&code)),
+                expected,
+                "{e:?} on {code}: the failure was kept"
+            );
+            assert_eq!(store.read_calls(), 2, "{e:?} on {code}");
         }
     }
 }

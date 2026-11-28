@@ -88,8 +88,26 @@ fn sheds_strong_reads_past_the_limit() {
     read_is_shed(&other_node, &other, &mut next);
 }
 
-/// Proves rfc.md, Resolve Path, Miss load: the limit refills at its rate, and
-/// holds at most one second's reads however long it sits idle (decision 14).
+/// One uncached read: `true` when it passed, a `NotFound` after one strong
+/// read, `false` when it was shed, `Unavailable` with no store call.
+fn read_passes<S: LinkStore, T: Timer>(
+    r: &Resolver<S, T>,
+    store: &ReadStore,
+    next: &mut usize,
+) -> bool {
+    let before = store.read_calls();
+    let code = miss_code(*next);
+    *next += 1;
+    match (resolve(r, &short(&code)), store.read_calls() - before) {
+        (Err(ResolveError::NotFound), 1) => true,
+        (Err(ResolveError::Unavailable), 0) => false,
+        (answer, reads) => panic!("{code}: {answer:?} after {reads} reads"),
+    }
+}
+
+/// Proves rfc.md, Resolve Path, Miss load: the limit refills at its rate,
+/// carrying a fraction of a read from one check to the next, and holds at most
+/// one second's reads however long it sits idle, a year included (decision 14).
 #[test]
 fn limit_refills_at_its_rate() {
     let mem = Arc::new(MemStore::new());
@@ -111,6 +129,25 @@ fn limit_refills_at_its_rate() {
     read_is_shed(&r, &store, &mut next);
 
     clock.advance(Duration::from_secs(10));
+    reads_pass(&r, &store, &mut next, 5_700);
+    read_is_shed(&r, &store, &mut next);
+
+    // From empty, each 100 us adds 0.57 of a read, and one read follows each
+    // step. The total reaches 1, 2, 3, 4 and 5 reads at steps 2, 4, 6, 8 and 9,
+    // so only a bucket that keeps the fraction passes exactly those. One that
+    // drops the fraction at every check never reaches a whole read.
+    let mut passed = Vec::new();
+    for _ in 0..10 {
+        clock.advance(Duration::from_micros(100));
+        passed.push(read_passes(&r, &store, &mut next));
+    }
+    let expected = [
+        false, true, false, true, false, true, false, true, true, false,
+    ];
+    assert_eq!(passed, expected, "which of the ten 100 us steps passed");
+
+    // A year's nanoseconds times 5,700 overflows a u64.
+    clock.advance(Duration::from_secs(365 * 24 * 60 * 60));
     reads_pass(&r, &store, &mut next, 5_700);
     read_is_shed(&r, &store, &mut next);
 }

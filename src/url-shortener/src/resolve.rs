@@ -131,3 +131,24 @@ impl<S: fmt::Debug, T: fmt::Debug> fmt::Debug for Resolver<S, T> {
 fn weight(_code: &Code, _url: &NormalizedUrl) -> u32 {
     todo!("weight")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::normalize::normalize;
+
+    fn url(raw: &str) -> NormalizedUrl {
+        normalize(raw, &Domain::new("short.ly")).expect("a valid URL")
+    }
+
+    /// The cache's bound is in bytes only if each entry weighs what it holds;
+    /// a weight of 1 would make `cache_bytes` an entry count.
+    #[test]
+    fn weight_is_the_code_and_the_url_bytes() {
+        let code = Code::parse("aB3dE6gH9").unwrap();
+        assert_eq!(weight(&code, &url("http://a.com")), 9 + 12);
+        let long = url(&format!("http://example.com/{}", "a".repeat(2_029)));
+        assert_eq!(long.as_str().len(), 2_048);
+        assert_eq!(weight(&code, &long), 9 + 2_048);
+    }
+}
