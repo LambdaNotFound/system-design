@@ -125,3 +125,38 @@ Unaddressed:
 - R4-3 | nit | the DC choice lost its `**Chosen:**` line in Alternatives (deferred for the word budget).
 
 Verdict: approve-with-risks
+
+## Amendment A1 check 1 (11/28/26)
+
+Derivation of what A1 changes, from the brief alone:
+- FR8 and FR13: the order key's stored fingerprint covers item IDs and quantities only, order-insensitive, never the location; a successful key repeated from another location returns the first order unchanged, and a failed key repeated from another location retries at the new location.
+- FR14: a set adjustment's reported count is corrected by both sides of the clock, minus units orders took after the check time and plus units restocks added after it, so restocks need a (DC, item, time) record beside the allocation index, read in the same transaction that sets the count.
+- NFR16: orders and their lines are kept and readable 30 days, apart from the 24 h key retention: about 300M orders and, at NFR18's 5 items, about 1.5B or more lines, which sizes the order store and its purge.
+- NFR17 and NFR18: K drops to about 10 serving DCs, and the average order to 5 lines (about 1,750 line updates/s at peak, 50 still the bound); every estimate sized from K = 30 or 50 lines per order is recomputed, and the residual risks resting on them restated.
+
+Scope: the author's A1.1 entry. `diff design.pre-A1.md design.md` shows edits only in the sections it names (Requirements, Estimates, API, Data model and storage, Stock Calls, Alternatives' hot-standby con, Open Questions, Work Breakdown, Appendix, Evidence, revision log); Overview, DC Directory, Order Transaction, Failover, Feed, Query Node, Example and Failure Modes are unchanged.
+
+Diff against the derivation:
+- FR8 and FR13: held. The fingerprint is sha256 of sorted `(item_id, qty)` with no location, phase 1 compares only it, and the API returns the stored order for a committed key whatever the location and `422` for other items or quantities. A failed key rolls back its row, so its retry plans afresh at the request's own location, as FR13 allows.
+- FR14: held. A restock logs to `restock_lines` in the transaction that changes the count. The set creates a missing row at 0, then takes `FOR UPDATE`, which waits for every transaction that updated or locked the row; in Read Committed each later sum statement sees what committed before it began, so every restock and order committed on the row is summed once, and every later one queues behind the set and applies on top of the set value, never counted twice. `greatest(n - taken + added, 0)` clamps once (FR12). Restock partitions outlive the 24 h `checked_at` cap by 25 h after their day ends.
+- NFR16: held. Order partitions drop 30 days after their day ends, so every order stays at least 30 days; 31 partitions × 6 GB = 186 GB.
+- NFR17 and NFR18: held. K is 10 in Estimates, the hot-standby con, Task 4 and the Evidence rows; NFR18 drives the 1,750 and Task 1 benchmarks it.
+
+A1.1-1 | nit | Estimates, Order writes: relabelled from "5 lines" to "5 items (NFR18)", it now equates items with count updates, and its worst case "50 lines each, 17,500" sits beside Data model pattern 2's "up to 50 × K counts". FR6 splits an item across DCs, so with NFR17 the hard bound is 50 × 10 = 500 updates an order, and the average is at least 1,750. Neither number moves a decision Task 1 doesn't already test. | Say "at least 1,750", or note that FR6's splits raise it, bounded by 50 × NFR17's 10 per order; or leave it.
+A1.1-2 | nit | Open Questions now start at 6, so a reader of the RFC meets 6 to 9 with no word on where 1 to 5 went; the numbering is kept so the body's references stand, which is a fair reason. | One clause before the list ("1 to 5 were closed by the 11/28/26 amendment") if words allow; or leave it.
+
+Checked: transaction-iso.html, Read Committed (a `SELECT` sees data committed before the query began; two successive `SELECT`s in one transaction can see different data; `ON CONFLICT DO NOTHING` may not proceed because of a transaction its snapshot can't see) (held); explicit-locking.html, Row-Level Locks (`FOR UPDATE` blocks other transactions' `UPDATE` and `SELECT FOR UPDATE` until the current one ends, and waits for a concurrent transaction that ran either on the row) (held); the set's two inferred rows (follow from those rows and the Index Uniqueness Checks row at Evidence line 452) (held); 35,000 × 100 × 10 = 35,000,000, / 1,750 = 20,000, 350 × 5 = 1,750, 6 GB × 31 = 186 GB (held); FR8, FR13, FR14, NFR16 to NFR18 as cited (held). Contract: 32 FR and NFR rows verbatim against the brief with the amendment winning, same IDs and order; every new row served (NFR16 Task 8 and Estimates, NFR17 Task 4, NFR18 Task 1); word count 3,941 of 4,000; no em or en dashes; no `path:line` above the marker.
+
+Residual risks (the Round 4 list, the K risk restated for NFR17):
+- NFR15 rests on a hot-row lock hold under 5 ms with a cross-zone synchronous commit; trigger: Task 1's benchmark exceeds it, which switches to Open Question 8's stripes.
+- NFR6 and NFR7's degraded mode rest on the balancer's not-ready removal within 1.5 s and panic routing with no node ready; trigger: Task 4 measures either short, which switches to Open Question 9's fallback.
+- NFR6 and NFR7's thresholds assume node clocks within 1 s of the primary; trigger: measured offset over 1 s (Open Question 7).
+- NFR10 through a primary loss assumes failover in about 40 s; trigger: Task 2's drill over 59 s.
+- NFR1 assumes NFR17's 10 serving DCs and a 10,000-box scan; trigger: Task 4's benchmark misses 100 ms at p99, or measured serving density well above NFR17's 10.
+
+Unaddressed:
+- R4-3 | nit | the DC choice lost its `**Chosen:**` line in Alternatives (deferred for the word budget; 59 words now free).
+- A1.1-1 | nit | Order writes equates items with count updates.
+- A1.1-2 | nit | Open Questions start at 6 with no note.
+
+Verdict: approve-with-risks
