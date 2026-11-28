@@ -63,3 +63,7 @@ Any user, with no account, needs a short form of a long URL wherever text must b
 **FR4.** For http and https, the authority ends at the first `/`, `?`, `#` or `\`, so a backslash after the host starts the path and the path keeps its case, as browsers read such a URL.
 
 **FR5.** A long URL whose normalized form holds an ASCII control byte (0x00 to 0x1F, or 0x7F) is not an absolute http or https URL, and create rejects it with INVALID_ARGUMENT.
+
+## Amendment 11/27/26 (after approval), A3
+
+**Scope.** The core engine (LLD1) also implements the resolve path (Work Breakdown Task 5): parsing the short URL, the per-node cache of hits, the strong read under its deadline, and the per-node strong-read limit, over the same `LinkStore` boundary as create. It is built and tested in-process, against no live store (Amendment A1).

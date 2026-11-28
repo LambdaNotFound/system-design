@@ -94,7 +94,7 @@ This RFC defines a stateless Rust gRPC service over a 3-way replicated Cockroach
 
 Three conditions bound this, the first two accepted in Amendment 11/27/26: NFR9 holds only within CockroachDB's 500 ms clock offset bound, peak store read capacity rests on an unmeasured cache hit rate, and a node whose store reads fail only in part stays in rotation (Failure Modes).
 
-Creates and resolves take these paths from the client to the leaseholders:
+Creates and resolves take these paths:
 
 ```mermaid
 flowchart TB
@@ -153,7 +153,7 @@ flowchart TB
 - **Green (R1 to R3):** resolve.
 - **Thick arrows:** the ingress both RPCs share. **Dashed:** Raft replication from each leaseholder.
 - **Thick outline:** a range's leaseholder.
-- **Placement:** one range of each kind stands for many, and the leaseholder zones and one replica per zone are one example placement.
+- **Placement:** one range of each kind stands for many, in one example placement.
 - **Gray:** outside the service.
 
 ### API
@@ -198,7 +198,7 @@ The primary key holds NFR11 and the unique index NFR7, both checked in the inser
 
 ### Normalizer
 
-The Normalizer, the first half of the Rust core engine (LLD1), applies FR4 exactly, since any extra rule would merge URLs that FR9 calls different. It splits the trimmed input with RFC 3986's Appendix B expression, ending the authority at `\` too (Amendment A2), applies FR4's rules to the parts and rejoins, keeping path case, query and fragment byte for byte: `http://A.com\Path` becomes `http://a.com\Path`. IDN hosts, percent-encoding, userinfo, repeated trailing slashes, IP literals and an empty port get no extra rule (Amendment 11/27/26), so `/a//` loses one slash.
+The Rust core engine's Normalizer (LLD1) applies FR4 exactly, since any extra rule would merge URLs that FR9 calls different. It splits the trimmed input with RFC 3986's Appendix B expression, ending the authority at `\` too (Amendment A2), applies FR4's rules to the parts and rejoins, keeping path case, query and fragment byte for byte: `http://A.com\Path` becomes `http://a.com\Path`. IDN hosts, percent-encoding, userinfo, repeated trailing slashes, IP literals and an empty port get no extra rule (Amendment 11/27/26), so `/a//` loses one slash.
 
 Validation checks the result (FR5): scheme `http` or `https`, at most 2,048 bytes, no ASCII control byte (A2), a non-empty host from the split, an absolute URL under the `url` crate, and its host outside the service's domain and subdomains. The parser decides acceptance only: it adds a `/` to empty paths, percent-encodes queries (FR4) and repairs control bytes and a missing `//`, hence those checks first.
 
@@ -235,7 +235,7 @@ pub fn generate<R: rand::TryCryptoRng>(rng: &mut R) -> Result<Code, R::Error>;
 
 ### Create Path
 
-The create protocol, the second half of the core engine (LLD1), is the riskiest part. The store's constraints hold uniqueness; the engine decides what to retry.
+The core engine's create protocol (LLD1) is the riskiest part. The store's constraints hold uniqueness; the engine decides what to retry.
 
 ```mermaid
 sequenceDiagram
@@ -279,7 +279,7 @@ The read-back trusts the unique index, never the insert's return value: after a 
 
 ### Resolve Path
 
-A hit may come from a cache, since a code's URL never changes (FR8, NFR11), but NOT_FOUND only from a strong read (NFR9, NFR12).
+The core engine (LLD1) runs this path, parsing as API says, over create's `LinkStore` (Serving Tier). A hit may come from a cache, since a code's URL never changes (FR8, NFR11), but a 9-character code's NOT_FOUND only from a strong read (FR7, NFR9, NFR12).
 
 ```mermaid
 sequenceDiagram
@@ -304,12 +304,12 @@ sequenceDiagram
 ```
 
 1. **Cache.** A `moka` future cache keyed by `Code`, weighted by URL bytes. TinyLFU admission keeps NFR3's hot links, and a scan of random codes can't flush them, since misses are never inserted. Concurrent loads of one key coalesce, so a newly viral link costs one read per node.
-2. **Strong read.** `SELECT url FROM links WHERE code = $1`, one row by primary key at the leaseholder (NFR9), which alone may answer NOT_FOUND (FR7).
-3. **Deadline.** 45 ms for the strong read, then UNAVAILABLE, never NOT_FOUND (NFR12). It is an untuned starting value, since tuning it against NFR4 needs a live store (Out of Scope).
+2. **Strong read.** `SELECT url FROM links WHERE code = $1`, one row by primary key at the leaseholder (NFR9).
+3. **Deadline.** 45 ms on the strong read, timed by the engine, then UNAVAILABLE, never NOT_FOUND (NFR12); untuned against NFR4 without a live store (Out of Scope).
 
-**Miss load.** Each of NFR13's misses costs a store read, since no filter can be current (Alternatives). Strong reads have their own pool and per-node limit, so a flood past NFR13 is shed as UNAVAILABLE without reaching cached hits or creates. Uncached hits share that limit, since only the read tells them from misses, so the limit is at least the peak's 68,000 store reads over 12 nodes, 5,700 a second each (Estimates).
+**Miss load.** Each of NFR13's misses costs a store read, since no filter can be current (Alternatives). Strong reads have their own pool and a per-node rate limit, which sheds a flood past NFR13 as UNAVAILABLE without reaching cached hits or creates. Uncached hits share it, since only the read tells them from misses, so it allows at least the peak's 68,000 store reads over 12 nodes, 5,700 a second each (Estimates).
 
-**Pros:** one store read per uncached resolve answers both a hit and a NOT_FOUND. **Cons:** a lease move or a quorum loss makes a range's uncached links UNAVAILABLE until it ends (Failure Modes).
+**Pros:** one strong read tells an uncached hit from a NOT_FOUND. **Cons:** a lease move or a quorum loss makes a range's uncached links UNAVAILABLE until it ends (Failure Modes).
 
 ### Serving Tier
 
@@ -342,7 +342,7 @@ Node A gets `HTTP://Example.com/menu/`, normalizes it to `http://example.com/men
 
 ### Store and uniqueness
 
-**Chosen:** CockroachDB, one `links` table keyed by code with a unique index on the URL's hash.
+**Chosen:** CockroachDB, one table with a unique index on the URL's hash.
 
 - **Sharded Postgres, partitioned by code.** Pro: a familiar engine, with cheap local unique indexes and no distributed commit. Con: a shard's index sees only its own rows, so two shards could each take a URL (NFR7).
 - **Co-located keys: the code's first 2 characters are a keyed hash of the URL, naming one of 3,844 shards.** Pro: a URL and its code share a shard, so a single-shard Postgres transaction enforces both constraints. Con: the shard count is baked into every code forever (NFR11), the hash key is a permanent secret whose leak exposes 2 characters of every code (NFR14), and per-shard replication and failover for NFR8 and NFR10 are built by hand, to save a commit that fits in NFR5.
@@ -351,7 +351,7 @@ Node A gets `HTTP://Example.com/menu/`, normalizes it to `http://example.com/men
 
 ### Code generation
 
-**Chosen:** 9 random characters from the OS's CSPRNG, with the insert's constraints catching collisions.
+**Chosen:** 9 random characters from the OS's CSPRNG.
 
 - **Keyed hash with probing.** Pro: the code is 9 base62 characters of HMAC(k, url ‖ i), probing i = 0, 1, … past slots other URLs hold, sound because nothing is deleted (FR8). One conditional insert on one key holds FR3 and NFR11, with no URL index (67 TB less replicated), no two-range commit, on any store with per-key compare-and-set. Con: NFR14 holds only while k, present on every create node, stays secret. A leak makes every code computable from its URL for good: NFR11 forbids reissue, and FR3 needs every key ever used to find old URLs, so no key is ever retired. It would win on cost, but Amendment 11/27/26 reads C6 as ruling it out.
 - **Counter under a keyed permutation.** Pro: never collides, and codes look random without the key. Con: the key is a permanent secret whose leak makes every code computable from its counter, beyond repair by reissue (NFR11, NFR14).
@@ -359,7 +359,7 @@ Node A gets `HTTP://Example.com/menu/`, normalizes it to `http://example.com/men
 
 ### Resolve path
 
-**Chosen:** A per-node cache of hits, then a strong read at the code's leaseholder, the only source of NOT_FOUND.
+**Chosen:** A per-node cache of hits, then a strong read at the leaseholder.
 
 - **Shared cache tier (Redis or Memcached).** Pro: one copy of the hot set across nodes, so warm links hit more often. Con: a network hop and a failure domain on every resolve, to fix a hit rate nobody has measured; it flips if h proves too low.
 - **Negative cache or Bloom filter of issued codes.** Pro: misses never reach the store. Con: without synchronous fan-out on every create, a node can't know a code another committed a millisecond ago, so it answers NOT_FOUND for a live link (NFR9).
@@ -367,19 +367,19 @@ Node A gets `HTTP://Example.com/menu/`, normalizes it to `http://example.com/men
 
 ## Failure Modes and Observability
 
-Seven failure modes follow; each names the mode, then what to measure for it.
+Seven failure modes follow, then their metrics.
 
 - **A service node dies, hangs or loses the store.** A hung node can't close its HTTP/2 connections, so the deployer's balancer (Out of Scope) does: every 5 s it probes a health port answered from memory, and after 2 failures resets the node's connections, and a liveness probe restarts it. The port also fails when all the node's strong reads of the last 5 s failed at the store, a random-code read each second included, so a store-wedged node leaves within 15 s (Estimates). A store-wide fault trips nodes a check apart, but below 12 healthy the balancer routes to all, so 12 carry the peak, two fewer than a zone's loss leaves. A partial wedge stays in; per-node UNAVAILABLE shows it.
 - **A store node dies.** No acknowledged link is lost, since each write reached a quorum (NFR8). Until its ranges get new leaseholders, in a few seconds, their uncached resolves and creates get UNAVAILABLE (Estimates).
 - **A range loses quorum.** A second failure, outside NFR8: its creates and uncached resolves get UNAVAILABLE until quorum returns. The store's unavailable-range count detects it.
 - **The store is slow, or misses flood past NFR13.** Deadlines turn slowness into UNAVAILABLE, never NOT_FOUND (NFR12), and the strong-read limit sheds the excess, uncached hits with it (Resolve Path).
-- **A store clock runs stale.** A VM suspended by live migration can resume on a stale clock and return NOT_FOUND for a just-created link (NFR9); CockroachDB's 500 ms self-shutdown and offset metric catch drift, not a pause. NFR9 rests on the cluster's operator (Out of Scope) keeping store hosts off live migration, where `server.clock.forward_jump_check_enabled` reports jumps afterwards, or using `--clock-device` with PTP, where that check stays off. Amendment 11/27/26 accepts this condition.
+- **A store clock runs stale.** A VM suspended by live migration can resume on a stale clock and return NOT_FOUND for a just-created link (NFR9); CockroachDB's 500 ms self-shutdown and offset metric catch drift, not a pause. NFR9 rests on the cluster's operator (Out of Scope) keeping store hosts off live migration, where `server.clock.forward_jump_check_enabled` reports jumps afterwards, or using `--clock-device` with PTP, where that check stays off.
 - **The store license throttles.** A Free-tier cluster without telemetry for 7 days is held to 5 concurrent SQL transactions, an outage of both RPCs. A paid Enterprise license never throttles. The license is the cluster operator's choice (Out of Scope); on Free, the operator tracks telemetry age.
 - **A certificate expires.** An expired service or store certificate fails every call through it (NFR15). Service certificates, the store client certificate among them, rotate by the deployer's rolling restart, which costs a node its cache; the cluster's operator reloads store node certificates with `SIGHUP`.
 
 Metrics that track them:
 
-- Resolve latency by outcome (cache, store, NOT_FOUND, UNAVAILABLE), against NFR4 at the service node (Amendment 11/27/26), and hit rate h per node, the Estimates' unmeasured input.
+- Resolve latency by outcome (cache, store, NOT_FOUND, UNAVAILABLE), against NFR4 at the service node (Amendment 11/27/26), and hit rate h per node.
 - UNAVAILABLE answers per RPC, node and reason, against NFR10.
 - Create latency against NFR5, code collisions, serialization retries, and SHA-256 collisions, which must stay at zero.
 - Certificate expiry per service node.
@@ -392,8 +392,8 @@ Metrics that track them:
 | 1 | Create protocol | The create loop over an in-memory `LinkStore`, with race tests for equal URLs, collisions and lost commits (FR3, NFR7, NFR11, LLD1). | none |
 | 2 | Normalizer | `normalize` and FR5's checks, with FR4's examples as tests (FR4, FR5, FR9, LLD1). | none |
 | 3 | Code generator | `generate` over `SysRng`, with a uniformity test (FR6, NFR14). | none |
-| 4 | CockroachDB store | The schema (DDL) and `LinkStore` impl, with integration tests for `ON CONFLICT` skips, key violations and error mapping that run only when a database URL is supplied and are skipped otherwise (NFR7, NFR8, NFR9). | Task 1 |
-| 5 | Resolve path | Cache and strong read, the deadline and the strong-read limit (FR2, FR7, NFR4, NFR9, NFR10, NFR12, NFR13). | Task 4 |
+| 4 | CockroachDB store | The schema (DDL) and `LinkStore` impl, with integration tests for `ON CONFLICT` skips, key violations and error mapping that run only when a database URL is supplied (NFR7, NFR8, NFR9). | Task 1 |
+| 5 | Resolve path | Parsing, cache, strong read, deadline and strong-read limit, over the in-memory `LinkStore` (FR2, FR6, FR7, NFR4, NFR9, NFR10, NFR12, NFR13, LLD1). | Task 1 |
 | 6 | gRPC service | The proto, the `tonic` server with TLS, per-RPC limits and pools, error details, and the health port with its store check and random-code read (FR1, FR2, FR5, NFR10, NFR12, NFR15, LLD2). | Task 2, Task 3, Task 5 |
 
 ## Appendix
@@ -498,6 +498,11 @@ SHA-256:      n^2 / 2^257 = (1.825e11)^2 / 2.3e77 = 1.4e-55
 | Rejection sampling a byte into 62 symbols gives each symbol probability 1/62 | rejecting bytes >= 248 = 4 x 62 and taking the rest mod 62 leaves 4 bytes per symbol | inferred |
 | The `url` crate (2.5.9) follows the WHATWG URL Standard, drops default ports, serializes an empty path as `/` and percent-encodes queries | https://docs.rs/url/latest/url/struct.Url.html, read 11/27/26 | observed |
 | Amendment A2: for http and https the authority ends at the first `/`, `?`, `#` or `\`, so a `\` after the host starts the path and the path keeps its case; a normalized form holding an ASCII control byte (0x00 to 0x1F, or 0x7F) is not an absolute http or https URL and create rejects it with INVALID_ARGUMENT | `design-doc/url-shortener/requirement.md:61`, `:63`, `:65` | observed |
+| Amendment A3: the core engine (LLD1) also implements the resolve path (Task 5), parsing the short URL, the per-node cache of hits, the strong read under its deadline and the per-node strong-read limit, over the same `LinkStore` boundary as create, built and tested in-process against no live store (Amendment A1) | `design-doc/url-shortener/requirement.md:67`, `:69` | observed |
+| Before A3 the engine was the Normalizer and the create protocol only, so the RFC's "first half" and "second half" of LLD1 and Task 5's dependency on the CockroachDB store (Task 4) no longer held; Task 5 now builds on Task 1's in-memory `LinkStore` and `Engine` | `design-doc/url-shortener/design.md` at commit `fda0969`, Normalizer, Create Path and Work Breakdown; `design-doc/url-shortener/impl.md:5`, `:242`; `src/url-shortener/src/lib.rs:1`, `src/url-shortener/src/store.rs` (`MemStore`, `url_by_code`) | observed |
+| The strong-read limit is a rate, not a concurrency cap: its floor is stated in reads a second, and a concurrency cap sheds nothing while the store is fast, so a flood past NFR13 would reach the store and slow creates; the 45 ms deadline bounds a rate limit's reads in flight at rate x 0.045 s, about 256 at 5,700 a second | Miss load floor (Estimates, Appendix Read limit); Little's law on the deadline | inferred |
+| The engine, not the store, times the 45 ms deadline: in-process tests run against no live store (A3), so a store-side statement timeout can't be what they check | Amendment A3; Task 5 over the in-memory `LinkStore` | inferred |
+| A code shorter than 9 is confirmed never issued, so its NOT_FOUND without a store read meets FR7 and NFR12; only a 9-character code needs the strong read | Code Generator draws exactly 9 characters; `Code([u8; 9])` in `src/url-shortener/src/code.rs:18`; API's parse rule | inferred |
 | `url` 2.5.9 reads a `\` after the host as the path's start (`http://A.COM\Path?Q#F` parses to host `a.com`, path `/Path`; `http://short.ly\@evil.example/` to host `short.ly`), percent-decodes the host (`http://sh%6Frt.ly/x` to `short.ly`), strips tab, CR and LF (`http://exa\tmple.com/` to `example.com`) and percent-encodes NUL, DEL and ESC, accepting every one of these inputs | a scratch `url = "=2.5.9"` probe of `Url::parse`, `cargo run --offline` with rustc 1.99.0, run 11/27/26; matches the R1-1 and R2-1 probes in `design-doc/url-shortener/impl-review.md:76`, `:101` | observed |
 | `url` 2.5.9 also repairs a missing or malformed `//`: `https:A.com/Path`, `https:/A.com/Path`, `http:\\A.com\Path`, `http:/\A.com/x`, `http:///A.com/x` and `http://\A.com/x` each parse standalone to host `a.com`, where the amended split finds no authority in the first four and an empty one in the last two; joined to `https://short.ly/abc`, `https:A.com/Path` and `https:/A.com/Path` land on host `short.ly`, while every input with `//` and a non-empty split host (`https://A.com\Path`, `http://short.ly@evil.example/`, `http://sh%6Frt.ly/x`, `http://u@A.com:80/x`, `http://[::1]/x`) joins, against an http or an https base, to the host `Url::parse` gives it alone; `http://`, `http://:80/x` and `http://@/x` fail with `EmptyHost` | a scratch `url = "=2.5.9"` probe of `Url::parse` and `Url::join` beside a hand-written A2 split, `cargo run --offline` with rustc 1.99.0, run 11/27/26 | observed |
 | An http or https URI is the scheme, `://` and an authority (`http-URI = "http" "://" authority path-abempty [ "?" query ]`, likewise https); "A sender MUST NOT generate an "http" URI with an empty host identifier. A recipient that processes such a URI reference MUST reject it as invalid." | RFC 9110, 4.2.1 and 4.2.2, https://www.rfc-editor.org/rfc/rfc9110.html, read 11/27/26 | observed |
@@ -545,6 +550,7 @@ SHA-256:      n^2 / 2^257 = (1.825e11)^2 / 2.3e77 = 1.4e-55
 - diagram: legend fitted to budget. Overview only: the lead sentence and the legend bullets after the Mermaid block are rewritten, dropping the NFR7, NFR9, NFR10 and NFR12 claims, the read-back rule and the schema mapping that the Overview, Data model and Create Path already state; the Mermaid block is unchanged. Words 3,965 of 4,000.
 - A2.1: amended for Amendment A2. Normalizer only: the split ends the authority at `\` too, with `http://A.com\Path` to `http://a.com\Path` as its example; validation adds the control-byte check, before the `url` parse, and names `url`'s host as the one the own-domain check reads; the parser sentence says it repairs control bytes; the `InvalidUrl` sketch maps a control byte to `Unparseable`, the variant for a form that isn't an absolute URL. Evidence: rows for the amendment, a `url` 2.5.9 probe and the split's agreement with it. FR and NFR rows unchanged, since A2 adds sentences rather than rewording them. Words 3,998 of 4,000.
 - A2.2: answered A2.1-1, accepted. Normalizer: validation requires a non-empty host from the split, before the `url` parse, and the parser sentence names the missing `//` that `url` repairs; the `InvalidUrl` sketch maps no split host to `Unparseable`; wording cut in the split and validation sentences to fit. Evidence: rows for a `url` 2.5.9 parse-and-join probe and RFC 9110's http and https URI syntax; the split row restated. FR and NFR rows unchanged. Words 4,000 of 4,000.
+- A3.1: amended for Amendment A3. Normalizer and Create Path: their lead sentences no longer call them the two halves of the core engine (LLD1). Resolve Path: the engine runs it, parsing as API says, over create's `LinkStore`; NOT_FOUND only from a strong read is narrowed to a 9-character code, since API already answers a shorter code NOT_FOUND without a read and the engine now does both; FR7 moves from the strong-read step to the lead; the deadline is timed by the engine; the strong-read limit is a per-node rate limit, the unit its floor is in; Pros reworded. Work Breakdown: Task 5 adds parsing, runs over the in-memory `LinkStore`, cites FR6 and LLD1, and depends on Task 1, not Task 4. Evidence: rows for the amendment, what it falsified, the rate limit, the engine-timed deadline and the short-code NOT_FOUND. Budget: the approved text stood at 4,049 before A3, after commit fda0969's Chosen lines, so these cuts restore it: the three Chosen lines shortened toward rfc-spec's "in a few words" (Alternatives Considered, all three groups; the resolve line drops "the only source of NOT_FOUND", which the short-code rule contradicts); Overview's diagram lead-in and Placement legend; Failure Modes' lead sentence and the clock bullet's "Amendment 11/27/26 accepts this condition", which the Overview states; the Metrics hit-rate clause; Task 4's "and are skipped otherwise", which "run only when" carries. FR and NFR rows unchanged. Words 3,998 of 4,000.
 
 ## Objection responses
 
