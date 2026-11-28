@@ -27,13 +27,13 @@ Search asks 35,000 times a second at peak (NFR5) for up to 100 items (FR1), each
 | FR5 | An order succeeds only if every item in it can be filled in full from DCs that serve its location, including a DC that closed less than NFR11's 1 minute ago; otherwise it fails, takes no units, and names the items that were short. |
 | FR6 | An order may take its units from several DCs that serve its location; the system picks the DC for each unit and records it in the order. |
 | FR7 | A DC adds units of an item through a restock call, and removes units or sets the count of sellable units after a stock check through an adjustment call; these calls and successful orders are the only things that change a DC's count. |
-| FR8 | An order carries a key the client picks, and a repeat of a successful order's key with the same items within its retention (NFR14) returns that order and never creates a second one. |
+| FR8 | An order carries a key the client picks, and a repeat of a successful order's key with the same items within its retention (NFR14) returns that order and never creates a second one, whatever location the repeat carries. |
 | FR9 | An item that no serving DC has ever stocked has quantity 0, as does every item at a location no DC serves, and neither case is an error. |
 | FR10 | A restock or an adjustment carries a key the DC picks, and a repeat with the same key within its retention (NFR14) is never applied twice. |
 | FR11 | Anyone holding an order's ID can read the order (its items, their units, and the DC each unit comes from) as soon as placing it has returned success. |
 | FR12 | No adjustment or order ever takes a DC's count of an item below 0. |
-| FR13 | A repeat of a failed order's key with the same items tries the order again, and any order key reused with different items is rejected with an error. |
-| FR14 | An adjustment that sets a count carries the time of its stock check, and the system subtracts the units that orders took after that time before setting it. |
+| FR13 | A repeat of a failed order's key with the same items tries the order again, and any order key reused with different items is rejected with an error; "the same items" means the same item IDs with the same quantities, and the location is not compared. |
+| FR14 | An adjustment that sets a count carries the time of its stock check, and before setting it the system subtracts the units that orders took after that time and adds the units that restocks added after that time. |
 
 ### Non-functional Requirements
 
@@ -54,6 +54,9 @@ Search asks 35,000 times a second at peak (NFR5) for up to 100 items (FR1), each
 | NFR13 | **Existing state.** Nothing is live today: the first counts arrive through restock calls, and nothing is migrated. |
 | NFR14 | **Key retention.** An order, restock or adjustment key is remembered for at least 24 hours after its first use. |
 | NFR15 | **Hot items.** One item at one DC sustains up to 100 orders a second. |
+| NFR16 | **Order retention.** An order stays readable by its ID (FR11) for at least 30 days after it is placed. |
+| NFR17 | **Serving density.** A location is served by about 10 DCs at most (assumed). |
+| NFR18 | **Order size.** An order holds 5 distinct items on average (assumed); FR4's 50 remains the limit. |
 
 ### Out of Scope
 
@@ -68,13 +71,13 @@ Search asks 35,000 times a second at peak (NFR5) for up to 100 items (FR1), each
 
 ## Estimates
 
-NFR4 and NFR5 are assumed, so every result from them is. K, the number of DCs serving one location, is assumed 30 (Open Question 1).
+NFR4, NFR5, NFR17 and NFR18 are assumed, so every result from them is. K, the number of DCs serving one location, is about 10 at most (NFR17).
 
-- **Query reads.** 35,000 queries/s × 100 items × 30 DCs = 105,000,000 count reads/s at peak, 60,000 times the order path's 1,750 writes, so queries read local memory, not the store.
+- **Query reads.** 35,000 queries/s × 100 items × 10 DCs = 35,000,000 count reads/s at peak, 20,000 times the order path's 1,750 writes, so queries read local memory, not the store.
 - **Copy size.** NFR3's worst case is 100,000 items × 10,000 DCs × 4 bytes = 4 GB, so every query node holds a full copy and no query fans out.
-- **Order writes.** 350 orders/s × 5 lines (assumed, Open Question 2) = 1,750 count updates/s at peak; the worst case, 50 lines each, is 17,500. So the store is one PostgreSQL primary, not a sharded one, if Task 1's benchmark confirms the worst case.
+- **Order writes.** 350 orders/s × 5 items (NFR18) = 1,750 count updates/s at peak; the worst case, 50 lines each, is 17,500. So the store is one PostgreSQL primary, not a sharded one, if Task 1's benchmark confirms the worst case.
 - **Hot row budget.** NFR15's 100 orders/s on one count leaves 10 ms per order. A lock hold under 5 ms keeps the row half busy, so an order is one server-side call (fallback: Open Question 8).
-- **Order storage.** 10,000,000 orders/day × 600 bytes (assumed) = 6 GB/day, 180 GB over 30 days (Open Question 5), so orders are partitioned by day and retention drops partitions.
+- **Order storage.** 10,000,000 orders/day × 600 bytes (assumed) = 6 GB/day, 186 GB over 31 daily partitions (NFR16's 30 days and the day filling), so orders are partitioned by day and retention drops partitions.
 - **Downtime budget.** 0.01% of 365.25 × 86,400 s = 3,156 s a year each for NFR9 and NFR10, which one failover waiting for a person spends, so failover is automatic.
 
 ## Proposed Solution
@@ -85,7 +88,7 @@ This RFC defines a service with two paths over one PostgreSQL 17 cluster: orders
 
 Orders, stock calls and queries take these paths:
 
-*Diagram: three zones in one region. Order nodes call the primary in zone A, which replicates synchronously to standbys in B and C, beside the failover manager. A Feed per zone holds a slot on the primary and streams to its zone's query nodes. Arrows: checkout and DCs to order node; order node to primary (one call per order); primary to Feed (pgoutput); Feed to query node (snapshot, changes); search to query node. Label the 59 s cutoff.*
+![Architecture](diagrams/architecture.excalidraw.svg)
 
 - **Order node:** stateless Rust, every write and every order read.
 - **Order store:** PostgreSQL 17, the source of truth.
@@ -98,7 +101,7 @@ Orders, stock calls and queries take these paths:
 JSON over HTTPS; nothing pages, as answers hold at most 100 items.
 
 - `POST /v1/availability` with `lat`, `lng`, `item_ids` (≤ 100) returns each item's `quantity` and the answer's `as_of` (FR1, FR2, FR9).
-- `POST /v1/orders` with `key`, `lat`, `lng`, `items` (≤ 50 distinct, quantity 1 to 10) returns `201` and the order (FR4, FR6); a repeated item ID is `400`. A committed key with the same items returns `200` and the stored order (FR8). A shortage is `409 SHORT`, naming each short item with its available units, and leaves the key free (FR5, FR13). A key reused with other items or quantities is `422 KEY_REUSED` (FR13; location, Open Question 3). With no synchronous standby replying, the attempt is `503 REFUSED` and takes nothing, leaving an earlier unconfirmed one open (NFR2). Past the deadline it is `503 UNCONFIRMED`: it may hold units, and the client settles it by retrying the key within NFR14 (FR8, FR13); unsettled, its units stay taken until a set adjustment.
+- `POST /v1/orders` with `key`, `lat`, `lng`, `items` (≤ 50 distinct, quantity 1 to 10) returns `201` and the order (FR4, FR6); a repeated item ID is `400`. A committed key with the same items, whatever its location, returns `200` and the stored order (FR8). A shortage is `409 SHORT`, naming each short item with its available units, and leaves the key free (FR5, FR13). A key reused with other items or quantities is `422 KEY_REUSED`; the location is never compared (FR13). With no synchronous standby replying, the attempt is `503 REFUSED` and takes nothing, leaving an earlier unconfirmed one open (NFR2). Past the deadline it is `503 UNCONFIRMED`: it may hold units, and the client settles it by retrying the key within NFR14 (FR8, FR13); unsettled, its units stay taken until a set adjustment.
 - `GET /v1/orders/{order_id}` reads the primary (FR11). Its ID came from a `201` or `200`, both durable on a standby, so it needs no wait.
 - `POST /v1/dcs/{dc_id}/restocks` with `key` and `lines` of `item_id` and `units` (FR7). A repeat changes nothing and returns `200`; the same key with other lines is `422` (FR10).
 - `POST /v1/dcs/{dc_id}/adjustments` with `key`, `checked_at` and `lines` of `remove: n` or `set: n` returns each resulting count and whether it was clamped (FR7, FR12, FR14), with keys as for restocks.
@@ -113,7 +116,7 @@ The access patterns, most frequent first:
 1. Sum one item's counts over a set of DCs, 3,500,000 items/s (Query Node).
 2. Check and decrement up to 50 × K counts by `(dc_id, item_id)`, atomically.
 3. Find a key and its result: order keys globally, stock keys per DC.
-4. Sum units orders took from one `(dc_id, item_id)` after a time (FR14).
+4. Sum units orders took from, and restocks added to, one `(dc_id, item_id)` after a time (FR14).
 5. Read one order by ID (FR11), and DC inputs changed since a version.
 
 Pattern 2 needs multi-row atomicity under row locks and pattern 1 a commit-ordered change stream, so the store is PostgreSQL 17: logical decoding emits committed transactions in commit order, and synchronous replication puts each acknowledged commit on a second zone's disk (NFR2, NFR9). Sketch of the tables orders touch (the rest are in the Appendix):
@@ -124,7 +127,7 @@ CREATE TABLE counts (
   units int NOT NULL CHECK (units >= 0),      -- FR12: a violating statement aborts
   PRIMARY KEY (dc_id, item_id));              -- also the global lock order
 CREATE TABLE order_keys (
-  key text PRIMARY KEY, fingerprint bytea,    -- sha256 of sorted (item_id, qty)
+  key text PRIMARY KEY, fingerprint bytea,    -- sha256 of sorted (item_id, qty), no location (FR13)
   order_id uuid, created_at timestamptz);
 CREATE TABLE order_allocations (order_id uuid, dc_id int, item_id text, units int,
   created_at timestamptz) PARTITION BY RANGE (created_at);   -- daily, like orders
@@ -194,9 +197,9 @@ sequenceDiagram
 
 A restock or an adjustment is one call, `apply_stock_op`, with order-style keys scoped per DC that store the result a repeat returns (FR10). Lines apply in `item_id` order.
 
-- **Restock:** `INSERT ... ON CONFLICT (dc_id, item_id) DO UPDATE SET units = counts.units + n` (FR7).
+- **Restock:** `INSERT ... ON CONFLICT (dc_id, item_id) DO UPDATE SET units = counts.units + n`, logging the line to `restock_lines` in the same transaction (FR7, FR14).
 - **Remove:** `units = greatest(units - n, 0)`, clamped and reported (FR12).
-- **Set:** lock the row `FOR UPDATE`, waiting out orders holding it, sum `order_allocations.units` for the row with `created_at > checked_at`, and store `greatest(n - taken, 0)` (FR14, FR12). A `checked_at` over 24 h old or 5 s ahead of the primary's clock is `400`.
+- **Set:** create the row at 0 if missing, so a first restock queues behind it, then lock it `FOR UPDATE`, waiting out orders and restocks holding it. Sum the row's `order_allocations.units` (taken) and `restock_lines.units` (added) with `created_at > checked_at`, and store `greatest(n - taken + added, 0)` (FR14, FR12). A `checked_at` over 24 h old or 5 s ahead of the primary's clock is `400`.
 
 Clamping, not rejecting, keeps the count from staying above the shelf (NFR2).
 
@@ -292,7 +295,7 @@ DC 7 and DC 9 serve customers A and B; DC 7 is nearer, with 1 milk, and DC 9 has
 
 **Chosen:** A full in-memory copy on every query node, fed from the store's change stream.
 
-- **Query PostgreSQL hot standbys.** Pro: no custom replica, and standbys report replay lag. Con: 105,000,000 count reads a second at peak (Estimates), growing with K.
+- **Query PostgreSQL hot standbys.** Pro: no custom replica, and standbys report replay lag. Con: 35,000,000 count reads a second at peak (Estimates), growing with K.
 - **A sharded key-value cache of counts.** Pro: off the shelf, scales out. Con: a query reads 100 × K keys across every shard, so its p99 is the slowest shard's (NFR1), and with no watermark NFR7's cutoff can't be enforced.
 
 ### Feed
@@ -325,11 +328,6 @@ Metrics that track:
 
 ## Open Questions
 
-1. **How many DCs serve one location?** A query costs 100 × K loads. Current design: assumed K = 30. Near 10,000 it is a million, which Task 4 measures against NFR1.
-2. **How many lines does an average order carry?** Current design: assumed 5. At 50 the primary takes 17,500 updates a second, which Task 1 tests.
-3. **Does a repeat key with the same items and another location return the first order?** FR8 compares items only. Current design: assumed yes. If not, the fingerprint adds the location.
-4. **Should a set adjustment add back restocks after `checked_at`?** FR14 subtracts orders only. Current design: assumed no, so such a restock is lost. If yes, `apply_stock_op` adds them.
-5. **How long are orders kept?** Current design: assumed 30 days; FR14 needs 24 h.
 6. **How are service areas measured?** Current design: assumed great-circle radius, planar polygon, no area across the antimeridian, boundary inside.
 7. **Are clocks close?** The lag rule and FR14's `checked_at` compare clocks. Current design: assumed within 1 s of the primary's. A larger offset lowers the 2.5 s and 59 s thresholds by the difference.
 8. **Does a hot row's lock hold fit 5 ms?** It spans the order's later writes and a cross-zone synchronous commit. Current design: assumed yes (Task 1). If not, a hot count splits into four rows keyed `(dc_id, item_id, stripe)`, a quarter of NFR15's rate each by key hash, still locked in key order and summed to one count for FR14 and the copy (Appendix).
@@ -339,14 +337,14 @@ Metrics that track:
 
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
-| 1 | Order function and hot-row benchmark | `place_order`; benchmark one count at 100 orders/s and 17,500 updates/s (FR5, FR6, FR8, FR12, FR13, NFR2, NFR8, NFR15). | Task 2 |
+| 1 | Order function and hot-row benchmark | `place_order`; benchmark one count at 100 orders/s, and the primary at 1,750 and 17,500 updates/s (FR5, FR6, FR8, FR12, FR13, NFR2, NFR8, NFR15, NFR18). | Task 2 |
 | 2 | Order store | Primary, standbys, a manager with Failover's three properties, slots, schema; drills timed against 59 s, one with a standby's disk slowed (NFR2, NFR9, NFR10). | **Failover manager** (external, PostgreSQL has none) |
 | 3 | Feed | `pgoutput` consumer, hold-back, heartbeat, checkpoint, switch-point check, ring, `Subscribe`, `Snapshot` (NFR6, NFR7). | Task 2 |
-| 4 | Query node | `CountCopy`, lag rule, not-ready removal within 1.5 s, panic routing, availability call, a 35,000 queries/s benchmark (FR1, FR2, FR9, NFR1, NFR5, NFR10). | Task 3, Task 5 |
+| 4 | Query node | `CountCopy`, lag rule, not-ready removal within 1.5 s, panic routing, availability call, a 35,000 queries/s benchmark at 10 serving DCs (FR1, FR2, FR9, NFR1, NFR5, NFR10, NFR17). | Task 3, Task 5 |
 | 5 | DC directory | Geometry, `PUT /v1/dcs`, versioned polling (FR3, NFR11). | Task 2 |
-| 6 | Stock calls | `apply_stock_op` for restock, remove and set (FR7, FR10, FR12, FR14). | Task 2 |
+| 6 | Stock calls | `apply_stock_op` for restock, remove and set, and the restock log (FR7, FR10, FR12, FR14). | Task 2 |
 | 7 | Order API | Validation, `POST` and `GET /v1/orders`, the 900 ms deadline and cancel, `REFUSED` and `UNCONFIRMED`; success is the call's `ReadyForQuery` with no error, and a "committed locally" warning is `UNCONFIRMED` (FR4, FR11, NFR8). | Task 1, Task 5 |
-| 8 | Retention | Drop key rows after 25 h and order partitions after 30 days (NFR14). | Task 2 |
+| 8 | Retention | Drop key rows after 25 h, restock partitions 25 h after their day ends, and order partitions 30 days after their day ends (NFR14, NFR16, FR14). | Task 2 |
 | 9 | Metrics and alerts | The metrics and alert above (NFR12). | Task 4, Task 7 |
 
 ## Appendix
@@ -375,6 +373,8 @@ CREATE TABLE stock_keys (
   PRIMARY KEY (dc_id, key));
 CREATE TABLE orders (order_id uuid, created_at timestamptz, lat float8, lng float8, key text)
   PARTITION BY RANGE (created_at);            -- index on order_id in each daily partition
+CREATE TABLE restock_lines (dc_id int, item_id text, units int, created_at timestamptz)
+  PARTITION BY RANGE (created_at);            -- daily; index (dc_id, item_id, created_at) (FR14)
 CREATE TABLE feed_heartbeat (feed text PRIMARY KEY, beat_at timestamptz);
 CREATE PUBLICATION feed FOR TABLE counts, dcs, feed_heartbeat;
 ```
@@ -391,7 +391,7 @@ normal lag: 0.5 s heartbeat + 0.1 s hold-back poll + 1 s clock offset ahead < 2.
 
 **A `dcs` update without `area`.** pgoutput omits an unchanged TOASTed value (`u`), so the Feed keeps the old `area`.
 
-**Hot-count stripes (Open Question 8).** An order fills from the stripe its key hashes to, wrapping, and runs only the updates in key order; a set adjustment locks all four and spreads its result; the Feed sends their sum, so FR14's log and the copy keep one count.
+**Hot-count stripes (Open Question 8).** An order fills from the stripe its key hashes to, wrapping, and runs only the updates in key order; a set adjustment locks all four and spreads its result; the Feed sends their sum, so FR14's logs and the copy keep one count.
 
 **Minor rivals.**
 

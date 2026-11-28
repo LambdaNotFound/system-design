@@ -88,7 +88,7 @@ This RFC defines a service with two paths over one PostgreSQL 17 cluster: orders
 
 Orders, stock calls and queries take these paths:
 
-*Diagram: three zones in one region. Order nodes call the primary in zone A, which replicates synchronously to standbys in B and C, beside the failover manager. A Feed per zone holds a slot on the primary and streams to its zone's query nodes. Arrows: checkout and DCs to order node; order node to primary (one call per order); primary to Feed (pgoutput); Feed to query node (snapshot, changes); search to query node. Label the 59 s cutoff.*
+![Architecture](diagrams/architecture.excalidraw.svg)
 
 - **Order node:** stateless Rust, every write and every order read.
 - **Order store:** PostgreSQL 17, the source of truth.
@@ -516,6 +516,7 @@ normal lag: 0.5 s heartbeat + 0.1 s hold-back poll + 1 s clock offset ahead < 2.
 - R3: balancer removal time named in the lag rule, Open Question 9 and Task 4 (NFR6 condition in the Overview), Envoy's 1% truncation and `fail_traffic_on_panic` in Open Question 9, `ReadyForQuery` success rule in Task 7, standby failure mode says refused or unconfirmed, count rows sized to 10,000 DC slots, Feed re-snapshots on a missing slot; Debezium, fewest-DCs and stripe mechanics moved to the Appendix to fit.
 - editorial: adopted with corrections: Open Question 8 adds "by key hash" to the quarter-rate claim (R4-1); Open Question 9 says a slower drop lowers the threshold "only with margin over normal lag" and its fallback opens "Failing either" (R4-2); R4-3 deferred for the word budget. Count 4,000 of 4,000.
 - A1.1: amended. Requirements: FR8, FR13 and FR14 replaced with the amendment's rows, NFR16 to NFR18 appended. Estimates: K is NFR17's 10 (query reads 35,000,000/s, 20,000 times the writes), order lines cite NFR18, order storage NFR16 (186 GB over 31 daily partitions). API: a committed key returns its order whatever the location, and the location is never compared (FR8, FR13). Data model and storage: access pattern 4 adds restocks; the fingerprint comment says no location. Stock Calls: a restock logs its line to `restock_lines`; a set creates a missing row at 0, locks it, and stores `greatest(n - taken + added, 0)` (FR14). Alternatives Considered: the hot-standby con's read count. Open Questions: 1 to 5 closed (NFR17, NFR18, FR8 and FR13, FR14, NFR16) and removed; 6 to 9 keep their numbers so the body's references stand. Work Breakdown: Task 1 cites NFR18, Task 4 NFR17, Task 6 the restock log, Task 8 restock and order partition retention (NFR16). Appendix: `restock_lines` table; stripes item says "FR14's logs". Evidence: four rows recomputed, five added. Count 3,941 of 4,000.
+- diagram: embedded
 
 ## Objection responses
 
