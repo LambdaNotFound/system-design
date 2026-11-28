@@ -72,8 +72,8 @@ Origin: scope-problem <MM/DD/YY>
 
 | Round | Theme | State |
 | --- | --- | --- |
-| 1 | Goal and users | done |
-| 2 | Core behavior | |
+| 1 | Problem and core behavior | done |
+| 2 | Scale, failure and correctness | |
 
 ## Coverage
 
@@ -161,7 +161,7 @@ Question: What are we trying to change or build?
 Asked: 11/09/26
 Answer: A rate limiter in front of the public API. (11/09/26)
 
-## Round 1 of 5: Goal and users
+## Round 1 of 3: Problem and core behavior
 
 ### 1.1
 Question: The scheduler already retries three times (`scheduler.rs:141`). Is the gap the retry count, or that nobody is told after the third?
@@ -170,10 +170,10 @@ Asked: 11/09/26
 Answer: open
 
 ### 1.4
-Question: If the store is down, fail open or fail closed?
-Options: fail open, costs over-limit traffic during the outage; fail closed, costs every client's requests.
+Question: When a client is over its limit, is the request rejected, or queued until its window resets?
+Options: reject, costs the client a retry; queue, costs memory on the limiter and latency for every queued call.
 Asked: 11/09/26
-Answer: fail open. (11/09/26)
+Answer: reject. (11/09/26)
 ```
 
 - One `## ` section per stage: `Frame`, then `Round <n> of <total>: <theme>` as the round plan names it, written when the round is asked. A question asked outside a round (a follow-up to a frame answer, a conflict in the sweep) goes under the section it came from.

@@ -73,7 +73,7 @@ Open your first message after reading the files with the state you resumed into,
 
 ## How this runs: as an interview
 
-A system-sized problem gets at most five themed rounds, planned with the user at the start of phase 3 ([interview.md](interview.md)). Each round asks its open questions as numbered plain text, three to six a round, and then puts its trade-offs to the user in an `AskUserQuestion` dialog, each option with what it costs. Keep the dialog for trade-offs and other small closed sets (which route, which option in a conflict): it caps at four questions of two to four options, which bends an open question into multiple choice.
+A system-sized problem gets three to five themed rounds, three by default, planned with the user at the start of phase 3 ([interview.md](interview.md)). A round is one theme: it asks every open question the theme needs as numbered plain text, and then puts its trade-offs to the user in an `AskUserQuestion` dialog, each option with what it costs. Keep the dialog for trade-offs and other small closed sets (which route, which option in a conflict): it caps at four questions of two to four options, which bends an open question into multiple choice.
 
 Every round, say that shorthand is fine (`1: yes, 2: see the deploy script, 3: no, backwards compat` is a complete answer), and that a pointer to a file, a page, a book chapter, or a repo beats typing.
 

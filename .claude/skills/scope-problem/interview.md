@@ -16,32 +16,34 @@ The interview is where the requirements are argued out. A clash or a gap the use
 
 Size the interview before the first question:
 
-- **A system-sized problem** (`Exit check:` reads `not offered`) gets five rounds at most. The cap is on the plan: a round past the fifth is added only on the user's word.
+- **A system-sized problem** (`Exit check:` reads `not offered`) gets three to five rounds, three by default. The cap is on the plan: a round past the fifth is added only on the user's word.
 - **A small change** (the exit was offered and declined) gets as many rounds as its coverage rows need, often one or two.
 
-Then give the user the plan: the rounds by theme, in order, in one short list. They can reorder it, cut a round or add one. The default themes, merged down to five rounds or fewer:
+A round is one theme. Every question in it belongs to that theme, however many that takes, and a question that belongs to a later theme waits for that round. The default plan for a system:
 
-1. **Goal and users:** the real goal, who it serves, why now, why doing nothing loses.
-2. **Core behavior:** what each caller can do, walked as scenarios, and the check that proves each.
-3. **Scale and performance.**
-4. **Failure and correctness:** what may be lost, stale or late, and what stays up when something breaks.
-5. **Abuse, security and operations.**
-6. **Boundary and constraints:** what is out, and what is imposed.
-7. **Trade-offs:** the answers so far that pull against each other.
-8. **Walk-back:** the edge cases and trade-offs stated back for the user to confirm, then anything else.
+1. **Problem and core behavior:** the real goal, who it serves, why now, why doing nothing loses; what each caller can do, walked as scenarios, with the check that proves each; the core entities and the operations callers perform on them; and the boundary, what is out.
+2. **Scale, failure and correctness:** how much data, how many callers, how often, and the latency bar; what may be lost, stale or late, and what stays up when something breaks.
+3. **Trade-offs and walk-back:** the answers so far that pull against each other, then the edge cases and the decided trade-offs stated back for the user to confirm, then anything else.
 
-For a system, the usual merge is goal, users and core behavior; scale, performance, failure and correctness; abuse, security, operations and constraints; then trade-offs and walk-back.
+Grow the plan only where the problem calls for it:
 
-A plan always ends with the Trade-offs and Walk-back rounds. Write the plan into the record's Round plan table before you ask round 1, and mark each round `done` when it closes, so a resume continues at the first round that is not done.
+- **Security and operations,** as a round before the last, when they are load-bearing: payments, an endpoint open to abuse, a migration off a live system, a compliance rule.
+- **Trade-offs and Walk-back as two rounds,** when the earlier rounds leave many trade-offs pulling against each other.
+
+The coverage rows the plan has no round for are collapsed, not skipped. Operations, Existing state and Blast radius each get the default you assume ("greenfield, no outside callers; request metrics and error-rate alerts"). Imposed constraints comes from frame question 4, and round 1 asks only what that answer left open. Write each collapsed row and its default into the Coverage table.
+
+Then give the user the plan: the rounds by theme, in order, in one short list, followed by the collapsed rows and their defaults, so the user can object before round 1. They can reorder the plan, cut a round or add one. A plan always ends with the walk-back, on its own or merged with the trade-offs. Write the plan into the record's Round plan table before you ask round 1, and mark each round `done` when it closes, so a resume continues at the first round that is not done.
 
 ### Run one round
 
-Open each round with its number, the plan's length and its theme ("Round 2 of 5: scale and failure"). A round has two halves:
+Open each round with its number, the plan's length and its theme ("Round 2 of 3: scale, failure and correctness"). A round has two halves:
 
-1. **Open questions, in plain text.** Three to six numbered questions, each led by what you already found and carrying a proposed default. Write the round's heading and its questions into the interview log, each with `Answer: open`, and tell the user the log has them. End the turn there and take the answers, shorthand included, then copy each into the log.
-2. **Trade-offs, in a dialog.** A question is a trade-off when every answer costs something against another requirement or another answer. Put the round's trade-offs, including the ones the answers just opened, to the user with `AskUserQuestion`: at most four a dialog, two to four options each, your recommendation first, and each option's description saying what it costs. The user may see only the dialog, so each question names the behavior and the rows it touches in full. A round with no trade-off has no dialog. Each dialog question goes into the log too, with its options and the one the user picked.
+1. **Open questions, in plain text.** Numbered questions, as many as the theme needs, each led by what you already found and carrying a proposed default. Write the round's heading and its questions into the interview log, each with `Answer: open`, and tell the user the log has them. End the turn there and take the answers, shorthand included, then copy each into the log.
+2. **Trade-offs, in a dialog.** A question is a trade-off when every answer costs something against another requirement or another answer. Put the round's trade-offs, including the ones the answers just opened, to the user with `AskUserQuestion`: at most four a dialog (more trade-offs take a second dialog), two to four options each, your recommendation first, and each option's description saying what it costs. The user may see only the dialog, so each question names the behavior and the rows it touches in full. A round with no trade-off has no dialog. Each dialog question goes into the log too, with its options and the one the user picked.
 
-Check whether a source answers a question before you ask it. A round left with fewer than three questions merges into the next one: never pad a round to fill the plan.
+A merged Trade-offs and walk-back round runs the other way round: the dialog first, then the walk-back in plain text, so the walk-back states the decided trade-offs.
+
+Check whether a source answers a question before you ask it. Never pad a round to fill it.
 
 ### Check the draft after every round
 
