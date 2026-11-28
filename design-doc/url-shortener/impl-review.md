@@ -248,3 +248,35 @@ Verdict: approve
 Correction to A3.T1-2's closing line above: the GCRA margin is not 22 µs. The 4th read comes due at 4 × 175,438.6 = 701,754 ns, 1,754 ns after step 7, the same 0.01 of a read as the `f64` case; rounding the interval to a whole nanosecond moves that by under 3 ns, so the conclusion holds and every correct bucket gets the same array.
 
 Verdict: approve
+
+## A3 round 1
+
+Date: 11/27/26
+
+Derivation, from Amendment A3, the RFC's API and Resolve Path sections and Task 5, before reading `impl.md`'s revision or the logic:
+- Parse first, with no store, cache or budget touched: strip exactly `https://<domain>/`, then 1 to 9 ASCII alphanumerics or Invalid; 1 to 8 is `NotFound` at once; 9 builds a `Code`.
+- Cache lookup by `Code`; a hit returns with no read and no token. On a miss, a coalesced load (one per code per node) takes one token, then races `url_by_code` against the timer's deadline at call start + 45 ms; only `Ok(Some(url))` is inserted, so `None`, every `StoreError` and the timeout leave nothing behind.
+- A joiner whose load ended in no row re-reads under its own deadline and its own token, and puts nothing in the cache; a joiner of a failed load answers `Unavailable`. A dropped loader must not leave its joiners hanging.
+- The bucket: integer nanoseconds against the injected clock, a carried remainder, a cap of one second's reads, and an elapsed-times-rate product that cannot overflow (saturate, `u128`, or cap elapsed first). The `Mutex` guard is dropped before any `.await`.
+- Simplest shape: one `Resolver` holding the store, the timer, the cache and the budget; no task spawning, no background refill, no extra trait.
+
+What I read: impl.md's decisions 9 to 15, the `### A3` paragraph, Not proven here, Follow-ups and the `A3.R0:` entry; impl-checks/A3.R0.md (implementation stage, three commands, each exit 0, 88 run, 88 passed, `Result: pass`) and its three logs (fmt empty; clippy with `-D warnings` a bare `Finished`; test 6 unit and 82 integration, every binary `ok`). `diff A3.T1.sha256 A3.R0.sha256` changes one line, `src/url-shortener/src/resolve.rs`, as the entry says, so every file under `tests/` is as approved at A3 tests round 2; `git diff dca6501 6334e86 -- src/url-shortener` touches that file only. Read whole: `src/resolve.rs`, with `Code::parse`'s contract in `src/code.rs`. The tree matched impl-checks/A3.R0.sha256 before the probes and after them. No `todo!` or `unimplemented!` under `src/` or `tests/`.
+
+Probes: `cargo test -q --release -p url-shortener --test resolve_limit`, 3 passed, which backs the entry's release claim (the record runs the debug profile only), so the year-idle step holds where a `u64` product would wrap rather than panic; `tests/resolve.rs`, `tests/resolve_join.rs` and `tests/resolve_deadline.rs` run 30 times, no failure.
+
+Walked against the derivation:
+- Parse: the three `strip_prefix` calls fail closed on a scheme, domain or `/` mismatch, so `https://short.lyX/a` and `https://short.ly.evil/a` are `Invalid`; empty, over 9 or non-alphanumeric is `Invalid`; `Code::parse` is `Some` exactly at 9, so 1 to 8 is `NotFound` before the cache, the bucket or the store. Decision 10 holds.
+- Deadline: `now()` is read before the parse, and one `poll_fn` races the whole lookup, joins and re-read included, polling the work first, as decision 11 says. Both futures get the same `cx`, so a real timer and a real store each register a wake.
+- Cache and join: `led` is set only when this call's init runs, which is also the hand-off case after a dropped loader, so a `NotFound` re-reads exactly when the load might have begun before the call. A joiner of a failed or shed load gets the shared `Unavailable` with no read. Only `Ok` goes through `try_get_with` into the cache, and the re-read's hit stays out of it (decision 13).
+- Bucket: the cap, `u32::MAX` reads times 10^9, fits `u64`; the refill is a saturating `u128` product clamped to the cap, so the fraction carries and no idle overflows; `self.level -= READ` is guarded by the check above it; a clock that steps back adds nothing and doesn't move `refilled`, and the new unit test pins that. The guard lives in a sync fn, so nothing holds it across an `await`, and `resolve_future_is_send` compiles.
+- Simplicity: one type, three private helpers, no spawned task, no background refill, no trait beyond the approved `Timer`. Nothing the plan doesn't list.
+
+A3.R1-1 | nit | `READ`'s doc comment says "a read refills at `reads_per_second` units a nanosecond", but it is the bucket that refills, and a read is what costs `READ` units, so the one line a reader needs to check the arithmetic reads backwards. | Reword along the lines of "The bucket refills `reads_per_second` units a nanosecond, so one read costs 10^9 units and the level stays an integer, keeping fractions of a read between checks."
+
+Checked: Ownership and borrowing ok, unsafe n/a, Async ok, Atomics n/a, Errors and panics ok, Arithmetic and casts ok, Traits and API evolution ok, Performance patterns worth flagging ok, Naming ok, Idiom ok, Tests and tooling ok
+
+Worth keeping: the `led` flag is the whole of NFR9's joined-miss argument, and it is one boolean set inside the init rather than a second load or a timestamp comparison. It is right for the hand-off case too: a joiner whose loader was dropped runs its own init, so it counts as having led, and its `NotFound` comes from a read inside its own call. The risk to watch is in Task 6, not here: `Unavailable` covers the deadline, a shed read and a store error alike, so the service can't count UNAVAILABLE by reason (rfc.md, Metrics) until the Follow-up on outcome reasons lands.
+
+Derivation reconciled: parse, cache, coalesced load, the joined-miss re-read and its token, the deadline from the call's start, the carrying and overflow-proof bucket and the `Send` future are each in the code as derived, and each is pinned by an approved test that passed in the record.
+
+Verdict: approve

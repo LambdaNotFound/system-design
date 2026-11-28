@@ -27,3 +27,4 @@ D3 | 11/27/26 | A3 plan: crate size, empty code, read limit | continue | one cra
 Pass: A3.T0 2511875
 Pass: A3.T1 dca6501
 Pass: A3.R0 6334e86
+Closed: 11/27/26, approve, A3
