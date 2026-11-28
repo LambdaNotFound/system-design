@@ -139,3 +139,23 @@ Worth keeping: `no_split_host_is_unparseable` is the test that carries A2's secu
 Derivation reconciled: every item but the "first separator" order has a test, the control-byte rule is rightly left to `normalize_controls.rs`, and the interface needs no change. A2.T1-1 is the one gap.
 
 Verdict: revise
+
+## A2 tests round 2
+
+Date: 11/27/26
+
+Derivation, carried from A2 tests round 1 with no amendment or rebuttal changing it (A3 is a later amendment, not this round's): for http and https the authority ends at the first `/`, `?`, `#` or `\`; only the bytes before it are lowercased as host and its port is dropped there, everything from the `\` on is kept byte for byte, and a `?` or `#` before the `\` still wins. An empty split authority (`http://\a.com/`, `http://\\a.com`, `http:\\a.com`) is `Unparseable` though `url` repairs it. The own-domain check agrees with the split on `\`. The control-byte rule is already proven by `normalize_controls.rs`. What round 1 found missing: a test that pins "the first" when the `\` follows another separator (A2.T1-1).
+
+What I read: the A2 tests round 1 section in full; impl.md's decision 4, decision 8, the Test plan's A2 rows, the `### A2` paragraph, the `A2.T1:` entry and the A2.T1-1 and A2.T1-2 responses; impl-checks/A2.T1.md and its three logs (fmt exit 0, empty; clippy exit 0; test exit 101, 62 run, 56 passed, 6 failed, the six A2.T0 names, each on an assertion, none at `todo!()`, `backslash_ends_the_authority` still on its first A2.T0 case). `diff A2.T0.sha256 A2.T1.sha256` changes only `tests/normalize_backslash.rs`, the one file the entry names, and `git diff a64d693 b8bfaab -- src/url-shortener` shows four new input pairs and three doc lines in `backslash_ends_the_authority`, nothing else. The file read whole. The tree matches impl-checks/A2.T1.sha256 before and after this review. Probes, in copies under the scratchpad, each with its own target directory, removed after: (1) round 1's minimal correct A2 split (authority ends at the first of `/`, `?`, `#`, `\`; scheme failure `NotAbsoluteHttp`, no `//` or empty host `Unparseable`) passes all 62 tests; (2) round 1's wrong split, `find('\\').or_else(|| find(['/', '?', '#']))`, now fails `backslash_ends_the_authority` at `http://A.com/P\Q` with `left: Ok("http://a.com/p\\Q")`. A first run of the two probes shared one target directory, and cargo reused the first build for the second; the result above is from separate builds.
+
+A2.T1-1 is resolved: the four inputs are the ones the objection named, expected byte for byte, and probe 2 shows they catch the split that looks for `\` first. They pass before the change, as the `A2.T1:` entry says, inside a test that still fails on its A2.T0 cases, so the test as a whole proves the amendment. A2.T1-2 is resolved: decision 4's last sentence now says the pinned inputs break one rule under the split and names the two that `url` alone would call `OwnDomain`.
+
+No new objections.
+
+Checked: Ownership and borrowing ok, unsafe n/a, Async n/a, Atomics n/a, Errors and panics ok, Arithmetic and casts n/a, Traits and API evolution ok, Performance patterns worth flagging n/a, Naming ok, Idiom ok, Tests and tooling ok
+
+Worth keeping: `backslash_ends_the_authority` now pins both sides of "the first": a `\` that comes before any other separator ends the authority, and one that comes after changes nothing. The Windows-path query case (`?Q\R`) is the input most likely to reach the service, and it normalizes correctly today. Without these pairs, A2.R0 could have broken it and no test would have shown it. The one risk to watch at A2.R0 is the `userinfo` split: the code takes the last `@` in the authority, and once `\` ends the authority that `@` must be found inside the new, shorter authority, which `the_split_host_is_lowercased_and_checked` and the `u@A.com/P\@B` pair together pin.
+
+Derivation reconciled: every item in the carried derivation has a test that a wrong implementation fails, a correct one passes the whole suite, and the interface needs no change.
+
+Verdict: approve
