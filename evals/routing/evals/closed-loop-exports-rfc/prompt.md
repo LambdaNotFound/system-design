@@ -1,7 +1,7 @@
 ---
-tags: [artifact]
-max_turns: 20
-timeout_seconds: 600
+tags: [cross-skill, new-design, artifact]
+max_turns: 60
+timeout_seconds: 1500
 allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
 ---
 
