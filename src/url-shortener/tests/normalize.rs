@@ -121,7 +121,10 @@ fn equal_forms_compare_equal() {
     }
 }
 
-/// Proves FR5: anything but an absolute http or https URL is rejected.
+/// Proves FR5: anything but an absolute http or https URL is rejected. A
+/// missing or other scheme is `NotAbsoluteHttp`; an http or https URL with no
+/// `//` authority, or with an empty host, is `Unparseable`, the variant the
+/// RFC's sketch gives "no split host" (impl.md, decision 8).
 #[test]
 fn rejects_non_http() {
     for raw in [
@@ -131,10 +134,14 @@ fn rejects_non_http() {
         "javascript:alert(1)",
         "a.com/x",
         "//a.com/x",
-        "http:a.com",
-        "https:/a.com",
         "",
         "   ",
+    ] {
+        assert_eq!(rejected(raw), InvalidUrl::NotAbsoluteHttp, "{raw:?}");
+    }
+    for raw in [
+        "http:a.com",
+        "https:/a.com",
         // An authority with an empty host: FR5's absolute http URL names a host.
         "http:///x",
         "http:///evil.example/p",
@@ -142,7 +149,7 @@ fn rejects_non_http() {
         "http://:80/",
         "http://user@/x",
     ] {
-        assert_eq!(rejected(raw), InvalidUrl::NotAbsoluteHttp, "{raw:?}");
+        assert_eq!(rejected(raw), InvalidUrl::Unparseable, "{raw:?}");
     }
 }
 

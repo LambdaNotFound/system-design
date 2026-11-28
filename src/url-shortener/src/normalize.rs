@@ -43,18 +43,20 @@ impl NormalizedUrl {
 /// violation, and its `Display` text says why, distinct from the others.
 ///
 /// When an input breaks more than one rule, the first in this order wins:
-/// not an absolute http(s) URL, too long, unparseable, on the own domain.
+/// no http(s) scheme, no split host, too long, a control character or a `url`
+/// rejection, on the own domain.
 /// See design-doc/url-shortener/requirement.md, FR5; rfc.md, Normalizer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InvalidUrl {
-    /// The scheme is absent or not `http`/`https`, there is no `//` authority,
-    /// or the authority's host is empty (`http:///x`).
+    /// The scheme is absent or not `http`/`https`.
     NotAbsoluteHttp,
     /// The normalized form is longer than 2,048 bytes; `bytes` is its length.
     TooLong { bytes: usize },
     /// The URL's host is the service's own domain or one of its subdomains.
     OwnDomain,
-    /// The normalized form holds an ASCII control character (0x00 to 0x1F, or
+    /// The split finds no host: there is no `//` authority (`http:a.com`), or
+    /// the authority's host is empty (`http:///x`, `http://\a.com`). Or the
+    /// normalized form holds an ASCII control character (0x00 to 0x1F, or
     /// 0x7F), or the `url` crate rejects it as an absolute URL.
     Unparseable,
 }
@@ -80,6 +82,7 @@ impl std::error::Error for InvalidUrl {}
 /// Applies FR4 to `raw`, then FR5's checks to the result.
 ///
 /// FR4, and nothing beyond it: trim leading and trailing space, tab, CR and LF;
+/// end the authority at the first `/`, `?`, `#` or `\` (Amendment A2);
 /// ASCII-lowercase the scheme and the host (not the userinfo or the port);
 /// drop port 80 for http and 443 for https; remove one trailing `/` from the
 /// path. The path, query and fragment keep their bytes. A form that still
