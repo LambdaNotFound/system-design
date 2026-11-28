@@ -20,3 +20,5 @@ Pass: A2.T0 a64d693
 Pass: A2.T1 b8bfaab
 Pass: A2.R0 88cb083
 Closed: 11/27/26, approve, A2
+Reopened: 11/27/26, A3
+Scope: name the dropped strong read on the real CockroachDB store client (design A3 check 2 residual risk, A3.2-2) under Not proven here and Follow-ups, owned by Task 4
