@@ -47,3 +47,19 @@ A local delivery service promises customers items within 1 hour, from inventory 
 | NFR13 | **Existing state.** Nothing is live today: the first counts arrive through restock calls, and nothing is migrated. |
 | NFR14 | **Key retention.** An order, restock or adjustment key is remembered for at least 24 hours after its first use. |
 | NFR15 | **Hot items.** One item at one DC sustains up to 100 orders a second. |
+
+## Amendment 11/28/26 (after approval)
+
+Answers to the design's open questions on key matching, set adjustments, order retention and sizing, given by the user on 11/28/26. FR8, FR13 and FR14 are restated below and replace their signed text; NFR16 to NFR18 are new.
+
+| ID | Requirement |
+| --- | --- |
+| FR8 | An order carries a key the client picks, and a repeat of a successful order's key with the same items within its retention (NFR14) returns that order and never creates a second one, whatever location the repeat carries. |
+| FR13 | A repeat of a failed order's key with the same items tries the order again, and any order key reused with different items is rejected with an error; "the same items" means the same item IDs with the same quantities, and the location is not compared. |
+| FR14 | An adjustment that sets a count carries the time of its stock check, and before setting it the system subtracts the units that orders took after that time and adds the units that restocks added after that time. |
+
+| ID | Requirement |
+| --- | --- |
+| NFR16 | **Order retention.** An order stays readable by its ID (FR11) for at least 30 days after it is placed. |
+| NFR17 | **Serving density.** A location is served by about 10 DCs at most (assumed). |
+| NFR18 | **Order size.** An order holds 5 distinct items on average (assumed); FR4's 50 remains the limit. |
