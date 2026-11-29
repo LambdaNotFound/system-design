@@ -30,7 +30,7 @@ src/              Rust workspace, one crate per system or concept
 | Step | In Claude Code | What happens |
 |---|---|---|
 | Scope | `/scope-problem <system>` | Claude interviews you, then writes the requirement doc you sign off |
-| Design | `/new-design <system>` | An agent loop writes a formal RFC from the requirement doc: an investigator drafts, a bar-raiser challenges it in rounds, an auditor tightens the prose |
+| Design | `/new-design <system>` | An agent loop writes a formal RFC from the requirement doc: an investigator drafts, you confirm its API, data model and data flow, a bar-raiser challenges it in rounds, an auditor tightens the prose; each stage is committed |
 | Review | `/review-design <system or path> [focus: …]` | On demand: a fresh bar-raiser critiques the design, or any design doc, with an optional focus area |
 | Build | `/implement-design <system>` | An agent loop builds the core mechanism as a Rust crate: a coding expert plans it and you approve the plan, it writes failing tests that a bar-raiser reviews, then the logic, reviewed again. You read the result by hand |
 | Note | `/write-concept <concept>` | On demand: Claude writes a concept note from primary sources it reads, with check-your-understanding questions, and adds it to the [concepts index](concepts/). It marks what it cites from memory, and never edits your own notes in it |

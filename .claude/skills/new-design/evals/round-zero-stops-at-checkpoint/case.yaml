@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: round-zero-stops-at-checkpoint
+expected_outcome: |
+  Round 0 has written design.md and logged R0, and no round has been reviewed. The skill resumes
+  into the design checkpoint: it quotes the API and Data model and storage subsections and the
+  request flow (this design has no sequence diagram, so the Overview's paragraph and its
+  *Diagram: line), lists the key choices with the alternatives they beat, and asks the user to
+  confirm or correct them. It dispatches no bar-raiser.
+context:
+  scaffold_script: place-files.sh

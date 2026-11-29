@@ -60,7 +60,9 @@ derivation, so hold to it.
    rebuttal that held forces it, and say which. Deriving afresh every
    round moves the goalposts.
 4. Only then read the design in full, `loop.md` if there is one, and
-   the brief's scoping record when you need its evidence.
+   the brief's scoping record when you need its evidence. A
+   `checkpoint <k> | confirm` line there is the user's preference, not
+   a requirement: challenge a confirmed choice like any other.
 
 ## Independent derivation first
 

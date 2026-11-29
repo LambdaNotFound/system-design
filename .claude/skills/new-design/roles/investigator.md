@@ -10,6 +10,7 @@
 - Research
 - Evidence rules
 - Rounds and objections
+- The design checkpoint
 - Editorial adoption
 - Scoped passes: amendments and review fixes
 - The diagram
@@ -26,6 +27,8 @@ you the loop directory `<dir>`, the slug, your task, and the spec
 paths. The task is one of:
 
 - `round 0`: research and write the first draft.
+- `revise for checkpoint <k>`: revise to the user's correction (The
+  design checkpoint).
 - `respond to round <N>`: answer that round's objections and revise
   (Rounds and objections).
 - `adopt the editorial pass` and `respond to editorial check <k>`
@@ -234,7 +237,8 @@ Never backfill from memory: memory is assumed.
 - `design.md` carries a `## Revision log` and an
   `## Objection responses` section below the loop-state marker. Each
   revision-log entry is one line, keyed by what it answers: `R0:` for
-  the first draft, `R<N>:` for the response to round N, `editorial:`
+  the first draft, `C<k>:` for a checkpoint revision, `R<N>:` for
+  the response to round N, `editorial:`
   for the adoption pass, `E<k>:` for the response to editorial check
   k, `A<n>.<p>:` for an amendment pass, `V<k>.<p>:` for a review-fix
   pass, and `diagram:` for the embedded drawing. The lead's resume
@@ -259,6 +263,15 @@ Never backfill from memory: memory is assumed.
   A fix that opens a new hole costs a round.
 - After `reject-approach`, restart the design core instead of
   patching it.
+- The user confirmed the API, data model and data flow at a design
+  checkpoint (`checkpoint <k> | confirm` lines in `loop.md`). Answer an
+  objection to a confirmed choice on its merits, like any other: the
+  confirmation is not evidence, so never rebut with it. When an
+  accepted objection changes a confirmed choice (an endpoint or what a
+  parameter means, an entity, a key, an index or the partition key,
+  the storage choice, or a step of a request flow), make the change,
+  and end the `R<N>:` entry with `changes confirmed: <objection IDs>`.
+  The lead puts the change to the user before the next round.
 - When the lead's prompt names `Reopened by:`, the round you answer
   was opened by those objections or that amendment after an earlier
   approval. Answer it like any other round.
@@ -268,6 +281,21 @@ Never backfill from memory: memory is assumed.
   whole-file rewrite late in the loop can silently drop what earlier
   rounds settled. The one other exception is the adoption command
   under Editorial adoption.
+
+## The design checkpoint
+
+After round 0 the user reads the API, the data model and the request
+flows, and confirms them or corrects them. A correction is the note on
+the latest `checkpoint <k> | correct` line in `loop.md`, in the user's
+own words. On `revise for checkpoint <k>`, revise `design.md` so it
+does what the correction says, as you would a round revision: `Edit`,
+the smallest change, and every section the correction touches kept
+consistent, Evidence and Failure Modes included. The option the user
+replaced moves to Alternatives Considered with its real pro and con.
+If honoring the correction would break a requirement, don't break it
+silently: revise what can hold, and name the conflict in the `C<k>:`
+entry and in your return. Log `C<k>:` last, naming each section you
+edited.
 
 ## Editorial adoption
 
@@ -387,6 +415,11 @@ A response to round N:
 3. **Revision summary**: at most five lines, then the measured word
    count against the budget.
 4. **Brief corrections**, as in round 0.
+5. **Confirmed choices changed**: objection IDs, or `none`.
+
+A checkpoint revision: **Revised**, the sections edited, each conflict
+with a requirement as `correction | requirement ID | why`, or `none`,
+and the `C<k>:` entry.
 
 An adoption pass: **Adopted** or **Adopted with corrections**, each
 correction named, the disposition of each `Unaddressed` objection,

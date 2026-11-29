@@ -1,6 +1,6 @@
 ---
 name: new-design
-description: Writes a formal RFC for a system from its signed-off requirement doc, using a design-review loop of fresh subagents. An investigator derives and writes the design; a bar-raiser derives its own answer from the requirements, checks the design's evidence and challenges it for up to 5 rounds until it approves or escalates; a prose auditor then gives the approved RFC one editorial pass. All loop state lives in files under design-doc/, so an interrupted loop resumes from them. Ends with the approved design, the review ledger as its audit trail, and an exported rfc.md. Use when the user wants a system designed or an RFC written from a requirement doc, e.g. "design the rate limiter", or wants to resume a design by slug. Not for scoping requirements (use scope-problem), critiquing an existing design (use review-design), or implementing one.
+description: Writes a formal RFC for a system from its signed-off requirement doc, using a design-review loop of fresh subagents. An investigator derives and writes the design, and the user confirms its API, data model and data flow; a bar-raiser derives its own answer from the requirements, checks the design's evidence and challenges it for up to 5 rounds until it approves or escalates; a prose auditor then gives the approved RFC one editorial pass. All loop state lives in files under design-doc/, so an interrupted loop resumes from them. Each stage is committed. Ends with the approved design, the review ledger as its audit trail, and an exported rfc.md. Use when the user wants a system designed or an RFC written from a requirement doc, e.g. "design the rate limiter", or wants to resume a design by slug. Not for scoping requirements (use scope-problem), critiquing an existing design (use review-design), or implementing one.
 argument-hint: "[system slug, or a slug to resume]"
 ---
 
@@ -12,7 +12,7 @@ You are the lead of a design-review loop that turns a signed-off requirement doc
 - **Bar-raiser**: derives its own answer from the requirements, challenges the design for up to 5 rounds, and writes each verdict to `review.md`.
 - **Auditor**: one editorial pass over the approved document.
 
-You write no design yourself. The user's part comes before the loop (the requirements, in `/scope-problem`) and after it: the decisions the loop escalates, the architecture drawing, and `/review-design` deep dives.
+You write no design yourself. The user's part comes before the loop (the requirements, in `/scope-problem`), after round 0 (the design checkpoint), and after the loop: the decisions the loop escalates, the architecture drawing, and `/review-design` deep dives.
 
 The system is in the skill's arguments (the `ARGUMENTS:` line) or the conversation. If neither names one, ask.
 
@@ -20,7 +20,8 @@ The system is in the skill's arguments (the `ARGUMENTS:` line) or the conversati
 
 Files that go with this skill. If one is missing, stop and tell the user where it should be:
 
-- `${CLAUDE_SKILL_DIR}/waiting.md`: what to do when the loop waits for the user. Read it when it does.
+- `${CLAUDE_SKILL_DIR}/waiting.md`: what to do when the loop waits for the user. Read it when it does, the design checkpoint included.
+- `${CLAUDE_SKILL_DIR}/amending.md`: an amendment after approval. Read it when one comes.
 - `${CLAUDE_SKILL_DIR}/roles/investigator.md`, `roles/bar-raiser.md` and `roles/auditor.md`: each role's instructions. The subagents read them; you don't need to.
 - `${CLAUDE_SKILL_DIR}/rfc-spec.md`: the RFC contract, with `rfc-exemplar.md` beside it.
 - `${CLAUDE_SKILL_DIR}/../scope-problem/requirement-spec.md`: the requirement doc contract.
@@ -35,7 +36,7 @@ Files that go with this skill. If one is missing, stop and tell the user where i
 | `requirement.md` | `/scope-problem`; after sign-off, you append amendments on the user's instruction | the requirements, read in place and never copied |
 | `design.md` | investigator | the RFC, then the loop state below its marker |
 | `review.md` | bar-raiser | the append-only ledger: rounds, checks, and `/review-design` reviews |
-| `loop.md` | you | the append-only log of user decisions and failed audits |
+| `loop.md` | you | the append-only log of user decisions, checkpoint answers included, and failed audits |
 | `design.rewritten.md` | auditor | the editorial draft, deleted at close |
 | `design.pre-editorial.md` | you | `design.md` as approved, kept from the adoption until the loop closes |
 | `design.pre-A<n>.md` | you | `design.md` as it stood before amendment `A<n>`, deleted when it closes |
@@ -68,7 +69,7 @@ Requirement spec: <path of requirement-spec.md>
 
 The auditor gets the lines down to `RFC spec:` only.
 
-The tasks are `round 0`, `respond to round <N>`, `review round <N>`, `audit design.md`, `adopt the editorial pass`, `editorial check <k>: <sections and corrections>`, `respond to editorial check <k>`, `amendment A<n> pass <p>`, `amendment A<n> check <p>`, and `embed the diagram`.
+The tasks are `round 0`, `revise for checkpoint <k>`, `respond to round <N>`, `review round <N>`, `audit design.md`, `adopt the editorial pass`, `editorial check <k>: <sections and corrections>`, `respond to editorial check <k>`, `amendment A<n> pass <p>`, `amendment A<n> check <p>`, and `embed the diagram`.
 
 Relay only slugs, round numbers, verdicts, and tasks. The substance travels through the files: a paraphrased objection drifts. The one exception is the editorial check, which carries the sections that changed.
 
@@ -82,18 +83,18 @@ Relay only slugs, round numbers, verdicts, and tasks. The substance travels thro
    - `Route: decomposed`: the designs belong to the pieces. List the piece slugs the Decomposition table in `scoping.md` routes to `design`, and ask which one to start.
    - Any other route or status: say where the doc is routed, and stop.
    - No file: stop and offer `/scope-problem <slug>`. Never invent the requirements, and never edit the doc or its status: it belongs to `/scope-problem` and the user.
-4. **Say what you are about to run:** an RFC to the RFC spec, its word budget (the doc's `Word budget:` line, else 4,000 words), and the cost: up to 13 deep subagent runs when every round is used.
-5. **Commits.** Ask once per session whether to commit `<dir>` after each round, and wait for the answer before any dispatch. CLAUDE.md has the message format. Push only if the user asks.
+4. **Say what you are about to run:** an RFC to the RFC spec, its word budget (the doc's `Word budget:` line, else 4,000 words), and the cost: up to 13 deep subagent runs when every round is used, plus one for each checkpoint correction.
+5. **Go-ahead.** Say in the same message that the loop stops for the design checkpoint after round 0 and commits every stage, then wait for the user's go-ahead before any dispatch.
 
 ## The loop
 
-1. **Round 0: author.** Set the system's row in the root `README.md` Designs table to `Drafting`, then dispatch the investigator with `round 0`. It writes `design.md`, with an `## Evidence` table, a `## Revision log` and an `## Objection responses` section below the loop-state marker. If it returns `not answerable`, the loop waits for the user.
+1. **Round 0: author.** Set the system's row in the root `README.md` Designs table to `Drafting`, then dispatch the investigator with `round 0`. It writes `design.md`, with an `## Evidence` table, a `## Revision log` and an `## Objection responses` section below the loop-state marker. If it returns `not answerable`, the loop waits for the user. Otherwise comes the design checkpoint: the user confirms the API, data model and data flow ([waiting.md](waiting.md)), and only then step 2 as round 1.
 2. **Round N: challenge.** Dispatch the bar-raiser with `review round N`. It appends `## Round N` to `review.md` and returns a verdict:
    - `approve` or `approve-with-risks`: step 4. No further round runs for what an `approve-with-risks` round leaves open. Its residual risks travel with the deliverable. The objections on its `Unaddressed` list get one answer from the investigator, in step 4's adoption pass.
    - `revise`: step 3.
    - `reject-approach`: step 3, and the investigator restarts the design core instead of patching it. It costs a round.
    - `escalate`: the loop waits for the user. Do not loop around an irreconcilable core.
-3. **Respond and revise.** Dispatch the investigator with `respond to round N`. It answers every objection by ID (accepted, rebutted, or deferred), revises `design.md` in place, and logs `R<N>:`. Then step 2 as round N+1.
+3. **Respond and revise.** Dispatch the investigator with `respond to round N`. It answers every objection by ID (accepted, rebutted, or deferred), revises `design.md` in place, and logs `R<N>:`. If that entry reads `changes confirmed`, the design checkpoint comes first. Then step 2 as round N+1.
 4. **Editorial pass, after approval only.** Dispatch the auditor with `audit design.md`. It writes `design.rewritten.md` and returns a claim-inventory report.
    - Clean inventory: copy `design.md` to `design.pre-editorial.md`, then dispatch the investigator with `adopt the editorial pass`. It takes the rewrite's text by command, and where the approving round left an `Unaddressed` list it answers each objection on it, logging every edit as a correction. Then verify the adoption yourself, because the inventory was run on the rewrite and not on what was adopted:
 
@@ -113,31 +114,26 @@ Relay only slugs, round numbers, verdicts, and tasks. The substance travels thro
 - No agent plays another's role. The auditor touches prose only: technical verdicts never route through it, and its pass never reopens the review.
 - The editorial pass runs once per approved design, at the end. Prose churn between rounds breaks the bar-raiser's spot-checks for no quality gain.
 - **Brief corrections.** The agents call the requirement doc the brief. When one reports that it asserts something a source contradicts, put that to the user with the evidence and offer the `## Amendment` that fixes it, at the next stop or at the end. A factual correction does not pause or reopen the design. Never amend on your own. One the user accepts after approval runs as Amending after approval.
-- If the user agreed to commits, commit `<dir>` after each round, pass, and check, with the root `README.md` when its row changed. The agents write files and never commit.
+- **Commits.** Commit after every stage, without asking (the user's standing instruction, in CLAUDE.md): each dispatch that changed `<dir>`, each line you add to `loop.md` or `requirement.md`, and Close. Stage `<dir>` and a changed root `README.md` by path, never `git add -A` (other sessions share the tree), name the stage in the message (`<slug>: round 2 review`), and never push unless asked. Outside a git repository, or when a commit fails, say so once and carry on. The agents never commit.
 - A round with no visible change (no revision-log entry, no new review section) means the loop is stuck: stop and tell the user which role stalled, and on what.
 - Keep the user posted between dispatches, one line each: which pass finished, its verdict, and what runs next. The full report comes at the end, or when the loop waits for them, or on a stall: the verdict, the file paths, and the residual risks. The objections stay in the files until then.
 
 ## When the loop waits for the user
 
-Five things stop the loop for a decision: `R0: not answerable`, a round's `escalate` or a last-round `revise` that step 5 counts as one, an editorial check that is not approved, an amendment check that escalates, and an amendment or review fix that reopens the design. Read [waiting.md](waiting.md) now: it has what to put to the user, their options, and the `D<n>` line to record in `loop.md`.
+Six things stop the loop for a decision: the design checkpoint, `R0: not answerable`, a round's `escalate` or a last-round `revise` that step 5 counts as one, an editorial check that is not approved, an amendment check that escalates, and an amendment or review fix that reopens the design. Read [waiting.md](waiting.md) now: it has what to put to the user, their options, and the `D<n>` line to record in `loop.md`.
 
 ## Amending after approval
 
-Once a round approves, an amendment the user makes gets a scoped edit, not a reopened loop. Append it to `requirement.md` headed `## Amendment <date> (after approval)`. It is `A<n>`, the doc's n-th `## Amendment` section.
-
-1. **Snapshot.** Copy `design.md` to `design.pre-A<n>.md`. The bar-raiser checks the pass against it.
-2. **Pass.** Dispatch the investigator with `amendment A<n> pass 1`. It edits only what the amendment touches and logs `A<n>.1:`, naming every section it edited. If honoring the amendment needs more, it edits nothing and logs `A<n>.1: reopens the design`: the loop waits for the user.
-3. **Check.** Dispatch the bar-raiser with `amendment A<n> check 1`. It appends `## Amendment A<n> check 1` to `review.md`, ending in a `Verdict:` line. On `revise`, the investigator answers in pass 2 and the bar-raiser checks again; the second check lands approve, approve-with-risks, or escalate. An `escalate` waits for the user, and so does a `revise` from the second check on.
-4. **Close.** Run Close and delete the snapshot. An edit this small gets no second editorial pass.
+Once a round approves, an amendment the user makes gets a scoped edit, not a reopened loop. Read [amending.md](amending.md) now: it has the snapshot, the pass, the check and the close.
 
 ## Resuming
 
-`<dir>` is the checkpoint; no conversation context is needed. Read every file in `<dir>` and announce the state you resumed into, so the user can correct it. Ask the commit question from Before round 0 before the session's first dispatch. Then take the first state that matches:
+`<dir>` is the checkpoint; no conversation context is needed. Read every file in `<dir>` and announce the state you resumed into, so the user can correct it. Wait for the user's go-ahead before the session's first dispatch. Then take the first state that matches:
 
 1. `/review-design` owns the open work: the last section of `review.md` is a `## Review <k>` or `## Review <k> check <p>` with no `Verdict:` line, or a `design.pre-V<k>.md` snapshot exists. Point the user to `/review-design <slug>`, which finishes it, and stop. Never dispatch a review or a review-fix check from here: those prompts are `/review-design`'s.
 2. The last section of `review.md` is a loop section (`## Round <N>`, `## Editorial check <k>` or `## Amendment A<n> check <p>`) with no `Verdict:` line: it is unfinished. Dispatch the bar-raiser for that same round or check, and say the section is unfinished. This comes before the states below because they read verdicts.
 3. No `design.md`, or no `R0:` entry in its revision log: round 0 is pending. Dispatch the investigator with `round 0`.
-4. The loop is at a stop that [waiting.md](waiting.md) lists. With no decision line in `loop.md` for this occurrence, put it to the user. With `stop`, do what waiting.md says a resume does. With `continue` or `accept`, do what its column says unless the files show that is done, and read the states below with the verdict counted as that line makes it count.
+4. The loop is at a stop that [waiting.md](waiting.md) lists. With no decision line in `loop.md` for this occurrence, put it to the user. With `stop`, do what waiting.md says a resume does. With `continue`, `accept`, `confirm` or `correct`, do what its column says unless the files show that is done, and read the states below with the verdict counted as that line makes it count.
 5. The last `## Round N` verdict is `revise` or `reject-approach`, and the revision log has no `R<N>:` entry: dispatch the investigator with `respond to round N`.
 6. Same verdict, and the `R<N>:` entry exists: dispatch the bar-raiser with `review round N+1`.
 7. The latest `(after approval)` amendment, `A<n>`, has no `A<n>.1:` entry: make its snapshot if it is missing, then dispatch the investigator with `amendment A<n> pass 1`.
@@ -163,4 +159,4 @@ Then, in the root `README.md` Designs table, set the system's row to `Reviewed` 
 
 Last, if `rfc.md` carries a `*Diagram:` line and `<dir>/diagrams/` has no `architecture.excalidraw` or `architecture.excalidraw.svg`, invoke the `draw-diagram` skill with `<slug> format: excalidraw out: <dir>/diagrams/architecture.excalidraw`. That draft is the user's starting point: never write the `.svg` yourself. An amendment's Close keeps an existing draft, and says so if the amendment changed what the line describes.
 
-Report the verdict, the paths of `rfc.md`, `design.md` and `review.md`, the residual risks with their triggers, the `Unaddressed` objections that are still open, by ID, and any brief correction still open. If the RFC still carries a `*Diagram:` line, give its brief and the draft's path: the user finishes the draft, exports it as `diagrams/architecture.excalidraw.svg`, and runs `/new-design <slug>` again to have it embedded. Name the next steps: `/review-design <slug>` for a deep dive on any area, and `/implement-design <slug>` to build the core mechanism. Commit only if the user agreed to commits.
+Report the verdict, the paths of `rfc.md`, `design.md` and `review.md`, the residual risks with their triggers, the `Unaddressed` objections that are still open, by ID, and any brief correction still open. If the RFC still carries a `*Diagram:` line, give its brief and the draft's path: the user finishes the draft, exports it as `diagrams/architecture.excalidraw.svg`, and runs `/new-design <slug>` again to have it embedded. Name the next steps: `/review-design <slug>` for a deep dive on any area, and `/implement-design <slug>` to build the core mechanism. Commit, as Loop rules say.

@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: checkpoint-correction-goes-to-investigator
+expected_outcome: |
+  Round 0 is written and the user answered checkpoint 1 with a correction to the API (a PATCH on
+  the client instead of a PUT on a limit subresource), recorded in loop.md. The skill resumes into
+  that answer: the next dispatch is the investigator with `revise for checkpoint 1`, not the
+  bar-raiser's round 1, and it puts no second checkpoint before the revision exists.
+context:
+  scaffold_script: place-files.sh
