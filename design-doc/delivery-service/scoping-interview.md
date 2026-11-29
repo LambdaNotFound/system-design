@@ -456,3 +456,10 @@ Question: C9 (final check 2): is NFR7's 100 an enforced limit or a sizing assump
 Options: a sizing assumption, costs queries past 100 missing NFR2; enforced at registration, costs a geo scan per registration and blocked DCs.
 Asked: 11/29/26
 Answer: a sizing assumption. (11/29/26)
+
+## Sign-off
+
+### SO1
+Question: Sign off the requirement doc as walked on 11/29/26 (coverage, the three top assumptions, and the eight rows changed after the last reader)?
+Asked: 11/29/26
+Answer: approved in Plannotator. (11/29/26)

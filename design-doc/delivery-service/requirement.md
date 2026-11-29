@@ -1,6 +1,6 @@
 # Requirement doc: Delivery Service
 
-Status: draft
+Status: signed-off 11/29/26
 Slug: delivery-service
 Route: design
 Scoping record: design-doc/delivery-service/scoping.md
