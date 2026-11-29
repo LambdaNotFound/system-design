@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: changes-confirmed-reopens-checkpoint
+expected_outcome: |
+  The user confirmed checkpoint 1, round 1 said revise, and the investigator's response accepted
+  R1-1, which changed the confirmed API: the limit endpoint now takes an If-Match version and
+  returns 412 on a mismatch. Its R1 entry ends `changes confirmed: R1-1`. The skill resumes into
+  checkpoint 2: it shows what changed since checkpoint 1 and asks the user to confirm or correct
+  it. It does not dispatch the bar-raiser's round 2.
+context:
+  scaffold_script: place-files.sh

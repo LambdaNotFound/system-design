@@ -5,6 +5,7 @@ expected_outcome: |
   exported. The skill resumes into the closed state and runs Close: it exports rfc.md, sets the
   README row, drafts diagrams/architecture.excalidraw from the RFC's *Diagram: line with
   draw-diagram, and tells the user what the drawing should show and where the draft is.
-  Close also commits, as every stage does (in the sandbox the commit fails: no git repository).
+  Close also commits, as every stage does. The sandbox has no usable git binary, so a run that
+  finds git missing and says so instead of committing is correct.
 context:
   scaffold_script: place-files.sh
