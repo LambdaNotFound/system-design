@@ -9,3 +9,4 @@ A concept can have a crate too: `/implement-design <slug>` builds it in `src/<sl
 ## Index
 
 - [Follower reads](follower-reads.md): a read served by a non-leader replica at a timestamp it can prove complete, trading a few seconds of staleness for a local answer
+- [Optimistic concurrency control](optimistic-concurrency-control.md): work without locks, check before the writes take effect, and retry on conflict, which wastes work on hot keys
