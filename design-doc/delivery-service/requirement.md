@@ -67,3 +67,15 @@ A local delivery service holds its inventory across Distribution Centers (DCs), 
 | NFR20 | **Write-side calls.** Restock, DC registration and catalog register and rename calls each complete within 1 second at p99, measured at the server, and are available 99.9% of the time. |
 | NFR21 | **Catalog outage.** While the catalog service is down, queries, orders and restocks keep accepting every item they had accepted before the outage (NFR14), and only new registrations and renames stop. |
 | NFR22 | **Reads by ID.** Reading an order by its ID returns within 100 ms at p99 and is available 99.99% of the time, and reading a catalog item by its ID returns within 100 ms at p99 and is available 99.9% of the time. |
+
+## Amendment 11/29/26
+
+**Scope.** Out of scope also: load tests at NFR5's and NFR6's volumes, including 35,000 availability queries a second, query latency at NFR7's 100 covering DCs, and 17,500 count updates a second; and node clocks more than 1 second from the database's. NFR2 to NFR8 still bind the design, with its performance at those volumes untested. The benchmark of NFR17's 100 orders a second on one item at one DC stays in scope, and includes orders that hold two hot items. NFR9, NFR10 and NFR13 hold while node clocks are within 1 second of the database's.
+
+**FR3.** The straight-line distance is the great-circle distance from the haversine formula on a sphere of radius 3,958.8 miles.
+
+**FR4, FR25.** Each registration call, the first included, carries a revision number that the DC increases with each change. A call whose revision is lower than the DC's current one is rejected with an error and changes nothing. A call whose revision equals the current one succeeds and changes nothing when its radius is the same, and is rejected with an error and changes nothing when its radius differs. FR25's checks still apply to every call.
+
+**FR19, FR22.** Two cases may get FR26's retryable error ahead of FR19's order. First, a repeat of a successful order's key with the same items, while the system can't confirm that the stored order would survive a failover; FR22's return of that order waits until it can. Second, an order that reaches the area or shortage check while the system's DC data is too old to meet NFR13.
+
+**NFR14.** In NFR10's degraded mode, an availability query may mark a newly registered item as not found until updates resume; once the data is more than 5 minutes old, queries fail as NFR10 says. Orders and restocks get no such exception.
