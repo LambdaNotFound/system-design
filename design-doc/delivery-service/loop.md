@@ -119,3 +119,5 @@ The second gap is a simpler feed. The design rejects polling by timestamp becaus
 
 It also wouldn't remove the reread after failover. I lean toward xmin because it doesn't depend on that timing assumption. It still needs its planned test on a standby, but the design should compare both options.
 `````
+
+D2 | 11/29/26 | checkpoint 2 | confirm | "Confirm. Q1: yes, add the amendment. Q2: Google Cloud is OK." Q1 is the design's Open Question 2 (losing the healthy disk for good while the other is out of sync counts as a disaster); Q2 is its Open Question 3 (the service may run on Google Cloud).

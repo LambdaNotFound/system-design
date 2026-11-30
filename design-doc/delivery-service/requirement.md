@@ -79,3 +79,7 @@ A local delivery service holds its inventory across Distribution Centers (DCs), 
 **FR19, FR22.** Two cases may get FR26's retryable error ahead of FR19's order. First, a repeat of a successful order's key with the same items, while the system can't confirm that the stored order would survive a failover; FR22's return of that order waits until it can. Second, an order that reaches the area or shortage check while the system's DC data is too old to meet NFR13.
 
 **NFR14.** In NFR10's degraded mode, an availability query may mark a newly registered item as not found until updates resume; once the data is more than 5 minutes old, queries fail as NFR10 says. Orders and restocks get no such exception.
+
+## Amendment 11/29/26, second
+
+**Scope, NFR1.** Disaster recovery includes losing for good the only up-to-date disk while the other zone's is out of sync; NFR1 does not cover that loss.
