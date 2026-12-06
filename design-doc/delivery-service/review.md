@@ -81,3 +81,51 @@ R1-21 | nit | `pg_last_xact_replay_timestamp()` is null until a restarted replic
 **Reconciliation.** Derivation items 1, 3, 4 and 5 don't reconcile yet: shortage verdicts (R1-7), hot-row lock time (R1-3), copy size, boot and freshness (R1-1 to R1-5, R1-10, R1-11), and the age of DC data (R1-13). Item 2 reconciles on durability, not on uptime (R1-6, R1-8). Item 6 reconciles. No objection calls for replacing the architecture. R1-6 asks for a sound reason for the provider, not a different one.
 
 Verdict: revise
+
+## Round 2
+
+12/06/26. No new amendment since round 1; the brief is unchanged.
+
+**Standing derivation, carried forward.**
+
+1. One atomic commit per order: decrements, order row and key uniqueness over 24 hours, with shortage verdicts true of one real state (NFR1, FR7, FR22, NFR15).
+2. Acknowledged means durable across zones; an unknown outcome is FR26's retryable error; the old primary is fenced; orders and order reads share one failover budget (NFR11, NFR22).
+3. Hot row: 10 ms of serial time per order at 100/s; locks held only at the end, in one global order, with nothing that turns load into refusal and nothing that grows the hold time unbounded (NFR17).
+4. Queries served from memory fed by a commit-ordered feed with a watermark that tells quiet from stalled, sized by the structure as built, and refreshed from any source that can refresh it before going degraded (NFR2, NFR9, NFR10, NFR12).
+5. Reference data fails in the right direction: DC data age-bounded for orders, item acceptance durable outside the catalog (NFR13, NFR14, NFR21).
+6. Minimum parts unchanged. Nothing in round 1's rebuttals forces a change; item 4 gains "from any source that can refresh it", which is R1-4's reading of NFR10, not new ground.
+
+**Diff against the revision.** Read after the ledger: `design.md` at the R1 revision and `loop.md` through D3. The order path, the poll rule, the freshness states and the store choice now each have a mechanism I can walk. Objections below come from revised material unless marked otherwise.
+
+**Objections.**
+
+R2-1 | blocking | A load that moves to the other replica can leave a row stale for good, which breaks the "misses no row" claim behind NFR9. The Appendix says a load "restarts on the other replica if its own fails", but not whether the copy, `as_of` and `prev_xmin` start over. Say they don't. Replica A is ahead: a poll on A stores R's new version (xid X) and sets `prev_xmin` above X. A fails; replica B, 3 s behind `as_of` but under the 5 s pause limit, hasn't replayed X. The poll before the next range is skipped, since B's heartbeat is before `as_of`. The range read on B stores R's old version, and a range read never lowers `prev_xmin`. When B passes `as_of`, its polls read only xids at or above A's `prev_xmin`, above X, so R stays old until it changes again. Polls are safe here, since a stored poll lowers `prev_xmin` to its own snapshot's xmin; range reads aren't. | Say that a restart discards the copy, `as_of` and `prev_xmin` and loads afresh from B, or that each range read lowers `prev_xmin` to its snapshot's xmin and never runs after a skipped poll. Add the replica switch mid-load to Task 3's tests.
+
+R2-2 | should-fix | The NFR13 budget for orders, "50 s directory limit + 5 s `transaction_timeout` from check to commit", relies on a bound the design's own evidence says doesn't exist: "A cancel or `transaction_timeout` can't end a commit waiting on its flush." Take a PUT that sets a radius to 0 at c - 40 s, an order checked at c against a 50 s old directory, and a disk stall from c + 1 s. The assumed year has two 60 s stalls. The order then commits at c + 21 s, 61 s after the change. Amended FR19 measures DC data age "when an order reaches the area or shortage check", which the 51 s check-time figure meets without the timeout. | Measure NFR13 at the check, citing the amendment, and drop the timeout from the budget. Otherwise, bound the check-to-commit time by a mechanism that a flush stall can't outlast.
+
+R2-3 | should-fix | The catch-up bound, "over 50,000 past `prev_xmin`", has no source, and the design never states the xid rate. If the steady-state gap passes the bound, every poll holds back `as_of` and the node ages into Behind. At the Estimates' rates, an order uses 1 to 4 xids (the key insert, plus one subxid per exception block that writes), restocks use 5,000/s, and heartbeats about 15/s, so about 5,700 to 6,800 xids/s. Over the 7 s window that `prev_xmin` can trail, that's 40,000 to 48,000, inside the bound by 4% to 20%. | Derive the bound from a stated xid rate and the 7 s window, with the margin shown, add an Evidence row, and have a metric show the gap.
+
+R2-4 | nit | `transaction_timeout` is 5 s for every role, the partition job's included. `DETACH PARTITION CONCURRENTLY` waits for older transactions. If it's interrupted, it leaves the partition pending detach, and the next run's plain `DETACH ... CONCURRENTLY` then fails, so old partitions build up unnoticed. | Exempt the job's role from the timeout, or add a `FINALIZE` branch and an alert.
+
+R2-5 | nit | The catalog-storage rival's con says a registration "must write both clusters before returning". NFR14 gives up to 1 minute, so an asynchronous feed with a 1-minute bound meets it, and that is the form its advocate would choose. Its real cost: registration must refuse while the feed lags, so NFR20 still needs both clusters up. The conclusion stands; the mechanism named for it doesn't. | Restate the con around the feed and the refusal.
+
+R2-6 | nit | The RDS con, "its engine replication shows a commit whose wait was cancelled", has no Evidence row of its own. It holds by inference: AWS's Multi-AZ DB cluster page says RDS "replicates data ... using the DB engine's native replication capabilities" and is semisynchronous, and the Patroni row shows that PostgreSQL's native synchronous wait leaves a cancelled commit visible. It is the main con against the design's hardest decision to reverse. | Add the row, labeled inferred, with the AWS quote and the Patroni row as its sources.
+
+**Closed from round 1.** R1-1 to R1-21 are all resolved. R1-1: slots are given in load order, so gaps cost nothing. R1-2: 8.2 GB recomputed. R1-3: short snapshots, the 5 s timeout, and the benchmark's horizon and pass criterion. R1-4: the source is chosen by heartbeat. R1-5: the states, timeouts and case table. R1-6: the stores are compared on mechanisms, with an event year. R1-7: `SHORT` comes only from a single-snapshot `SELECT`, and phase 5 is bounded by its row count. R1-8: partitions are made ahead by attach and detach (see R2-4). R1-9: per-role limits. R1-10: `bigint` through `i128`. R1-11: 9 nodes. R1-12: 5,000 restocks/s, assumed. R1-13: heartbeat `as_of`, with fencing assumed and tested in Task 2. R1-14: the claim is narrowed and the delay set to 5 s (see R2-1 for the restart this added). R1-15: exception blocks, and the top-level xid confirmed. R1-16: the filtered scan and its probe. R1-17 and R1-18: done. R1-19: the conclusion holds (see R2-5). R1-20 and R1-21: done. No closed objection has regressed.
+
+**Spot-checks.**
+
+- RDS Multi-AZ DB cluster replication: held, by inference (R2-6). The AWS page, read 12/06/26, says "the DB engine's native replication capabilities" and "semisynchronous replication, which requires acknowledgment from at least one reader".
+- `pg_current_xact_id()` returns `GetTopFullTransactionId()`, and `pg_current_snapshot` reads `GetActiveSnapshot()`: held, `xid8funcs.c` at b484afd.
+- `ATTACH PARTITION` takes `SHARE UPDATE EXCLUSIVE` on the parent and `ACCESS EXCLUSIVE` on the attached table and the default partition; `DETACH ... CONCURRENTLY` takes two transactions, can't run in a transaction block, and isn't allowed with a default partition: held. The page also says an interrupted detach needs `FINALIZE` (R2-4).
+- `nextval` runs before an `ON CONFLICT` check: held, functions-sequence.html, Caution.
+- Read Committed: `FOR UPDATE` finds rows committed as of the command's start, then locks and returns the updated version: held, 13.2.1. This is the basis of R1-7's fix.
+- `CONNECTION LIMIT` counts only normal connections, is enforced approximately, and never applies to superusers: held.
+- Arithmetic recomputed, all held: 100,000 × 10,240 × 8 B = 8.19 GB; 35,000 × 551 µs = 19.3 cores, 40% of 48 and 48% of 40; 157,500 × 9 / 2 = 708,750 rows/s; 240 + 1,800 + 12 + 120 + 120 + 260 = 2,552 s; 400 / 350 = 1.14 s; 10^9 / 5,000 = 2.3 days; 1 ms and 200 ms of dead versions; 50 + 5 + 1 = 56 s (its premise fails, R2-2); 100 × (2^63 - 1) < 2^127.
+- The loading rule, "misses no row": failed for a mid-load replica switch (R2-1). With one replica, it holds by my own walk-through.
+
+**Contract.** All 49 requirement rows match the brief verbatim and in order, and every FR and NFR is cited in Proposed Solution or Work Breakdown. The spec's count gives 3,996 words of 4,000. There are no em or en dashes and no `path:line` above the marker. Every Alternatives group has a `**Chosen:**` line. Failure Modes counts nine modes and lists nine.
+
+**Reconciliation.** Derivation items 1, 2 and 6 reconcile. Item 3 reconciles as a stated assumption that Open Question 1's benchmark settles. Item 4 doesn't yet: the load's source switch (R2-1) and the catch-up bound (R2-3). Item 5 reconciles once R2-2's budget is fixed. No objection asks for a different architecture.
+
+Verdict: revise
