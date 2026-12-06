@@ -160,7 +160,7 @@ A missing row is 0 (FR2); DC and item IDs get `int` numbers at registration. An 
 
 ### DC Directory
 
-Both node kinds use one Rust module (Appendix) for coverage, by haversine on a 3,958.8-mile sphere (amended FR3), and FR8's fill order, nearest first. A lookup scans every DC, keeps those whose unit vector's dot product with the location's is at least cos(radius / 3,958.8) - 10^-12, and lets haversine decide, so poles and the antimeridian need no special case (Appendix). Orders get `503 RETRY` at the area check while a write node's directory is over 50 s old (amended FR19), so DC changes reach orders within 56 s and queries within 21 s (NFR13, Appendix).
+Both node kinds use one Rust module (Appendix) for coverage, by haversine on a 3,958.8-mile sphere (amended FR3), and FR8's fill order, nearest first. A lookup scans every DC through a unit-vector dot-product filter, then haversine, so poles and the antimeridian need no special case (Appendix). Orders retry past 50 s of directory age, by the primary's clock (amended FR19, Order Transaction), so DC changes reach orders within 51 s and queries within 21 s (NFR13, Appendix).
 
 **Revisions.** A `PUT` locks the DC's row `FOR NO KEY UPDATE` and applies the API's outcome (amended FR4, FR25); with no row, it inserts `ON CONFLICT DO NOTHING` and retries a lost race, the only case that uses up a `dc_no`. Past 2,147,483,647, registrations fail.
 
@@ -180,14 +180,15 @@ A restock is one transaction, `apply_restock` (FR5): the key row or its stored r
 
 ### Order Transaction
 
-The write node validates the request (FR18), finds covering DCs (unknown past 50 s), and makes one autocommit call, `place_order` (Appendix). A raise rolls back the key row, freeing the key (FR23). Items are checked on the primary, since amended NFR14 excepts only queries. Its phases:
+The write node validates the request (FR18), finds covering DCs and its directory's `as_of`, and makes one autocommit call, `place_order` (Appendix). A raise rolls back the key row, freeing the key (FR23). Items are checked on the primary, since amended NFR14 excepts only queries. Its phases:
 
 ```text
 1. key:    INSERT INTO order_keys ON CONFLICT DO NOTHING, so a same-key attempt
            waits (FR22). On conflict, same fingerprint: return the stored order
            (FR22, FR26); else raise KEY_REUSED (FR23). Row just cleaned up: retry.
-2. faults: UNKNOWN_ITEMS via catalog.items (FR14); RETRY if coverage is unknown;
-           AREA_NOT_SERVED if no DC covers (FR17).
+2. faults: UNKNOWN_ITEMS via catalog.items (FR14); RETRY if coverage is unknown
+           or its as_of is over 50 s before clock_timestamp(), here and before
+           any SHORT; AREA_NOT_SERVED if no DC covers (FR17).
 3. plan:   one unlocked SELECT of all candidate counts; fill items nearest first
            (FR8), or raise SHORT (FR7).
 4. take:   in an exception block, insert the order and lines, then lock the
@@ -203,7 +204,7 @@ The write node validates the request (FR18), finds covering DCs (unknown past 50
 - **No overselling.** Phase 4 checks that each locked count, as last committed, still has enough, not that it's unchanged (NFR1; [optimistic concurrency control](../../concepts/optimistic-concurrency-control.md)).
 - **No deadlock.** Counts are locked in `(dc_no, item_no)` order, which `FOR UPDATE` follows after `ORDER BY`, and an error frees a block's locks with its writes, under the same top-level xid.
 
-**Durability.** A commit waits for both zones' disks, and a failover starts from the standby zone's: a primary dying with the only copy of Alice's order for the last milk would sell it to Bob too (NFR1).
+**Durability.** A commit waits for both zones' disks, where a failover starts; else a primary dying with Alice's order for the last milk would sell it to Bob too (NFR1).
 
 - **Repeats.** With `synchronous_commit` `on`, a commit is seen only once flushed, so a repeat returns any order it sees (FR22).
 - **Unknown outcomes.** At 900 ms (NFR3), the write node cancels the call, returns `503 RETRY` and drops the connection, though a stalled flush may still commit the order. A same-key retry waits on the key row, then returns the order or tries again (FR26), getting `503 RETRY` until the outcome is known (amended FR22).
@@ -216,7 +217,7 @@ sequenceDiagram
     participant D as Disks in two zones
     C->>W: POST /v1/orders with key, location and items
     W->>W: validate, covering DCs nearest first
-    W->>P: SELECT place_order(key, fingerprint, order_id, dcs, item IDs)
+    W->>P: SELECT place_order(key, fingerprint, order_id, dcs and their as_of, item IDs)
     P->>P: key row, item check, plan, order rows, lock and update counts
     P->>D: flush WAL up to the commit
     D-->>P: stored in both zones
@@ -238,7 +239,7 @@ A shared poller refreshes each copy every 2 s. Write nodes copy only DCs, from t
    prev_xmin := min(xmin, heartbeat xid).
 ```
 
-**Why xmin.** Transactions don't commit in xid order, so a poll above the highest xid seen can miss one (Appendix). Every xid below a snapshot's xmin is finished, so a row whose visible version's xid is under `prev_xmin` is already in the copy; any other row is read again, harmlessly, as values are absolute and rows never deleted. A new source with an older snapshot repairs any row it sets back at the next poll.
+**Why xmin.** Transactions don't commit in xid order, so a poll above the highest xid seen can miss one (Appendix). Every xid below a snapshot's xmin is finished, so a row whose visible version's xid is under `prev_xmin` is already in the copy; any other is reread harmlessly, as values are absolute and rows never deleted. A new source with an older snapshot repairs any row it sets back at the next poll.
 
 **Heartbeat.** A commit acknowledged before a heartbeat's time is earlier in the WAL, so a snapshot showing the heartbeat shows the commit. Once failover cuts the old primary off its disk, no heartbeat commits there, so `as_of` stops for pollers still connected (NFR9, NFR13; Task 2).
 
@@ -246,7 +247,7 @@ A shared poller refreshes each copy every 2 s. Write nodes copy only DCs, from t
 
 **Short snapshots.** A 5 s `transaction_timeout` on every role bounds snapshots on the primary (Estimates). With `hot_standby_feedback` off, replicas hold back no cleanup; replay cancels a conflicting replica read after `max_standby_streaming_delay`, 5 s, and it reruns.
 
-**Loading.** A starting node reads each table from one replica in `ctid` ranges, a short snapshot each, polling between ranges (Appendix). A row unchanged since the first poll is still in its block when read; a later change, even one moved into a range already read, has an xid at or above the previous poll's xmin, so the poll that first sees it reads it. Nothing may rewrite these tables (`VACUUM FULL`).
+**Loading.** A starting node reads each table from a replica in `ctid` ranges, each in the snapshot of a poll that stores (Appendix). A row unchanged since the first poll is still in its block when read. A newer version, wherever it lies, was invisible to that snapshot, so its xid is at least the poll's xmin, which caps `prev_xmin`, and polls read it like any change, across replica switches too. Nothing may rewrite these tables (`VACUUM FULL`).
 
 **Pros:** no slot, relay or timing assumption, and no replica slows a hot row. **Cons:** re-reads, an `xid` index write per count update, cancelled replica reads, and rules to test on Cloud SQL (Task 3).
 
@@ -285,7 +286,7 @@ sequenceDiagram
 
 No SLA bounds NFR11's refused seconds, so these compare mechanisms; none has a measured commit latency under a hot lock.
 
-- **RDS Multi-AZ DB cluster.** Pro: failover takes under 35 s, against about 60 s, and either reader can take over where an unhealthy standby, maintenance or a backup blocks Cloud SQL's; with no reader left, orders stop (NFR1). Con: its engine replication shows a commit whose wait was cancelled before any reader has it, so each repeat, shortage verdict and writer poll would need a replicated write first (NFR1, FR7, FR22). That speed saves about 100 s a year, which the assumed year doesn't need (Appendix); it is tested next if Task 1 or 2 fails.
+- **RDS Multi-AZ DB cluster.** Pro: failover takes under 35 s, against about 60 s, and either reader can take over where an unhealthy standby, maintenance or a backup blocks Cloud SQL's; with no reader left, orders stop (NFR1). Con: its engine replication shows a commit whose wait was cancelled before any reader has it, so each repeat, shortage verdict and writer poll would need a replicated write first (NFR1, FR7, FR22). Its speed saves about 100 s a year the assumed year doesn't need (Appendix); it is next if Task 1 or 2 fails.
 - **Patroni with two synchronous standbys.** Pro: it runs anywhere, and strict mode stops writes with no standby left. Con: it shows cancelled waits too, and its consensus store's loss can demote the primary (NFR11).
 - **Sharded writes: CockroachDB, or PostgreSQL by DC.** Pro: writes scale out. Con: orders span DCs (FR8), so a distributed commit holds hot counts longer against NFR17's 10 ms.
 
@@ -328,7 +329,7 @@ No SLA bounds NFR11's refused seconds, so these compare mechanisms; none has a m
 
 **Chosen:** The catalog's own schema in this cluster.
 
-- **A separate cluster, and an item copy here.** Pro: the catalog survives this cluster's outages. Con: NFR14 gives orders no exception, so a registration must write both clusters before returning, needing both up (NFR20) and a repair for crashes between the writes, for 100,000 short rows.
+- **A separate cluster, and an item copy here.** Pro: the catalog survives this cluster's outages. Con: NFR14 gives orders no exception, so an item feed must land within 1 minute and registration must refuse while it lags, needing both clusters and the feed up (NFR20), for 100,000 short rows.
 
 ## Failure Modes and Observability
 
@@ -347,8 +348,8 @@ Nine failure modes matter, each with its recovery.
 Metrics that track:
 
 - p99 latency and `5xx` rate per call, `copy_age_seconds` and state per node, `orders_short_total` and `negative_count_alert` (NFR18).
-- `orders_retry_total` by cause, `connections_in_use` by role, `available_for_failover`, `partition_days_ahead` (NFR11).
-- `place_order_passes`, lock waits, `oldest_snapshot_seconds`, `copy_bytes`, cancelled replica reads, rows per poll.
+- `orders_retry_total` by cause, `connections_in_use` by role, `available_for_failover`, `partition_days_ahead`, `partitions_overdue` (NFR11).
+- `place_order_passes`, lock waits, `oldest_snapshot_seconds`, `copy_bytes`, cancelled replica reads, rows per poll, `poll_xid_gap`.
 
 ## Open Questions
 
@@ -361,7 +362,7 @@ Metrics that track:
 | --- | --- | --- | --- |
 | 1 | Order function and hot-row benchmark | `place_order`, tested with a count inserted while phase 5 waits; Open Question 1's benchmark (Appendix) (FR7, FR8, FR9, FR14, FR17, FR19, FR22, FR23, FR26, NFR1, NFR5, NFR8, NFR17). | Task 2 |
 | 2 | Order store | Cloud SQL, schema, roles, flags; failovers timed plain, in a backup, on a stalled disk, and with the old primary cut off but polled (FR10, NFR1, NFR11). | **Google Cloud** (external, runs Cloud SQL) |
-| 3 | Copy Poller | Polls, heartbeat and loading, tested with open transactions, replica switches, cancelled reads, xid reuse and a timed full load (FR9, NFR9, NFR10, NFR13, NFR14). | Task 2 |
+| 3 | Copy Poller | Polls, heartbeat and loading, tested with open transactions, replica switches mid-load too, cancelled reads, xid reuse and a timed full load (FR9, NFR9, NFR10, NFR13, NFR14). | Task 2 |
 | 4 | Query node | `Copy`, the freshness rule's cases, the call (FR1, FR2, FR12, FR13, FR18, FR25, NFR2, NFR4, NFR6, NFR7, NFR12). | Task 3, Task 5 |
 | 5 | DC Directory | The scan, tested against haversine; `PUT /v1/dcs` (FR3, FR4, FR25, NFR13, NFR20). | Task 2 |
 | 6 | Restocks | `apply_restock` and its call (FR5, FR16, FR20, FR24, FR27, NFR19, NFR20). | Task 2 |
@@ -389,6 +390,7 @@ Metrics that track:
 place_order(p_key text, p_fingerprint bytea, p_order_id uuid,
             p_lat float8, p_lng float8,
             p_dcs int[],          -- covering DCs nearest first; NULL when unknown
+            p_dcs_as_of timestamptz,  -- the directory's as_of, the primary's clock
             p_item_ids text[], p_qty int[])   -- distinct item IDs, quantity 1 to 10
   RETURNS jsonb
 ```
@@ -440,7 +442,15 @@ A request checks its copy's age itself; past 20 s, a state over 3 s old counts a
 | Refreshing resumes | once 5 are newer, the rest are Behind until their next poll | NFR9 |
 | Under 5 nodes reach each other | Behind past 20 s | NFR9, not NFR12 |
 
-**Loading and catch-up.** A load reads 4,096 blocks per `ctid` range and polls its replica before and after each range; it pauses while that replica's heartbeat is over 5 s old, restarts on the other replica if its own fails, and makes the node ready at the poll after the last range. A poll whose heartbeat xid is over 50,000 past `prev_xmin` reads only rows with xid below `prev_xmin` + 50,000, sets `prev_xmin` to the least of its xmin, that bound and the heartbeat xid, and publishes no `as_of` until a poll reads through the heartbeat.
+**Loading and catch-up.** A load's first poll reads no rows by xid. Each poll that stores then reads the next 4,096-block `ctid` range in its own snapshot, before it commits; a skipped poll reads none. Loads read only replicas, from whichever the poller chose, and pause while neither heartbeat is under 5 s old; a range cancelled by replay reruns with its poll. The node is ready at the poll after the last range. A poll whose heartbeat xid is over 200,000 past `prev_xmin` reads only rows with xid below `prev_xmin` + 200,000, sets `prev_xmin` to the least of its xmin, that bound and the heartbeat xid, and publishes no `as_of` until a poll reads through the heartbeat. `poll_xid_gap`, the heartbeat xid minus `prev_xmin`, alerts at 100,000.
+
+```text
+xids/s:  350 orders × 2 to 4 (the key insert, plus a subxid per exception block
+         that writes) + 5,000 restocks + about 15 heartbeats = 5,715 to 6,415
+gap:     × 7 s (2 s poll + 5 s transaction_timeout) = 40,005 to 44,905 xids
+bound:   200,000 / 44,905 = 4.5 times the gap; one catch-up poll reads at most
+         200,000 × 22,500 rows/s / 5,715 xids/s = 787,402 rows, 0.8 s at 1 µs
+```
 
 **The other tables.**
 
@@ -474,6 +484,8 @@ CREATE TABLE heartbeat (node text PRIMARY KEY,
 **Partitions.** One write node at a time, under an advisory lock, runs this hourly for `orders` and `order_lines`:
 
 ```text
+if a partition p is pending detach (an interrupted run; at most one can be):
+  ALTER TABLE parent DETACH PARTITION p FINALIZE; DROP TABLE p
 for each of the next 14 days without a partition:
   CREATE TABLE p (LIKE parent INCLUDING ALL), with a CHECK of its UUIDv7 bounds
   ALTER TABLE parent ATTACH PARTITION p FOR VALUES FROM (..) TO (..)
@@ -483,6 +495,9 @@ for each partition whose day ended 31 days ago (NFR16):
       -- SHARE UPDATE EXCLUSIVE on the parent; no default partition exists
   DROP TABLE p                                          -- no longer a partition
 partition_days_ahead := days ready; alert under 7
+partitions_overdue := partitions whose day ended over 32 days ago; alert above 0
+-- the job's role keeps the 5 s transaction_timeout; a detach it cuts off is
+-- finished by the next run's FINALIZE
 ```
 
 **Roles and connection limits.** `max_connections` is 1,000, Cloud SQL's default at 120 GB of memory or more; the rest is left for administration.
@@ -502,8 +517,9 @@ Every role sets `transaction_timeout` to 5 s.
 ```text
 NFR9:   20 s threshold + 1 s clock offset = 21 s  <  30 s
 NFR10:  290 s cutoff + 1 s clock offset = 291 s   <  300 s
-NFR13:  orders: 50 s directory limit + 5 s transaction_timeout from check to
-        commit + 1 s clock offset = 56 s < 60 s; queries: 21 s, or 291 s degraded
+NFR13:  orders: 50 s directory age, by the primary's clock at the area check
+        and before any SHORT (amended FR19), + 1 s clock offset = 51 s < 60 s;
+        queries: 21 s, or 291 s degraded
 normal: 2 s poll + 1 s heartbeat + replication lag  =  3 s + replication lag
 ```
 
@@ -685,6 +701,7 @@ RDS's faster failovers would save 4 × (60 - 35) = 100 s of it.
 | A backend cancelled during the synchronous wait leaves changes visible but unreplicated, lost on promotion | replication_modes.html, read 11/29/26 | observed |
 | Patroni demotes the primary when it can't update the leader lock, unless failsafe mode reaches every known member | https://patroni.readthedocs.io/en/latest/dcs_failsafe_mode.html, read 11/29/26 | observed |
 | RDS Multi-AZ DB cluster: writer and two readable readers in three zones; at least one reader must acknowledge a change for it to commit; RDS fails over to the reader with the most recent change record, typically in under 35 s | https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/multi-az-db-clusters-concepts.html and https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/multi-az-db-clusters-concepts-failover.html, read 11/29/26 | observed |
+| RDS Multi-AZ DB cluster shows a commit whose wait was cancelled before any reader has it, so repeats, shortage verdicts and writer polls would need a replicated write first | The AWS page says RDS "replicates data from the writer DB instance to both of the reader DB instances using the DB engine's native replication capabilities" and uses "semisynchronous replication, which requires acknowledgment from at least one reader DB instance in order for a change to be committed" (https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/multi-az-db-clusters-concepts.html, read 12/06/26); PostgreSQL's native synchronous wait leaves a cancelled commit visible (the Patroni row above); that RDS adds nothing to stop it is not stated there | inferred |
 | RDS's Multi-AZ SLA is 99.95%, 5 times NFR11's downtime | https://aws.amazon.com/rds/sla/, read 11/29/26; 0.05% / 0.01% = 5 | observed |
 | Aurora stores data across three zones; its PostgreSQL readers share the writer's volume; failover typically takes under 60 s, often under 30 s | https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Overview.StorageReliability.html, https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.AuroraHighAvailability.html and https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Replication.html, read 11/29/26 | observed |
 | Aurora's Multi-AZ SLA is 99.99% | https://aws.amazon.com/rds/aurora/sla/, read 11/29/26 | observed |
@@ -703,6 +720,8 @@ RDS's faster failovers would save 4 × (60 - 35) = 100 s of it.
 | `pg_current_xact_id()` returns the top-level transaction's xid, also inside a subtransaction | `xid8funcs.c` at b484afd: `PG_RETURN_FULLTRANSACTIONID(GetTopFullTransactionId())`, read 12/06/26 | observed |
 | `UPDATE` and `SELECT FOR UPDATE` find only rows committed as of the command's start, and lock and return a waited-for row's updated version | https://www.postgresql.org/docs/17/transaction-iso.html, 13.2.1, read 12/06/26 | observed |
 | Every `SHORT` is true of one committed state, and phase 5 ends | `SHORT` comes from a plain `SELECT`'s statement snapshot; under phase 5's locks the locked rows can't change; a repeat needs a candidate row absent from the last locked set, and rows are never deleted, so at most 50 × K repeats | inferred |
+| An interrupted `DETACH ... CONCURRENTLY` is completed by `DETACH ... FINALIZE`; at most one partition of a table can be pending detach; its second transaction waits for all transactions using the parent | https://www.postgresql.org/docs/17/sql-altertable.html, read 12/06/26 | observed |
+| A pending detach blocks only another detach of the same parent ("already pending detach") and any `ALTER TABLE` on that partition but `FINALIZE`, not `ATTACH PARTITION` on the parent; the wait runs in a new transaction after the active snapshot is popped | `tablecmds.c` at b484afd, `MarkInheritDetached`, `ATPrepCmd` and `ATExecDetachPartition`, read 12/06/26 | observed |
 | `ATTACH PARTITION` takes `SHARE UPDATE EXCLUSIVE` on the parent and `ACCESS EXCLUSIVE` on the attached table; `DETACH PARTITION CONCURRENTLY` takes `SHARE UPDATE EXCLUSIVE` on parent and partition, then `ACCESS EXCLUSIVE` on the partition only; it can't run in a transaction block or with a default partition | https://www.postgresql.org/docs/17/sql-altertable.html, read 12/06/26 | observed |
 | `CONNECTION LIMIT` caps a role's concurrent normal connections, approximately, and never for superusers | https://www.postgresql.org/docs/17/sql-createrole.html, read 12/06/26 | observed |
 | A backend stuck in a commit flush still counts against its role's limit after the client drops it | It stays a normal connection until it exits (row above), and the flush holds interrupts (the `xact.c` row) | inferred |
@@ -711,11 +730,13 @@ RDS's faster failovers would save 4 × (60 - 35) = 100 s of it.
 | Replay conflicts with a standby query come from replayed `ACCESS EXCLUSIVE` locks, cleanup records whose rows a snapshot can see, and cleanup of a page a query is reading; past `max_standby_streaming_delay`, measured from the WAL's receipt, the query is cancelled; `hot_standby_feedback` prevents only cleanup conflicts | https://www.postgresql.org/docs/17/hot-standby.html, read 12/06/26 | observed |
 | A commit acknowledged before a heartbeat's time is visible to any snapshot that shows the heartbeat | The acknowledged commit was flushed and made visible before the heartbeat took its time (the `xact.c` row); replicas replay in WAL order | inferred |
 | Once failover cuts the old primary off its disk, it commits no more heartbeats | Compute Engine's force-attach page says the old VM can't write the disk; Cloud SQL's fencing was not read, so Task 2 tests a cut-off old primary that is still polled | assumed |
-| A load in `ctid` ranges between polls misses no row | A row unchanged since the first poll stays in its block, as only updates move rows and nothing rewrites the tables; a later version was invisible to the previous poll, so its xid is at or above that poll's xmin, which bounds `prev_xmin` | inferred; Task 3 tests it |
+| A load in `ctid` ranges misses no row, across a replica switch too | Each range is read in the snapshot of a poll that stores, which sets `prev_xmin` at or below that snapshot's xmin; a row unchanged since the first poll stays in its block, as only updates move rows and nothing rewrites the tables; any newer version was invisible to the snapshot that read the range, so its xid is at or above that xmin, and later polls read it as in the poll-switch row above. A range read in its own snapshot after a skipped poll could store an old version with no poll lowering `prev_xmin` (review R2-1), which this rule excludes | inferred; Task 3 tests a mid-load switch |
 | PostgreSQL 14 and later scan a `ctid` range without reading the whole table | From memory of TID range scans; none yet, Task 3 checks the plan | assumed |
 | The catch-up rule misses no row | Rows at or above the bound are read by a later poll, as `prev_xmin` never passes the bound; `as_of` waits until a poll reads through the heartbeat | inferred |
+| The steady-state gap from `prev_xmin` to the heartbeat xid is at most 44,905 xids at peak, so a 200,000 bound leaves 4.5 times that, and one catch-up poll reads at most 787,402 rows | NFR5 350 orders/s × 2 to 4 xids (the top-level xid from the key insert, plus one subxid per exception block that writes, phase 4 tried up to three times and phase 5 after; 4 is an assumed typical worst, not the bound) + 5,000 restocks/s (assumed, Estimates) × 1 + about 15 heartbeats/s (assumed node count) = 5,715 to 6,415 xids/s; × 7 s (2 s poll + 5 s `transaction_timeout`) = 40,005 to 44,905; rows: 200,000 × 22,500 rows/s / 5,715 xids/s; `poll_xid_gap` shows the real gap | assumed |
+| A subtransaction that writes gets its own xid from the shared counter | From memory of PostgreSQL's subtransaction xid assignment | assumed |
 | The freshness states keep NFR9 when a minority can't refresh, keep NFR12 when a minority can, and never flap | Appendix table, from the state rules: polls 2 s apart plus a 1 s heartbeat put nodes within 3 s, under the 5 s margin | inferred; Task 4 tests each case |
-| NFR13 holds for orders at 56 s | 50 s directory limit + 5 s `transaction_timeout` between check and commit + 1 s clock offset (Amendment 11/29/26) | inferred |
+| NFR13 holds for orders at 51 s | Amended FR19 measures DC data age when an order reaches the area or shortage check; `place_order` compares the directory's `as_of`, a heartbeat time from the primary's clock, with the primary's `clock_timestamp()` at that check and before any `SHORT`, and retries past 50 s; + 1 s clock offset (Amendment 11/29/26). Time after the check, a stalled flush included, is outside the measure, so no timeout is needed in the budget | inferred |
 | A sum of up to 100 `bigint` cells fits an `i128` | 100 × (2^63 - 1) < 2^70 | inferred |
 
 ## Revision log
@@ -723,6 +744,7 @@ RDS's faster failovers would save 4 × (60 - 35) = 100 s of it.
 - R0: first draft.
 - C1: revised for D1 and Amendment 11/29/26. Order store (Terminologies, Estimates, Overview, Data model and storage, Order Transaction, Copy Poller, Query Node, Alternatives, Failure Modes and Observability, Work Breakdown, Appendix): Patroni moves to Alternatives; the store is Cloud SQL Enterprise Plus with HA and two read replicas, whose commits reach disks in two zones. The primary has no synchronous standby to wait for, so the standby check, `seen_at` and the post-failover reread are gone. Write nodes poll DCs from the primary, so replica lag can't stop orders; a copy's `as_of` never goes back; and a heartbeat's xid caps `prev_xmin`, because PostgreSQL can reuse an unflushed xid after a crash and R0's primary fallback could miss that reuse. Amendment (Out of Scope, Estimates, API, DC Directory, Restocks, Order Transaction, Query Node, Work Breakdown, Appendix): load tests and clocks over 1 s off are out, and the hot-row benchmark includes two-hot-item orders; haversine is fixed; `PUT` carries a revision; both early `503 RETRY` cases are stated; only queries may mark a new item not found when degraded, so `place_order` now takes item IDs and checks them on the primary (R0 used the write node's copy). Discussion: the two-hot-item arithmetic, version checks, the area-sharded cache, the 15 s overlap poll (replacing plain `updated_at` polling) and asynchronous replicas are in Alternatives or the Appendix; Order Transaction has the Alice and Bob case and links the optimistic concurrency note; the Appendix has the xmin timeline, the hot-count tables and why each part is there. Space (Background, Problem Statement, Example, Alternatives, Open Questions): wording tightened; the CockroachDB and sharded PostgreSQL bullets merged; most stock first, snapshot diffs and plain `updated_at` polling, and the coverage sketch, moved to the Appendix. Open Questions: R0's 2 to 7 are closed; 1 covers two hot items; 2 (losing the healthy disk) and 3 (Google Cloud) are new. Evidence and References follow. Possible conflict: managed PostgreSQL against NFR1, if losing the only up-to-date disk for good doesn't count as disaster recovery (Open Question 2).
 - R1: answered all 21 objections, each accepted (Objection responses). Sections edited: Terminologies, Problem Statement, Out of Scope, Estimates, Overview, API, Data model and storage, DC Directory, Catalog Service (new), Restocks, Order Transaction, Copy Poller, Query Node, Alternatives Considered (Order store, Order Transaction, DC lookup and fill, Query path, Freshness rule (new), Copy feed, Catalog storage), Failure Modes and Observability, Open Questions, Work Breakdown, Appendix, References, Evidence. To fit 4,000 words, consult material moved to the Appendix: each call's outcome list, the freshness states and their case table, loading pacing and catch-up, partition steps, roles and connection limits, the NFR11 event year, storage arithmetic, the Example, the Open Question 1 benchmark, and the Aurora, asynchronous-replica, client-side Serializable and one-snapshot-load rivals. This session reran the coverage probe: 51 µs for a lookup and 100 sums over an 8.2 GB copy and 17 µs for the lookup alone, replacing the paused draft's unrecorded 120 µs and 24 µs, so the node count rests on 19.3 cores. changes confirmed: R1-3, R1-4, R1-5, R1-7, R1-10, R1-13, R1-20
+- R2: answered all 6 objections, each accepted (Objection responses). Sections edited: DC Directory, Order Transaction (phase 2, the sequence diagram), Copy Poller (Loading), Alternatives Considered (Order store, Catalog storage), Failure Modes and Observability (metrics), Work Breakdown (Task 3), Appendix (the `place_order` contract, loading and catch-up, partitions, the freshness budget), Evidence. Body trimmed to fit: DC Directory's filter sentence (its bound stays in the Appendix's `covering` doc), the Durability lead-in, Why xmin, the RDS bullet. changes confirmed: R2-1, R2-2
 
 ## Objection responses
 
@@ -749,3 +771,12 @@ RDS's faster failovers would save 4 × (60 - 35) = 100 s of it.
 - **R1-19** accepted. The rival is now its strong form, a separate cluster with an item copy here. Its real cost: NFR14 gives orders no exception, so a registration must write both clusters before it returns, needing both up for NFR20 and a repair for crashes between the writes.
 - **R1-20** accepted. `order_keys` and `restock_keys` have an index on `created_at` (Appendix), and phase 1 inserts again when cleanup deleted the row it conflicted with.
 - **R1-21** accepted. Polls no longer read `pg_last_xact_replay_timestamp()`: the source is chosen by heartbeat, which a replica's snapshot always shows once any heartbeat has replayed.
+
+### Round 2
+
+- **R2-1** accepted. A load no longer reads a range in its own snapshot: each range is read inside a poll that stores, in that poll's snapshot, after its step 3, and a skipped poll reads no range. That poll sets `prev_xmin` to at most its snapshot's xmin, so any version newer than what the range stored has an xid the next polls read, whichever replica they use; the load continues on whichever replica the poller chose, rather than restarting (Copy Poller: Loading; Appendix: loading and catch-up; Evidence). Task 3 tests a replica switch mid-load. New material checked: a range lengthens its poll's replica snapshot by one 4,096-block read, and a replay cancel reruns the poll with its range.
+- **R2-2** accepted, by the first remedy made exact. Amended FR19 measures DC data age when an order reaches the area or shortage check, so the budget drops the 5 s `transaction_timeout`. Because phase 1 can itself wait (a same-key lock, or WAL insertion in a disk stall) between the write node's check and the area check, the age is now compared inside `place_order`: the write node passes its directory's `as_of`, a heartbeat time from the primary's clock, and phase 2 raises `RETRY` when it is over 50 s before `clock_timestamp()`, there and again before any `SHORT`. NFR13 for orders is 50 s + 1 s clock offset = 51 s (DC Directory, Order Transaction, Appendix: contract and budget, Evidence). This moves a step of the order flow from the write node to the primary and adds a parameter.
+- **R2-3** accepted. The Appendix derives the xid rate: 350 orders/s × 2 to 4 xids + 5,000 restocks/s + about 15 heartbeats/s = 5,715 to 6,415 xids/s; over the 7 s window the steady gap is 40,005 to 44,905. The 50,000 bound left 11% to 25%, so it rises to 200,000, 4.5 times the worst gap; one catch-up poll then reads at most 787,402 rows, 0.8 s at the assumed 1 µs a row, under the 5 s replay delay. `poll_xid_gap` is a metric and alerts at 100,000 (Failure Modes, Appendix, Evidence, assumed). At 4.5 times the assumed xid rate, nodes would sit in catch-up and age into Behind, which the alert shows first.
+- **R2-4** accepted, the `FINALIZE` branch. Every run first finishes a partition left pending detach with `DETACH PARTITION ... FINALIZE` and drops it; the job's role keeps the 5 s `transaction_timeout`, since exempting it would let a blocked statement hold a snapshot on the primary. `tablecmds.c` shows a pending detach blocks only further detaches, not `ATTACH`, so orders keep their partitions meanwhile; `partitions_overdue` alerts above 0 (Appendix: partitions, Failure Modes metrics, Evidence).
+- **R2-5** accepted. The rival's con now names an asynchronous item feed that must land within 1 minute and a registration that refuses while it lags, so NFR20 still needs both clusters and the feed up; the crash-repair point is dropped (Alternatives: Catalog storage).
+- **R2-6** accepted. A new Evidence row, labeled inferred, cites the AWS Multi-AZ DB cluster page, read this session ("the DB engine's native replication capabilities", semisynchronous with one reader's acknowledgment), and the Patroni cancelled-commit row.
