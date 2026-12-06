@@ -121,3 +121,5 @@ It also wouldn't remove the reread after failover. I lean toward xmin because it
 `````
 
 D2 | 11/29/26 | checkpoint 2 | confirm | "Confirm. Q1: yes, add the amendment. Q2: Google Cloud is OK." Q1 is the design's Open Question 2 (losing the healthy disk for good while the other is out of sync counts as a disaster); Q2 is its Open Question 3 (the service may run on Google Cloud).
+
+D3 | 12/06/26 | checkpoint 3 | confirm | "confirmed"
