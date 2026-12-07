@@ -129,3 +129,42 @@ R2-6 | nit | The RDS con, "its engine replication shows a commit whose wait was 
 **Reconciliation.** Derivation items 1, 2 and 6 reconcile. Item 3 reconciles as a stated assumption that Open Question 1's benchmark settles. Item 4 doesn't yet: the load's source switch (R2-1) and the catch-up bound (R2-3). Item 5 reconciles once R2-2's budget is fixed. No objection asks for a different architecture.
 
 Verdict: revise
+
+## Round 3
+
+12/06/26. No new amendment since round 2; the brief is unchanged. Reopened by: none.
+
+**Standing derivation, carried forward.** Unchanged from round 2; no rebuttal or amendment forces a change.
+
+1. One atomic commit per order: decrements, order row and key uniqueness over 24 hours, with shortage verdicts true of one real state (NFR1, FR7, FR22, NFR15).
+2. Acknowledged means durable across zones; an unknown outcome is FR26's retryable error; the old primary is fenced; orders and order reads share one failover budget (NFR11, NFR22).
+3. Hot row: 10 ms of serial time per order at 100/s, locks held only at the end in one global order, nothing that turns load into refusal or grows the hold without bound (NFR17).
+4. Queries from memory fed by a commit-ordered feed whose watermark tells quiet from stalled, sized as built, refreshed from any source that can refresh it, and never left holding a row older than its watermark claims, across a source switch included (NFR2, NFR9, NFR10, NFR12).
+5. Reference data fails in the right direction: DC data age-bounded for orders at the check, item acceptance durable outside the catalog (NFR13, NFR14, NFR21).
+6. Minimum parts unchanged.
+
+**Diff against the revision.** Read after the ledger: `design.md` at the R2 revision (f194d22) and `loop.md` through D4. The round 2 fixes land where they were asked to. I walked R2-1's scenario through the new loading rule: with ranges read only inside a storing poll's snapshot, X is invisible to the snapshot that stores R's old version on B, so X is at or above that snapshot's xmin, which caps `prev_xmin`, and a later poll on B reads R once B replays X; a skipped poll reads no range. The objections below come from the revised loading text.
+
+**Objections.**
+
+R3-1 | should-fix | The load time no longer follows from the loading rule. R2's fix reads one 4,096-block `ctid` range per storing poll, and polls run every 2 s, but Query Node's Cons, Failure Modes ("a node loads in up to 2,000 s") and the Evidence row still give 2,000 s from 1,000,000,000 rows × 1 µs × 2. A range is 4,096 × 8 KB = 33.5 MB. At the design's 120 B a count row, 120 GB is about 3,600 ranges, 7,200 s at one per poll; even at about 55 B of heap per row it is about 1,650 ranges, 3,300 s. That is how long a fleet that lost its copies refuses queries (NFR12) and how long each deploy step waits. | Say that load polls run back to back, or size the range to the poll interval, and derive the load time from range count × poll time with the row size marked assumed; carry the result to Query Node, Failure Modes and Evidence.
+
+R3-2 | should-fix | The revised Appendix says "Loads read only replicas, from whichever the poller chose, and pause while neither heartbeat is under 5 s old", and Copy Poller says a starting node reads "from a replica". A write node's poller always chooses the primary, and Copy Poller's claim is "replica lag never stops orders (NFR11)". Read as written, a write node that restarts (156 a year in the assumed year) while both replicas are over 5 s behind or down can't load its directory and takes no orders; Failure Modes' "with both gone, new nodes can't load" says so for every node kind. | Say that write nodes load their 10,000 DC rows from the primary in one short snapshot, which `transaction_timeout` already bounds, or count the case against NFR11.
+
+**Closed from round 2.** R2-1 resolved: each range is read in a storing poll's snapshot, so `prev_xmin` never passes a version the range missed, and a skipped poll reads none; Task 3 tests a mid-load switch. R2-2 resolved: the age check moves into `place_order`, against the primary's own clock at the area check and before any `SHORT`, which is where amended FR19 measures it; 51 s holds without the timeout. R2-3 resolved: the rate is derived, the bound is 4.5 times the worst gap, and `poll_xid_gap` alerts. R2-4 resolved: the `FINALIZE` branch and `partitions_overdue`. R2-5 and R2-6 resolved. Round 1's closures still hold; the range read adds well under a second to a replica snapshot, inside R1-14's 5 s delay.
+
+**Spot-checks.**
+
+- Amended FR19's second case, "an order that reaches the area or shortage check while the system's DC data is too old to meet NFR13": held, `requirement.md` line 79. The 51 s row follows: `as_of` is a heartbeat time on the primary's clock, compared with the primary's `clock_timestamp()`, and every DC change committed before `as_of` is in the directory.
+- The xid budget: held, recomputed. 350 × 2 + 5,000 + 15 = 5,715; 350 × 4 + 5,015 = 6,415; × 7 = 40,005 and 44,905; 200,000 / 44,905 = 4.45; 200,000 × 22,500 / 5,715 = 787,402 rows, 0.8 s at 1 µs.
+- A subtransaction's xid comes from the shared counter: held, `xact.c` at b484afd, `AssignTransactionId` calls `GetNewTransactionId(isSubXact)` for subtransactions too. The row is labeled assumed, from memory; it could be observed.
+- Pending detach: held, `tablecmds.c` at b484afd. `MarkInheritDetached` raises "already pending detach" for a second detach of the same parent; `ATPrepCmd` refuses any `ALTER TABLE` but `FINALIZE` on the pending partition only, so `ATTACH` on the parent proceeds; `ATExecDetachPartitionFinalize` waits for older snapshots, which the 5 s `transaction_timeout` on every role bounds.
+- The loading rule misses no row, across a replica switch: held by my own walk-through of R2-1's case and of a catch-up poll that reads a range.
+- A load takes about 2,000 s: failed against the revised rule (R3-1).
+- 8.2 GB and 19.3 cores: unchanged since round 2, held then.
+
+**Contract.** All 49 requirement rows match the brief verbatim and in order, and every FR and NFR is cited in Proposed Solution or Work Breakdown; the brief has no LLD rows. The spec's count gives 3,993 words of 4,000. No em or en dashes, and no `path:line` above the marker. Both Open Questions carry `Current design:`; Failure Modes counts nine and lists nine.
+
+**Reconciliation.** Derivation items 1, 2, 3, 5 and 6 reconcile, item 3 as the assumption Open Question 1's benchmark settles. Item 4 reconciles on correctness: the feed, its watermark and the source switch now hold. What remains is the load's duration and which nodes it binds (R3-1, R3-2), both should-fix, each new this round and so owed one response. No blocking objection is open.
+
+Verdict: revise
