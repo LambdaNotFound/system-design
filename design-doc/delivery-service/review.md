@@ -168,3 +168,41 @@ R3-2 | should-fix | The revised Appendix says "Loads read only replicas, from wh
 **Reconciliation.** Derivation items 1, 2, 3, 5 and 6 reconcile, item 3 as the assumption Open Question 1's benchmark settles. Item 4 reconciles on correctness: the feed, its watermark and the source switch now hold. What remains is the load's duration and which nodes it binds (R3-1, R3-2), both should-fix, each new this round and so owed one response. No blocking objection is open.
 
 Verdict: revise
+
+## Round 4
+
+12/06/26. No new amendment since round 3; the brief is unchanged. Reopened by: none.
+
+**Standing derivation, carried forward.** Unchanged from round 3; no rebuttal or amendment forces a change.
+
+1. One atomic commit per order: decrements, order row and key uniqueness over 24 hours, with shortage verdicts true of one real state (NFR1, FR7, FR22, NFR15).
+2. Acknowledged means durable across zones; an unknown outcome is FR26's retryable error; the old primary is fenced; orders and order reads share one failover budget (NFR11, NFR22).
+3. Hot row: 10 ms of serial time per order at 100/s, locks held only at the end in one global order, nothing that turns load into refusal or grows the hold without bound (NFR17).
+4. Queries from memory fed by a commit-ordered feed whose watermark tells quiet from stalled, sized as built, refreshed from any source that can refresh it, never holding a row older than its watermark claims across a source switch, and loaded in a time the design derives (NFR2, NFR9, NFR10, NFR12).
+5. Reference data fails in the right direction: DC data age-bounded for orders at the check, item acceptance durable outside the catalog, and write nodes never kept from ordering by replica lag (NFR11, NFR13, NFR14, NFR21).
+6. Minimum parts unchanged.
+
+**Diff against the revision.** Read after the ledger: `design.md` at the R3 revision (f213b34), its diff from round 3, and the author's R3 responses. Both round 3 fixes land in the sections they name. R3-1's fix holds as arithmetic. R3-2's fix collides with the catch-up rule beside it, which the revision left unchanged.
+
+**Objections.**
+
+R4-1 | blocking | Regression of R3-2, from revised material. The new text has a write node's first poll read every DC "as its `prev_xmin` starts at 0", but the catch-up rule in the same Appendix item applies to every poll: one "whose heartbeat xid is over 200,000 past `prev_xmin` reads only rows with xid below `prev_xmin` + 200,000 ... and publishes no `as_of` until a poll reads through the heartbeat". The heartbeat xid passes 200,000 after about 35 s of operation at 5,715 xids/s, so every write node that starts after that is in catch-up. Each 2 s poll advances `prev_xmin` by 200,000 while xids grow by about 11,400, a net 188,570. After one day at the Estimates' rate the heartbeat xid is about 494 M, so the first `as_of` comes after about 2,620 polls, 1.5 h. After 30 days it is about 44 h. Without an `as_of`, `place_order` retries every order from that node (the 50 s directory age, DC Directory). Each of the assumed year's 156 write-node restarts loses its node for hours, and a rolling deploy of the write fleet stops ordering (NFR11). The Evidence row "one primary snapshot of about 10 ms" and Copy Poller's "all in their first poll, so replica lag never stops orders" are false as specified. | Exempt write nodes, whose copy is at most 10,000 DC rows, from the catch-up bound, or at least exempt their first poll, and say so where the catch-up rule is stated. Then the Evidence row holds as written.
+
+R4-2 | should-fix | The 1,435 s load time drops round 3's "× 2 for pauses" and counts no pause or rerun, but the revised rule makes them likely. Loading polls now hold replica snapshots back to back, up to 9 nodes on 2 replicas, while the primary cleans up a table updated 22,500 rows/s and one row 100 times a second (NFR17). PostgreSQL's hot-standby page says a cleanup record conflicts with any standby snapshot that can still see the removed rows. It also says the 5 s delay counts from when the WAL was received, so a query's grace "could be considerably less if the standby has already fallen behind as a result of waiting for previous queries". Waits of 0.4 s on each snapshot therefore add up toward the 5 s delay. Then loads pause on the 5 s heartbeat rule, or have their ranges cancelled and rerun. The author's response, that "0.4 s, far under the 5 s replay delay, so replay cancels don't make reruns loop", treats the delay as a limit on each query. It isn't one. Correctness and the serving nodes' freshness hold (replica lag stays near 5 s, inside 20 s). What is unsupported is the load time behind NFR12's 4.5% and the 3.6 h deploy. | Give the load time with an allowance for pauses and reruns, marked assumed, or bound it by a mechanism. Have Task 3's timed full load run against replicas that are replaying the Estimates' write rate with a hot row, and record replica lag, load pauses and cancelled ranges.
+
+**Closed from round 3.** R3-1 resolved: polls run back to back while loading, the range count and poll time are derived with the row size and per-row cost marked assumed, and the result is carried to Query Node, Failure Modes and Evidence. R4-2 asks only for the pause allowance this arithmetic leaves out. R3-2 is not closed: its remedy is in the text, but the catch-up rule defeats it (R4-1). Rounds 1 and 2's closures still hold. The back-to-back polls touch only replicas, which hold back no cleanup on the primary, so R1-3's hot-row budget is unaffected.
+
+**Spot-checks.**
+
+- Load arithmetic: held, recomputed. 4,096 × 8,192 = 33,554,432 B; 1.2 × 10^11 / 33,554,432 = 3,576.3, so 3,577 ranges of 279,620 rows; t = (0.27962 + 0.1125) / 0.9775 = 0.401 s; 3,577 × 0.401 = 1,435 s; 0.001 × 31,557,600 = 31,558 s and 4.5%; 9 × 1,435 s = 3.6 h; 9 × 33,554,432 / 0.401 = 753 MB/s. The 120 B row overstates the heap's share, so the range count is an upper bound. It does not include the pauses in R4-2.
+- "A write node loads its directory in one primary snapshot of about 10 ms": failed against the Appendix's own catch-up rule (R4-1).
+- The catch-up rule "misses no row": held, unchanged. Its rule that withholds `as_of` is what binds the write node in R4-1.
+- NFR12 is query uptime at 99.9%, so 31,558 s a year: held, `requirement.md` line 59. NFR4 sets 10,000 DCs: held, line 51. NFR11 is order uptime at 99.99%: held, line 58.
+- Standby conflict semantics: hot-standby.html (PostgreSQL 17), read 12/06/26. Cleanup records conflict with snapshots that can still see the removed rows; the delay counts from WAL receipt, and the grace shrinks after earlier waits. It supports R4-2 and narrows the author's response. The page doesn't say whether queries are cancelled at once after the delay is used up.
+- The xid budget, 5,715 to 6,415 xids/s: unchanged, held in round 3. R4-1's rates come from it.
+
+**Contract.** All 49 requirement rows match the brief verbatim and in order, and every FR and NFR is cited above the marker; the brief has no LLD rows. The spec's count gives 3,998 words of 4,000. There are no em or en dashes and no `path:line` above the marker. R4-1's fix needs about one clause, so it fits the budget.
+
+**Reconciliation.** Derivation items 1, 2, 3 and 6 reconcile, item 3 as the assumption that Open Question 1's benchmark settles. Item 4 reconciles on correctness, and on load time except for R4-2's pause allowance. Item 5 doesn't reconcile: write nodes' independence from replicas holds only once R4-1 is fixed. No objection asks for a different architecture. Round 5 is the last in the budget, and it will land approve, approve-with-risks or escalate.
+
+Verdict: revise
