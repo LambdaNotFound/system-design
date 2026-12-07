@@ -248,3 +248,17 @@ Residual risks:
 Unaddressed: none.
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+12/06/26. Scope: Failure Modes and Observability, the bullet "The primary or its zone is down", where the adopted text reads "Non-query calls get `503`" in place of the audited rewrite's "Calls other than queries get `503`". The approving round's `Unaddressed` list is empty, so the correction answers no objection; it was made for the word budget.
+
+**Diff.** `diff design.rewritten.md design.md` shows only that line and the revision log's `editorial:` entry. Nothing else in the body moved.
+
+**Meaning.** Holds. "Query" in this RFC is the availability query, `POST /v1/availability` (NFR6, API), the one call served from query nodes' memory. Both phrasings exclude exactly that call and cover the rest: orders, order reads (which read the primary, so they share the failover budget, NFR11), DC changes, restocks and the catalog's calls (its schema is in this cluster). The sentence's bound, about 60 s unless failover is blocked, and its NFR11 citation are unchanged.
+
+**Contract.** The spec's count gives 3,999 words for `design.md` against the 4,000 budget, 4,001 for the rewrite and 4,000 for the pre-editorial text, as the revision log says. "Non-query" is a hyphen, not a dash; there are no em or en dashes in the file.
+
+**Objections.** None.
+
+Verdict: approve
