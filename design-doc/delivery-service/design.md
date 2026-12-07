@@ -180,7 +180,7 @@ A restock is one transaction, `apply_restock` (FR5): the key row or its stored r
 
 ### Order Transaction
 
-The write node validates the request (FR18), finds covering DCs and its directory's `as_of`, and makes one autocommit call, `place_order` (Appendix). A raise rolls back the key row, freeing the key (FR23). Items are checked on the primary, since amended NFR14 excepts only queries. Its phases:
+The write node validates the request (FR18), finds covering DCs and its directory's `as_of`, and makes one autocommit call, `place_order` (Appendix). A raise rolls back the key row, freeing the key (FR23). `place_order` checks items on the primary, since amended NFR14 excepts only queries. Its phases:
 
 ```text
 1. key:    INSERT INTO order_keys ON CONFLICT DO NOTHING, so a same-key attempt
@@ -335,7 +335,7 @@ No SLA bounds NFR11's refused seconds, so these compare mechanisms; none has a m
 
 Nine failure modes matter, each with its recovery.
 
-- **The primary or its zone is down.** Calls but queries get `503` until failover, about 60 s, unless something blocks it (NFR11).
+- **The primary or its zone is down.** Non-query calls get `503` until failover, about 60 s, unless something blocks it (NFR11).
 - **The primary's disk stalls.** Orders end `503 RETRY` at the deadline, and at once after stuck backends fill the order role's 400 connections, in about 1.1 s; other roles keep theirs (Appendix). Directories expire at 50 s, and queries go degraded.
 - **The standby's zone is down.** Orders continue on one disk, and stop, not restart from older data, if its zone fails too (NFR1; Task 2); whether `available_for_failover` shows that state is a gap.
 - **A read replica is down or slow.** Polls use the other, then the primary; with both gone, new query nodes can't load.
@@ -776,6 +776,7 @@ RDS's faster failovers would save 4 × (60 - 35) = 100 s of it.
 - R2: answered all 6 objections, each accepted (Objection responses). Sections edited: DC Directory, Order Transaction (phase 2, the sequence diagram), Copy Poller (Loading), Alternatives Considered (Order store, Catalog storage), Failure Modes and Observability (metrics), Work Breakdown (Task 3), Appendix (the `place_order` contract, loading and catch-up, partitions, the freshness budget), Evidence. Body trimmed to fit: DC Directory's filter sentence (its bound stays in the Appendix's `covering` doc), the Durability lead-in, Why xmin, the RDS bullet. changes confirmed: R2-1, R2-2
 - R3: answered both objections, each accepted (Objection responses). Sections edited: Copy Poller (the write node's first poll, Loading), Query Node (Cons), Failure Modes and Observability (read replica, query nodes), Appendix (loading and catch-up, with the load arithmetic), Evidence (the load row replaced, a write-node load row added).
 - R4: answered both objections, each accepted (Objection responses). Sections edited: Copy Poller (Short snapshots, Loading, trimmed), Query Node (Cons), Alternatives Considered (Order store, RDS bullet, trimmed), Failure Modes and Observability (query nodes), Work Breakdown (Task 3), Appendix (loading and catch-up: write nodes exempt from the catch-up bound, the load arithmetic with a × 2 pause allowance and Task 3's test), Evidence (load and write-node rows revised, two rows added).
+- editorial: adopted with corrections: Failure Modes and Observability (the primary or its zone is down): the rewrite's "Calls other than queries" put the RFC at 4,001 words, over the 4,000 budget, so it reads "Non-query calls", same meaning, 3,999 words.
 
 ## Objection responses
 
