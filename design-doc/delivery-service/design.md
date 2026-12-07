@@ -229,7 +229,7 @@ sequenceDiagram
 
 ### Copy Poller
 
-A shared poller refreshes each copy every 2 s. Write nodes copy only DCs, from the primary, so replica lag never stops orders (NFR11). Query nodes copy counts, DCs and item IDs from the replica with the newer heartbeat, or the primary if neither's is under 10 s old, so they degrade only when no server they reach is current (NFR10). Each poll:
+A shared poller refreshes each copy every 2 s. Write nodes copy only DCs, from the primary, all in their first poll, so replica lag never stops orders (NFR11). Query nodes copy counts, DCs and item IDs from the replica with the newer heartbeat, or the primary if neither's is under 10 s old, so they degrade only when no server they reach is current (NFR10). Each poll:
 
 ```text
 1. BEGIN REPEATABLE READ READ ONLY; xmin := pg_snapshot_xmin(pg_current_snapshot());
@@ -247,7 +247,7 @@ A shared poller refreshes each copy every 2 s. Write nodes copy only DCs, from t
 
 **Short snapshots.** A 5 s `transaction_timeout` on every role bounds snapshots on the primary (Estimates). With `hot_standby_feedback` off, replicas hold back no cleanup; replay cancels a conflicting replica read after `max_standby_streaming_delay`, 5 s, and it reruns.
 
-**Loading.** A starting node reads each table from a replica in `ctid` ranges, each in the snapshot of a poll that stores (Appendix). A row unchanged since the first poll is still in its block when read. A newer version, wherever it lies, was invisible to that snapshot, so its xid is at least the poll's xmin, which caps `prev_xmin`, and polls read it like any change, across replica switches too. Nothing may rewrite these tables (`VACUUM FULL`).
+**Loading.** A starting query node reads each table from a replica in `ctid` ranges, one per storing poll, in its snapshot, polls running back to back (Appendix). A row unchanged since the first poll is still in its block when read. A newer version was invisible to that snapshot, so its xid is at least the poll's xmin, which caps `prev_xmin`, and polls read it like any change, across replica switches too. Nothing may rewrite these tables (`VACUUM FULL`).
 
 **Pros:** no slot, relay or timing assumption, and no replica slows a hot row. **Cons:** re-reads, an `xid` index write per count update, cancelled replica reads, and rules to test on Cloud SQL (Task 3).
 
@@ -276,7 +276,7 @@ sequenceDiagram
     Q-->>R: quantities and as_of
 ```
 
-**Pros:** no lock or network call per query. **Cons:** each node holds up to 8.2 GB, loads it in up to 2,000 s, and polls, and NFR9 needs most nodes to reach each other.
+**Pros:** no lock or network call per query. **Cons:** each node holds up to 8.2 GB, loads it in about 1,435 s, and polls, and NFR9 needs most nodes to reach each other.
 
 ## Alternatives Considered
 
@@ -338,8 +338,8 @@ Nine failure modes matter, each with its recovery.
 - **The primary or its zone is down.** Calls but queries get `503` until failover, about 60 s, unless something blocks it (NFR11).
 - **The primary's disk stalls.** Orders end `503 RETRY` at the deadline, and at once after stuck backends fill the order role's 400 connections, in about 1.1 s; other roles keep theirs (Appendix). Directories expire at 50 s, and queries go degraded.
 - **The standby's zone is down.** Orders continue on one disk, and stop, not restart from older data, if its zone fails too (NFR1; Task 2); whether `available_for_failover` shows that state is a gap.
-- **A read replica is down or slow.** Polls use the other, then the primary; with both gone, new nodes can't load.
-- **Query nodes are lost or cut off.** The freshness rule decides who answers; a node loads in up to 2,000 s, so deploys load first.
+- **A read replica is down or slow.** Polls use the other, then the primary; with both gone, new query nodes can't load.
+- **Query nodes are lost or cut off.** The freshness rule decides who answers; a node loads in about 1,435 s, so deploys load first.
 - **A hot count saturates.** Queued orders end `503 RETRY`, which NFR17 forbids (Open Question 1); an old primary snapshot, one cause, alerts at 10 s.
 - **Order partitions run out.** Every order would fail (NFR11), so an alert fires under 7 days ahead.
 - **The catalog service is down.** Only its own calls fail (NFR21).
@@ -442,7 +442,23 @@ A request checks its copy's age itself; past 20 s, a state over 3 s old counts a
 | Refreshing resumes | once 5 are newer, the rest are Behind until their next poll | NFR9 |
 | Under 5 nodes reach each other | Behind past 20 s | NFR9, not NFR12 |
 
-**Loading and catch-up.** A load's first poll reads no rows by xid. Each poll that stores then reads the next 4,096-block `ctid` range in its own snapshot, before it commits; a skipped poll reads none. Loads read only replicas, from whichever the poller chose, and pause while neither heartbeat is under 5 s old; a range cancelled by replay reruns with its poll. The node is ready at the poll after the last range. A poll whose heartbeat xid is over 200,000 past `prev_xmin` reads only rows with xid below `prev_xmin` + 200,000, sets `prev_xmin` to the least of its xmin, that bound and the heartbeat xid, and publishes no `as_of` until a poll reads through the heartbeat. `poll_xid_gap`, the heartbeat xid minus `prev_xmin`, alerts at 100,000.
+**Loading and catch-up.** A write node doesn't load in ranges: its first poll, on the primary, reads every DC, as its `prev_xmin` starts at 0, about 10,000 rows in one snapshot that the 5 s `transaction_timeout` bounds. A query node's first poll reads no rows by xid. Each poll that stores then reads the next 4,096-block `ctid` range in its own snapshot, before it commits; a skipped poll reads none. Until the last range, polls run back to back, not every 2 s. Query nodes' loads read only replicas, from whichever the poller chose, and pause while neither heartbeat is under 5 s old; a range cancelled by replay reruns with its poll. The node is ready at the poll after the last range.
+
+```text
+range:   4,096 blocks × 8,192 B = 33,554,432 B; at the Storage row's 120 B a
+         count row (assumed, above the heap's own share), 120 GB / 33,554,432 B
+         = 3,577 ranges of 279,620 rows
+poll:    t = 279,620 range rows + 22,500 rows/s × (t + 5 s) changed rows, at
+         1 µs a row (assumed): t = 0.401 s
+load:    3,577 × 0.401 s = 1,435 s; a fleet that lost every copy refuses queries
+         that long, 4.5% of NFR12's 31,558 s a year; a deploy that replaces 9
+         nodes one at a time takes 3.6 h
+9 at once: 9 × 33,554,432 B / 0.401 s = 753 MB/s from two replicas (unmeasured);
+         loads pause while neither heartbeat is under 5 s old, before query
+         nodes turn to the primary at 10 s
+```
+
+A poll whose heartbeat xid is over 200,000 past `prev_xmin` reads only rows with xid below `prev_xmin` + 200,000, sets `prev_xmin` to the least of its xmin, that bound and the heartbeat xid, and publishes no `as_of` until a poll reads through the heartbeat. `poll_xid_gap`, the heartbeat xid minus `prev_xmin`, alerts at 100,000.
 
 ```text
 xids/s:  350 orders × 2 to 4 (the key insert, plus a subxid per exception block
@@ -711,7 +727,8 @@ RDS's faster failovers would save 4 × (60 - 35) = 100 s of it.
 | The filtered scan drops no point haversine covers, poles and the antimeridian included; a lookup over 10,000 DCs with 100 covering takes 17 µs, and with 100 sums over an 8.2 GB copy 51 µs | A Rust probe run 12/06/26 on an Intel i7-8700B at 3.2 GHz, `cargo build --release`: "edge points: 20000000, inside by haversine: 10002055, missed by prefilter: 0"; "covering per query: 100, lookup + 100 sums: 51.1 us, lookup alone: 17.2 us"; 8,198,336,512 bytes resident. The probe is outside the repository; one machine, one run | observed |
 | 19.3 cores and 9 query nodes | 35,000 (NFR6) × (51 µs probe + 500 µs HTTP and JSON) = 19.3 cores; 6 × 8 = 48 cores at 40%; with 5 nodes, 19.3 / 40 = 48%. The 500 µs is none yet, measure in Task 4 | assumed |
 | A 5 s snapshot costs a hot-row lock holder 1 ms, a 1,000 s one 200 ms | NFR17 100 updates/s × 5 s = 500 dead versions × 2 passes × 1 µs; × 1,000 s = 100,000 × 2 × 1 µs; the 1 µs per version and the two passes (the update's lookup and the key check) are none yet, Task 1 measures them | assumed |
-| A load takes about 2,000 s | 1,000,000,000 rows × 1 µs, × 2 for pauses; none yet, Task 3 times a full load | assumed |
+| A query node loads in about 1,435 s, and nine at once read 753 MB/s from two replicas | Polls run back to back while loading, one 4,096-block range each: 120 GB (Storage row, 120 B a row, assumed) / 33,554,432 B = 3,577 ranges of 279,620 rows; a poll reads its range plus 22,500 rows/s (Estimates) × (t + 5 s) changed rows at 1 µs a row (assumed), so t = 0.401 s; 3,577 × 0.401 = 1,435 s, 4.5% of NFR12's 0.001 × 31,557,600 = 31,558 s; 9 × 33,554,432 B / 0.401 s = 753 MB/s; replica read throughput is none yet, Task 3 times a full load | assumed |
+| A write node loads its directory in one primary snapshot of about 10 ms, so replica lag never blocks its start | Its first poll reads every DC row (`prev_xmin` starts at 0): 10,000 rows (NFR4) × 1 µs (assumed), inside the 5 s `transaction_timeout` | assumed |
 | 45 GB of restock keys | 5,000/s (assumed above) × 90,000 s (25 h, NFR15 plus an hour) × 100 B | assumed |
 | NFR11's assumed year uses 2,552 s, 1,800 of them on one blocked failover; RDS's faster failover saves 100 s | Appendix table: 240 + 1,800 + 12 + 120 + 120 + 260 = 2,552; 4 × (60 - 35) = 100. Every count and duration is none yet; the 60 s and 35 s come from the Cloud SQL and RDS rows | assumed |
 | An `INSERT ... ON CONFLICT` makes its `nextval` calls before detecting the conflict, so an upsert uses up a number on every call | https://www.postgresql.org/docs/17/functions-sequence.html, Caution, read 12/06/26 | observed |
@@ -745,6 +762,7 @@ RDS's faster failovers would save 4 × (60 - 35) = 100 s of it.
 - C1: revised for D1 and Amendment 11/29/26. Order store (Terminologies, Estimates, Overview, Data model and storage, Order Transaction, Copy Poller, Query Node, Alternatives, Failure Modes and Observability, Work Breakdown, Appendix): Patroni moves to Alternatives; the store is Cloud SQL Enterprise Plus with HA and two read replicas, whose commits reach disks in two zones. The primary has no synchronous standby to wait for, so the standby check, `seen_at` and the post-failover reread are gone. Write nodes poll DCs from the primary, so replica lag can't stop orders; a copy's `as_of` never goes back; and a heartbeat's xid caps `prev_xmin`, because PostgreSQL can reuse an unflushed xid after a crash and R0's primary fallback could miss that reuse. Amendment (Out of Scope, Estimates, API, DC Directory, Restocks, Order Transaction, Query Node, Work Breakdown, Appendix): load tests and clocks over 1 s off are out, and the hot-row benchmark includes two-hot-item orders; haversine is fixed; `PUT` carries a revision; both early `503 RETRY` cases are stated; only queries may mark a new item not found when degraded, so `place_order` now takes item IDs and checks them on the primary (R0 used the write node's copy). Discussion: the two-hot-item arithmetic, version checks, the area-sharded cache, the 15 s overlap poll (replacing plain `updated_at` polling) and asynchronous replicas are in Alternatives or the Appendix; Order Transaction has the Alice and Bob case and links the optimistic concurrency note; the Appendix has the xmin timeline, the hot-count tables and why each part is there. Space (Background, Problem Statement, Example, Alternatives, Open Questions): wording tightened; the CockroachDB and sharded PostgreSQL bullets merged; most stock first, snapshot diffs and plain `updated_at` polling, and the coverage sketch, moved to the Appendix. Open Questions: R0's 2 to 7 are closed; 1 covers two hot items; 2 (losing the healthy disk) and 3 (Google Cloud) are new. Evidence and References follow. Possible conflict: managed PostgreSQL against NFR1, if losing the only up-to-date disk for good doesn't count as disaster recovery (Open Question 2).
 - R1: answered all 21 objections, each accepted (Objection responses). Sections edited: Terminologies, Problem Statement, Out of Scope, Estimates, Overview, API, Data model and storage, DC Directory, Catalog Service (new), Restocks, Order Transaction, Copy Poller, Query Node, Alternatives Considered (Order store, Order Transaction, DC lookup and fill, Query path, Freshness rule (new), Copy feed, Catalog storage), Failure Modes and Observability, Open Questions, Work Breakdown, Appendix, References, Evidence. To fit 4,000 words, consult material moved to the Appendix: each call's outcome list, the freshness states and their case table, loading pacing and catch-up, partition steps, roles and connection limits, the NFR11 event year, storage arithmetic, the Example, the Open Question 1 benchmark, and the Aurora, asynchronous-replica, client-side Serializable and one-snapshot-load rivals. This session reran the coverage probe: 51 µs for a lookup and 100 sums over an 8.2 GB copy and 17 µs for the lookup alone, replacing the paused draft's unrecorded 120 µs and 24 µs, so the node count rests on 19.3 cores. changes confirmed: R1-3, R1-4, R1-5, R1-7, R1-10, R1-13, R1-20
 - R2: answered all 6 objections, each accepted (Objection responses). Sections edited: DC Directory, Order Transaction (phase 2, the sequence diagram), Copy Poller (Loading), Alternatives Considered (Order store, Catalog storage), Failure Modes and Observability (metrics), Work Breakdown (Task 3), Appendix (the `place_order` contract, loading and catch-up, partitions, the freshness budget), Evidence. Body trimmed to fit: DC Directory's filter sentence (its bound stays in the Appendix's `covering` doc), the Durability lead-in, Why xmin, the RDS bullet. changes confirmed: R2-1, R2-2
+- R3: answered both objections, each accepted (Objection responses). Sections edited: Copy Poller (the write node's first poll, Loading), Query Node (Cons), Failure Modes and Observability (read replica, query nodes), Appendix (loading and catch-up, with the load arithmetic), Evidence (the load row replaced, a write-node load row added).
 
 ## Objection responses
 
@@ -780,3 +798,8 @@ RDS's faster failovers would save 4 × (60 - 35) = 100 s of it.
 - **R2-4** accepted, the `FINALIZE` branch. Every run first finishes a partition left pending detach with `DETACH PARTITION ... FINALIZE` and drops it; the job's role keeps the 5 s `transaction_timeout`, since exempting it would let a blocked statement hold a snapshot on the primary. `tablecmds.c` shows a pending detach blocks only further detaches, not `ATTACH`, so orders keep their partitions meanwhile; `partitions_overdue` alerts above 0 (Appendix: partitions, Failure Modes metrics, Evidence).
 - **R2-5** accepted. The rival's con now names an asynchronous item feed that must land within 1 minute and a registration that refuses while it lags, so NFR20 still needs both clusters and the feed up; the crash-repair point is dropped (Alternatives: Catalog storage).
 - **R2-6** accepted. A new Evidence row, labeled inferred, cites the AWS Multi-AZ DB cluster page, read this session ("the DB engine's native replication capabilities", semisynchronous with one reader's acknowledgment), and the Patroni cancelled-commit row.
+
+### Round 3
+
+- **R3-1** accepted, by the first remedy. While a query node loads, its polls run back to back rather than every 2 s, one 4,096-block range each. At the Storage row's assumed 120 B a count row, 120 GB is 3,577 ranges of 279,620 rows; a poll reads its range plus up to 22,500 rows/s × (t + 5 s) changed rows at the assumed 1 µs a row, so t = 0.401 s and a load takes 3,577 × 0.401 = 1,435 s, replacing the 2,000 s that no longer followed from the rule. The result is carried to Query Node's Cons, Failure Modes and Evidence, and the Appendix shows the arithmetic with what it costs: a fleet that lost every copy refuses queries for 1,435 s, 4.5% of NFR12's 31,558 s a year, and a deploy of 9 nodes one at a time takes 3.6 h. New material checked: a loading poll's replica snapshot lasts about 0.4 s, far under the 5 s replay delay, so replay cancels don't make reruns loop; back-to-back polls touch only replicas, which hold back no cleanup on the primary, so the hot row is unaffected; nine nodes loading at once read about 753 MB/s from two replicas, unmeasured, and if that slows replay, loads pause while neither heartbeat is under 5 s old, before serving nodes would turn to the primary at 10 s, so a reload storm slows itself rather than spreading to the primary. Task 3's timed full load measures the per-row cost and throughput.
+- **R3-2** accepted, by the remedy given. A write node doesn't load in ranges: its first poll on the primary reads every DC row, as its `prev_xmin` starts at 0, about 10,000 rows in one snapshot that the 5 s `transaction_timeout` already bounds, so neither replica's lag nor loss can stop a write node starting (Copy Poller, Appendix: loading and catch-up, Evidence). Only query nodes' loads read replicas, and Failure Modes now says that losing both replicas stops new query nodes loading, not write nodes. New material checked: the one snapshot holds a hot row's dead versions for about 10 ms, inside the 5 s the Estimates budget, and it is one poll on the `pollers` role's connection; when the primary is down, a write node can't start, but orders are refused then anyway.
