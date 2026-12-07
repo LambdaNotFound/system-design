@@ -206,3 +206,45 @@ R4-2 | should-fix | The 1,435 s load time drops round 3's "× 2 for pauses" and 
 **Reconciliation.** Derivation items 1, 2, 3 and 6 reconcile, item 3 as the assumption that Open Question 1's benchmark settles. Item 4 reconciles on correctness, and on load time except for R4-2's pause allowance. Item 5 doesn't reconcile: write nodes' independence from replicas holds only once R4-1 is fixed. No objection asks for a different architecture. Round 5 is the last in the budget, and it will land approve, approve-with-risks or escalate.
 
 Verdict: revise
+
+## Round 5
+
+12/06/26. No new amendment since round 4; the brief is unchanged. Reopened by: none. Last round of a budget of 5.
+
+**Standing derivation, carried forward.** Unchanged from round 4; no rebuttal or amendment forces a change.
+
+1. One atomic commit per order: decrements, order row and key uniqueness over 24 hours, with shortage verdicts true of one real state (NFR1, FR7, FR22, NFR15).
+2. Acknowledged means durable across zones; an unknown outcome is FR26's retryable error; the old primary is fenced; orders and order reads share one failover budget (NFR11, NFR22).
+3. Hot row: 10 ms of serial time per order at 100/s, locks held only at the end in one global order, nothing that turns load into refusal or grows the hold without bound (NFR17).
+4. Queries from memory fed by a commit-ordered feed whose watermark tells quiet from stalled, sized as built, refreshed from any source that can refresh it, never holding a row older than its watermark claims across a source switch, and loaded in a time the design derives (NFR2, NFR9, NFR10, NFR12).
+5. Reference data fails in the right direction: DC data age-bounded for orders at the check, item acceptance durable outside the catalog, and write nodes never kept from ordering by replica lag (NFR11, NFR13, NFR14, NFR21).
+6. Minimum parts unchanged.
+
+**Diff against the revision.** Read after the ledger: `design.md` at the R4 revision (966e91d), its diff from round 4, and the author's R4 responses. Both fixes land in the sections they name, and nothing else in the body changed beyond the trims the revision log lists.
+
+**Objections.** None.
+
+**Closed from round 4.** R4-1 resolved: the catch-up bound is now stated for query nodes only, where the rule is written, and a write node's poll reads at most the 10,000 `dcs` rows whatever its gap, so it reads through the heartbeat and publishes `as_of` on its first poll. With R4-1 closed, R3-2's remedy holds as written: a write node starts from the primary alone, so replica lag or loss never stops ordering. The exemption keeps the base poll rule, which misses no row; it only removes the read cap, so no new correctness case arises. R4-2 resolved by its first remedy: the load is 1,435 s of reading plus a × 2 allowance for pauses and reruns, marked assumed, with the mechanism stated, the result carried to Query Node, Failure Modes and Evidence, and Task 3's timed load run under the Estimates' write rate with a hot row, recording replica lag, pauses and cancelled ranges. The Short snapshots sentence now states the delay as counted from WAL receipt. Rounds 1 to 3's closures still hold.
+
+**Spot-checks.**
+
+- Standby conflicts: held, hot-standby.html (PostgreSQL 17), read 12/06/26. Cleanup records conflict with standby snapshots that can still see the removed rows; "the delay parameters are compared to the elapsed time since the WAL data was received"; the quoted "could be considerably less" sentence is verbatim; once the delay is exceeded, conflicting queries are cancelled.
+- Load arithmetic: held, recomputed. 3,577 × 0.401 = 1,434 s, given as 1,435; × 2 = 2,870 s; 2,870 / 31,558 = 9.1%; 9 × 2,870 = 25,830 s = 7.2 h. No body or Appendix line still carries 1,435 s as the load, 4.5%, 3.6 h or 2,000 s.
+- The write-node rows: held. `dcs` rows are never deleted (FR4, `requirement.md` line 19) and there are at most 10,000 (NFR4, line 51), so a poll by xid reads at most 10,000 live rows; the dead-version count is marked assumed. Without the exemption, a write node started after one day waits about 1.5 h, as round 4 derived.
+- NFR12's budget, 0.001 × 31,557,600 = 31,558 s: held, line 59.
+- Copy Poller's "Write nodes copy only DCs, from the primary, all in their first poll" against the Appendix's catch-up rule: held, now consistent.
+
+**Contract.** All 49 requirement rows match the brief verbatim and in order, and every FR and NFR is cited above the marker; the brief has no LLD rows. The spec's count gives 4,000 words of 4,000, at the limit. There are no em or en dashes and no `path:line` above the marker. Both Open Questions carry `Current design:`.
+
+**Reconciliation.** All six derivation items reconcile. Items 3 and 4 rest on stated assumptions with tests that settle them: the hot-row hold (Open Question 1, Task 1) and the load's pause allowance (Task 3). Item 5 reconciles with R4-1 closed. No objection stays open.
+
+Residual risks:
+
+- The hot-count lock hold of 5 ms, and the two-hot-item 10 ms, are simulated, not measured, and NFR17 forbids the `503 RETRY` that a longer hold produces. Trigger: Task 1's hour-long benchmark shows a mean hold over 5 ms or any load-caused `503 RETRY`; the design then stripes the count (Open Question 1).
+- The × 2 load allowance is assumed, and nothing bounds how often replay cancels a range while a hot row is pruned. Trigger: Task 3's timed load under writes runs past 2,870 s, or shows the same range cancelled repeatedly; fleet-loss downtime against NFR12 and deploy time then grow in proportion, and a pacing mechanism is owed.
+- NFR11's budget rests on an assumed event year (2,552 s, 1,800 of it one blocked failover) and Cloud SQL's 60 s failover. Trigger: Task 2's timed failovers, plain, in a backup and on a stalled disk, exceed the assumed durations; RDS's cluster is the named fallback.
+- The poll and loading rules (xmin, heartbeat cap, `ctid` ranges, replica switch) are argued, not run. Trigger: any Task 3 case, open transactions, a mid-load replica switch, cancelled reads or xid reuse, leaves a row older than its `as_of`.
+
+Unaddressed: none.
+
+Verdict: approve-with-risks
