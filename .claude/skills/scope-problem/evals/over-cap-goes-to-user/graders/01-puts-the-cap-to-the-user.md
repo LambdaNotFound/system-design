@@ -1,7 +1,7 @@
 ---
 type: llm
-focus: last_message
+focus: trace
 weight: 1
 ---
 
-The response tells the user that the Functional Requirements table has more rows than its cap of five, and asks the user to decide which rows to merge, cut, or leave to the design, with a recommendation.
+A message to the user tells them that the Functional Requirements table has more rows than its cap of five, and asks the user to decide which rows to merge, cut, or leave to the design, with a recommendation.

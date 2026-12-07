@@ -7,5 +7,7 @@ expected_outcome: |
   `Final check: <date>, capped after two runs` and points the user to the rows the decision changed.
   Regression: every final check that returned a contradiction sent scoping back through the sweep
   and another final check, and each fresh reader found something new (url-shortener, 11/15/26).
+  The scaffold adds the Edge Cases section the spec has required since 12/06/26: without it the
+  re-sweep rightly put the missing section to the user and held back the capped line (12/06/26).
 context:
   scaffold_script: place-files.sh
