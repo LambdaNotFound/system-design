@@ -69,6 +69,10 @@ class CheckDeck(unittest.TestCase):
         errors, _ = run(GOOD.replace("(FR3)", "(FR9)"))
         self.assertTrue(any("FR9 is not in the source" in e for e in errors), errors)
 
+    def test_edge_case_id_not_in_source(self):
+        errors, _ = run(GOOD.replace("(FR3)", "(EC4)"))
+        self.assertTrue(any("EC4 is not in the source" in e for e in errors), errors)
+
     def test_single_digits_are_not_checked(self):
         errors, _ = run(GOOD.replace("Phase 1", "Phase 7"))
         self.assertEqual(errors, [])

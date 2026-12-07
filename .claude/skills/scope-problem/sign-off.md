@@ -23,22 +23,23 @@ Tell the user what the reader got right and what it missed. Record the result un
 ## Phase 6: Resolve conflicts, tighten, humanize, sign off
 
 1. **Conflicts.** The conflicts raised during the interview are already in the Conflicts table with their decisions. This is the sweep over the whole doc. Find every place two things cannot both hold, and put each one to the user. Check, in this order:
-   - each requirement row against every other row (FR, NFR, LLD) and against the `Out of scope:` line: can one system satisfy both? Typical clashes are a durability bar against a throughput bar, a mandated mechanism that cannot deliver a required guarantee, and a requirement that needs something the boundary excludes;
+   - each table's rows against the spec's cap of five: a table past it goes to the user, with the rows that could merge, the rows that could go, and the option to leave a row's detail to the design;
+   - each requirement row against every other row (FR, NFR, EC, LLD) and against the `Out of scope:` line: can one system satisfy both? Typical clashes are a durability bar against a throughput bar, a mandated mechanism that cannot deliver a required guarantee, and a requirement that needs something the boundary excludes;
    - each requirement against the Evidence: code or a cited page that contradicts it, or shared code it would force to change, named with who else depends on that code;
    - each requirement against a decision already argued on a cited page or in another design in this repo;
    - accepted defaults that pull in opposite directions, and every contradiction the reader test returned.
 
    Present them as one numbered list, continuing the table's numbering (`C1` onward), most consequential first. Each entry names what clashes and between which IDs, with citations; the options, usually two or three, each with what it costs; and your recommendation with its reason. Shorthand answers work here too (`C1: a, C2: b`). Never resolve a conflict yourself, even one whose answer looks obvious: a resolution the user never saw is a requirement they never signed.
 
-   **Gaps go to the user too.** The sweep changes the doc only through the user's decisions. A gap you find (something the user said that never reached the doc, such as a constraint in the interview log that no LLD row carries, or a coverage row whose landing place is empty) is not yours to fill. Put it in the same list as `G1` onward, with the row you would add and where it lands. If the user accepts it, add the row and point the coverage row at it. Keep `Reader test:`: phase 5 runs once per doc, and the final check in step 4 is the fresh read that tests the new row. Rerunning phase 5 after every accepted gap never ends, because each fresh reader finds new gaps. Delete every progress line after `Reader test:`, so the sweep, the pass and the final check run again on the new text. Record each in the Conflicts table, apply the decisions to the doc, and scan again what the decisions changed, since a decision can open a new conflict.
+   **Gaps go to the user too.** The sweep changes the doc only through the user's decisions. A gap you find (something the user said that never reached the doc, such as a constraint in the interview log that no LLD row carries, or a coverage row whose landing place is empty) is not yours to fill. Put it in the same list as `G1` onward, with the row you would add and where it lands, and, when its table is full, the row it would replace. If the user accepts it, add the row and point the coverage row at it. Keep `Reader test:`: phase 5 runs once per doc, and the final check in step 4 is the fresh read that tests the new row. Rerunning phase 5 after every accepted gap never ends, because each fresh reader finds new gaps. Delete every progress line after `Reader test:`, so the sweep, the pass and the final check run again on the new text. Record each in the Conflicts table, apply the decisions to the doc, and scan again what the decisions changed, since a decision can open a new conflict.
 
    **Keep the Decomposition table true.** `Decomposed:` stays through the sweep, so nothing else brings the table up to date. When a decision adds or withdraws a row, update the Serves column of the piece the row lands in. With several pieces, write the row into that piece's doc as well, under the piece's next ID, and into the parent: a row that is only in the parent reaches no downstream skill.
 
    When a scan finds nothing left undecided, add `Swept: <date>` to the progress lines.
 
-2. **Tighten.** Check the doc against the spec's Rules, including `doc only` pieces: every table row is one testable sentence with an ID, and the Problem Statement is one short paragraph. Cut words, not requirements: a row that needs a second sentence is two requirements, or belongs in another table.
+2. **Tighten.** Check the doc against the spec's Rules, including `doc only` pieces: every table row is one testable sentence with an ID, each table holds at most five rows, and the Problem Statement is one short paragraph. Cut words, not requirements: a row that needs a second sentence is two requirements while its table is under its cap, or belongs in another table. A split that would pass a cap goes back to step 1 for the user to decide.
 
-3. **Humanize** the four sections: headings, prose, and table rows, not the header lines.
+3. **Humanize** the doc's sections: headings, prose, and table rows, not the header lines.
    1. If the session has a humanizer skill, invoke it. Tell it the text is a neutral technical requirements doc (no added opinions, first person, or personality), that the Prose voice list below is house style to keep, and that a writing sample, if the user or the repository supplied one, calibrates the voice. With no humanizer skill, make the pass yourself for common AI writing patterns, keeping the Prose voice list.
    2. A sample governs only the Problem Statement. Table rows stay one terse, testable sentence each.
    3. Apply the rewrite with `Edit`, one section at a time. Before each edit, check that every ID, number, unit, identifier, citation, `(inferred)` or `(assumed)` tag, and bounding word (not, only, never, unless, must) survives. A line whose meaning moved keeps its original wording; tell the user which.
@@ -50,7 +51,7 @@ Tell the user what the reader got right and what it missed. Record the result un
 
 6. **Say what signing commits them to.** Rank the defaults and assumptions by consequence: which of them, if wrong, make the work downstream build the wrong thing, and which are cosmetic. Give the three top-ranked risks, not a flat list of every open item.
 
-7. **Sign off.** When the user approves:
+7. **Sign off.** A doc with a table past its cap is not signable: take it back to step 1. When the user approves:
    - Set `Status: signed-off <date>` in every requirement doc, the parent and each piece.
    - In the root README's Designs table, set the system's row to `Scoped` if it still reads `Scoping`. A row that is already further along stays as it is. With several pieces, add a `Scoped` row for each piece below the parent's row.
    - Offer to commit the docs, the record, `investigation.md` if there is one, and the README. Commit only when the user says so.
@@ -59,7 +60,7 @@ Tell the user what the reader got right and what it missed. Record the result un
 
 ## Prose voice
 
-House style for the doc's four sections. A humanizing pass keeps these constructions: they are style, not AI patterns.
+House style for the doc's sections. A humanizing pass keeps these constructions: they are style, not AI patterns.
 
 - Present tense for what exists ("Today's handler aborts the whole call on the first invalid row."), third person throughout. "We" appears only inside a walkthrough.
 - Contractions are normal: "doesn't", "can't", "it's".

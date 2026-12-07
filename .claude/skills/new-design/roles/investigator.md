@@ -117,11 +117,14 @@ with no mechanism are not ready for review.
 The deliverable is an RFC, and the RFC spec is its output contract.
 Read it, then the RFC exemplar, before writing.
 
-- The FR and NFR rows come from the brief verbatim: same IDs, same
-  wording, same order. Never reword, renumber, drop, or add one. A
-  requirement you think is wrong or missing is a Brief correction for
-  the lead to take to the user; the bar-raiser's traceability check
-  exists to catch that drift.
+- The FR, NFR and EC rows come from the brief verbatim: same IDs,
+  same wording, same order. Never reword, renumber, drop, or add one.
+  A requirement you think is wrong or missing is a Brief correction
+  for the lead to take to the user; the bar-raiser's traceability
+  check exists to catch that drift. Answer each edge case where the
+  design handles it, with its ID inline. Input validation and error
+  codes the brief leaves out are yours to decide, in the API
+  subsection.
 - Honor every Low-level Design Preference, and cite its `LLD<n>`
   where the design honors it. One you can't honor is a Brief
   correction, never a silent deviation.
@@ -151,8 +154,8 @@ Read it, then the RFC exemplar, before writing.
   condition in the body belongs in the Overview too. Write for a
   reader who wasn't there: conclusions and evidence, not the story of
   your search.
-- Write to the word budget: 4,000 words unless the brief sets
-  `Word budget:`. Run the spec's count before you return, every time.
+- Write to the word budget the spec's Length section sets for this
+  brief. Run the spec's count before you return, every time.
   Over budget, cut repetition first, then move consult-only material
   to the Appendix. Never cut a requirement row, an LLD citation, or an
   Open Question's `Current design:` line to fit.

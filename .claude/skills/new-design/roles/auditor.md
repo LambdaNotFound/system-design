@@ -57,7 +57,7 @@ exhaustive.
   copy it exactly, the marker line included.
 - **Machine-read lines,** punctuation and spacing included: keyed log
   lines (`R0:`, `editorial:`, `A1.1:`), IDs a process matches on
-  (`FR2`, `LLD1`, `R2-3`), status lines (`**Status:** Draft`,
+  (`FR2`, `EC1`, `LLD1`, `R2-3`), status lines (`**Status:** Draft`,
   `Verdict: revise`), requirement table rows, the `*Diagram:` line
   (the loop finds it by that opening), and any heading a workflow
   greps for. A prose improvement to a line a process parses

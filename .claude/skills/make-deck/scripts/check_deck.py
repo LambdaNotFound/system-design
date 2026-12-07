@@ -16,7 +16,7 @@ What it checks:
 - per slide: at most 6 bullets, at most 45 words of body text outside code and tables,
   code blocks of at most 14 lines, tables of at most 7 rows and 4 columns; a Mermaid
   diagram of at most 24 lines, alone on its slide but for 20 words of title and caption;
-- fidelity: every number of two or more digits, and every requirement ID (FR3, NFR11, LLD1),
+- fidelity: every number of two or more digits, and every requirement ID (FR3, NFR11, EC2, LLD1),
   appears in the source, so the deck states nothing the doc does not;
 - no em or en dashes in slide text;
 - every image path exists.
@@ -35,7 +35,7 @@ MAX_MERMAID, MAX_DIAGRAM_WORDS = 24, 20   # a diagram slide: its source, and the
 DEFAULT_SLIDES = 13   # 20 minutes, the default talk
 BACKUP = re.compile(r"^(backup|appendix)\b", re.I)
 NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
-REQ_ID = re.compile(r"\b(?:FR|NFR|LLD)\d+\b")
+REQ_ID = re.compile(r"\b(?:FR|NFR|EC|LLD)\d+\b")
 IMAGE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)\)")
 
 

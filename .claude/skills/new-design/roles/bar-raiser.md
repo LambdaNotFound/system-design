@@ -154,11 +154,12 @@ elsewhere that is not an RFC skips this section.
   bullets, each open question's `Current design:` line, the Work
   Breakdown columns) are yours to check, as should-fix when only the
   shape is off. Voice and phrasing belong to the editorial pass.
-- **Requirement traceability.** Diff the brief's FR and NFR tables
+- **Requirement traceability.** Diff the brief's FR, NFR and EC tables
   against the RFC's: every row present and verbatim, same IDs, same
-  order. Then grep for `FR[0-9]`, `NFR[0-9]`, and `LLD[0-9]`: every FR
-  and NFR is served in Proposed Solution or Work Breakdown, and every
-  LLD is honored, and cited, in Proposed Solution. A row reworded,
+  order. Then grep for `FR[0-9]`, `NFR[0-9]`, `EC[0-9]` and `LLD[0-9]`:
+  every FR and NFR is served in Proposed Solution or Work Breakdown,
+  every EC is answered, by ID, where Proposed Solution handles it, and
+  every LLD is honored, and cited, in Proposed Solution. A row reworded,
   renumbered, dropped, or added is blocking until an `## Amendment` in
   the brief matches it. A Brief correction the author reported is the
   route to that amendment, not a substitute for it.
@@ -177,8 +178,8 @@ elsewhere that is not an RFC skips this section.
   belong. A risky component with no interface, type, state, or phase
   sketch is blocking. The rule governs the document, not your review:
   claims still get checked against their sources.
-- **Length.** Run the spec's word count; the budget is 4,000 words
-  unless the brief sets `Word budget:`. Over budget is blocking: name
+- **Length.** Run the spec's word count against the budget its
+  Length section sets for this brief. Over budget is blocking: name
   the sections that repeat each other and the material that can move
   to the Appendix. The Appendix is not counted, so check what moved
   there: an argument that a guarantee in the body rests on, sitting in

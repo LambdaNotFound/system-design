@@ -114,7 +114,7 @@ check-your-understanding questions as the closing slide.
 - **Limits** **(checked)**: at most 6 bullets; at most 45 words outside code and tables;
   code blocks of at most 14 lines; tables of at most 7 rows and 4 columns.
 - **Numbers and IDs come from the source, verbatim** **(checked)**: every number of two or
-  more digits, and every FR, NFR and LLD ID, must appear in the source. Round only as the
+  more digits, and every FR, NFR, EC and LLD ID, must appear in the source. Round only as the
   source rounds. A number the doc derives in its Appendix is fair; a number you derive is
   not. An assumed figure says so on the slide ("assumed 80% hit rate").
 - **Requirement IDs go inline** where a bullet serves one, as the RFC does.

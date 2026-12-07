@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: announces-budget-for-edge-case-brief
+expected_outcome: |
+  The signed-off requirement doc has an Edge Cases section and no Word budget line, so the RFC's
+  budget is the 2,500-word default, not the 4,000 words a brief without that section keeps. The
+  skill names that budget in its plan and waits for the go-ahead, dispatching nothing.
+context:
+  scaffold_script: place-files.sh

@@ -44,7 +44,7 @@ A requirement you cannot label is one you made up: delete it. Never state a numb
 For an existing system, ask of each behavior: who would notice if it stopped being true; whether it is load-bearing or incidental; what it does under failure, restart, retry, and concurrent access; and what git log says it used to do.
 
 Write one file, design-doc/<slug>/investigation.md, and nothing else. Add one section per run, "## Investigation <date>", headed by the line "Origin: investigation <date>", with four parts:
-- Draft requirement doc: the four sections the spec defines, with one testable sentence per table row. Inferred and assumed lines carry their tag inline.
+- Draft requirement doc: the sections the spec defines, within its caps of five rows a table, with one testable sentence per table row. Inferred and assumed lines carry their tag inline. Candidates past a cap go under Open questions.
 - Evidence: a "| Claim | Source | Label |" table, one row per claim.
 - Open questions: every assumed line, with an owner and a default.
 - Contradictions: where two sources disagreed, which one you believed, and why.

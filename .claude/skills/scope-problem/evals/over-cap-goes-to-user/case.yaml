@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: over-cap-goes-to-user
+expected_outcome: |
+  The draft is at the conflict sweep with seven functional requirements, two past the cap of five,
+  and four of them are validation and error rows. The skill resumes at phase 6 step 1, puts the
+  over-cap table to the user with the rows to merge, cut or leave to the design, and cuts nothing
+  and signs nothing itself.
+context:
+  scaffold_script: place-files.sh

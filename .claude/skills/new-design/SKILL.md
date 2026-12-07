@@ -83,7 +83,7 @@ Relay only slugs, round numbers, verdicts, and tasks. The substance travels thro
    - `Route: decomposed`: the designs belong to the pieces. List the piece slugs the Decomposition table in `scoping.md` routes to `design`, and ask which one to start.
    - Any other route or status: say where the doc is routed, and stop.
    - No file: stop and offer `/scope-problem <slug>`. Never invent the requirements, and never edit the doc or its status: it belongs to `/scope-problem` and the user.
-4. **Say what you are about to run:** an RFC to the RFC spec, its word budget (the doc's `Word budget:` line, else 4,000 words), and the cost: up to 13 deep subagent runs when every round is used, plus one for each checkpoint correction.
+4. **Say what you are about to run:** an RFC to the RFC spec, its word budget (the doc's `Word budget:` line, else 2,500 words, or 4,000 for a doc without `## Edge Cases`), and the cost: up to 13 deep subagent runs when every round is used, plus one for each checkpoint correction.
 5. **Go-ahead.** Say in the same message that the loop stops for the design checkpoint after round 0 and commits every stage, then wait for the user's go-ahead before any dispatch.
 
 ## The loop
@@ -159,4 +159,4 @@ Then, in the root `README.md` Designs table, set the system's row to `Reviewed` 
 
 Last, if `rfc.md` carries a `*Diagram:` line and `<dir>/diagrams/` has no `architecture.excalidraw` or `architecture.excalidraw.svg`, invoke the `draw-diagram` skill with `<slug> format: excalidraw out: <dir>/diagrams/architecture.excalidraw`. That draft is the user's starting point: never write the `.svg` yourself. An amendment's Close keeps an existing draft, and says so if the amendment changed what the line describes.
 
-Report the verdict, the paths of `rfc.md`, `design.md` and `review.md`, the residual risks with their triggers, the `Unaddressed` objections that are still open, by ID, and any brief correction still open. If the RFC still carries a `*Diagram:` line, give its brief and the draft's path: the user finishes the draft, exports it as `diagrams/architecture.excalidraw.svg`, and runs `/new-design <slug>` again to have it embedded. Name the next steps: `/review-design <slug>` for a deep dive on any area, and `/implement-design <slug>` to build the core mechanism. Commit, as Loop rules say.
+Report the verdict, the paths of `rfc.md`, `design.md` and `review.md`, the residual risks with their triggers, the open `Unaddressed` objections by ID, and any open brief correction. If the RFC still carries a `*Diagram:` line, give its brief and the draft's path: the user finishes the draft, exports it as `diagrams/architecture.excalidraw.svg`, and runs `/new-design <slug>` again to have it embedded. Name the next steps: `/review-design <slug>` for a deep dive on any area, and `/implement-design <slug>` to build the core mechanism. Commit, as Loop rules say.

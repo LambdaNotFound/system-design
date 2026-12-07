@@ -4,8 +4,8 @@
 
 - How to use this file
 - The fictional RFC, in one fenced block: header block, Background,
-  Terminologies, Problem Statement, Requirements (with Out of Scope
-  and Use cases), Estimates, Proposed Solution (Overview, API, Data
+  Terminologies, Problem Statement, Requirements (with Edge Cases,
+  Out of Scope and Use cases), Estimates, Proposed Solution (Overview, API, Data
   model and storage, Delivery Log, Retry Scheduler, Replay, Example),
   Alternatives Considered, Failure Modes and Observability, Open
   Questions, Work Breakdown, Appendix, References, then the loop
@@ -14,13 +14,13 @@
 ## How to use this file
 
 This is one fictional RFC that shows every section of `rfc-spec.md`
-in the house voice, inside the default 4,000-word budget. The service,
+in the house voice, inside the default 2,500-word budget. The service,
 people, code paths, pages, and numbers are invented. Use it for
 shape and voice only: never cite it for a claim about any real system,
 and never copy its content into a design. Where it and `rfc-spec.md`
 differ, the spec wins.
 
-Its brief had FR1 to FR3, NFR1 to NFR3, and one Low-level Design
+Its brief had FR1 to FR3, NFR1 to NFR3, EC1 and EC2, and one Low-level Design
 Preference: `LLD1`, use the existing Postgres database and add no new
 infrastructure. That is why `LLD1` appears in the body with no section
 of its own.
@@ -87,6 +87,13 @@ without letting one slow receiver hold up the others.
 | NFR2 | **Isolation.** A receiver that is down delays no other receiver's deliveries. |
 | NFR3 | **Scale.** Notifier sustains 20 events per second at peak, with 3 receivers per event on average (assumed). |
 
+### Edge Cases
+
+| ID | Edge case |
+| --- | --- |
+| EC1 | A Notifier process dies mid-send: the delivery is sent again, so a receiver may get it twice. |
+| EC2 | An operator replays the same receiver twice: the second replay changes nothing. |
+
 ### Out of Scope
 
 - Retrying on a 4xx status. A 4xx means the receiver rejected the
@@ -143,8 +150,9 @@ in data-flow order: the Delivery Log, the Retry Scheduler, and Replay.
 ### API
 
 - `POST /admin/receivers/{id}/replay` replays a receiver's dead
-  deliveries (FR2). Calling it twice is safe: the second call finds no
-  dead deliveries and changes nothing.
+  deliveries (FR2), or returns 404 for an unknown receiver. Calling it
+  twice is safe (EC2): the second call finds no dead deliveries and
+  changes nothing.
 - `GET /admin/receivers/{id}/deliveries?state=&after=` lists one
   receiver's deliveries, oldest first, 100 to a page. `after` takes
   the last `seq` of the previous page.
@@ -255,7 +263,7 @@ Alternatives Considered.
 **Error handling.** A worker that dies mid-send leaves its delivery
 `in_flight`. Once `claimed_until` passes, the claim treats that
 receiver as free again, so the delivery is sent again. Receivers
-dedupe on `event_id`, which makes the resend safe.
+dedupe on `event_id`, which makes the resend safe (EC1).
 
 **Pros and cons.** The scheduler needs no queue service and survives
 restarts by construction. It costs one claim query per polling cycle
@@ -345,8 +353,8 @@ Debug endpoints that:
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
 | 1 | Delivery Log | Add `deliveries` and write its rows in the event transaction (NFR1, LLD1). | none |
-| 2 | Retry Scheduler | The claim, send, and record loop, with leases and backoff (FR1, FR3, NFR2). | Task 1 |
-| 3 | Replay | The replay endpoint for dead deliveries (FR2). | Task 1 |
+| 2 | Retry Scheduler | The claim, send, and record loop, with leases and backoff (FR1, FR3, NFR2, EC1). | Task 1 |
+| 3 | Replay | The replay endpoint for dead deliveries (FR2, EC2). | Task 1 |
 | 4 | Retention | Delete `done` rows after 7 days (NFR3). | Task 1 |
 | 5 | Metrics | The metrics and the delivery listing. | Task 2 |
 

@@ -34,17 +34,19 @@ audit trail.
 
 ## Length
 
-An RFC is a 20-minute read: at most 4,000 words from the header block
+An RFC is a 12-minute read: at most 2,500 words from the header block
 to the Appendix, or to References when there is no Appendix, unless
-the brief sets `Word budget: <n>` in its header or in an amendment.
-The budget binds the text the author controls. Code sketches count.
-The FR and NFR table rows do not: they are the brief's words, copied
-verbatim, and the author can't shorten them. Neither do Mermaid
+the brief sets `Word budget: <n>` in its header or in an amendment. A
+brief with no `## Edge Cases` section predates the requirement caps
+and keeps the old default of 4,000 words. The budget binds the text
+the author controls. Code sketches count. The FR, NFR and EC table
+rows do not: they are the brief's words, copied verbatim, and the
+author can't shorten them. Neither do Mermaid
 blocks, the Appendix, References, or anything below the loop-state
 marker. Measure it, never estimate:
 
 ```sh
-awk 'NR==1{next} /^<!-- loop state below: not part of the RFC -->$/ || /^#+ (Appendix|References)/{exit} /^```mermaid/{m=1} m{if(/^```[ \t]*$/)m=0; next} /^#/{q=/^#+ (Functional|Non-functional) Requirements/} q&&/^\|/{next} /^\|[-: |]+\|$/{next} {gsub(/\|/," "); n+=NF} END{print n+0}' <loop dir>/design.md
+awk 'NR==1{next} /^<!-- loop state below: not part of the RFC -->$/ || /^#+ (Appendix|References)/{exit} /^```mermaid/{m=1} m{if(/^```[ \t]*$/)m=0; next} /^#/{q=/^#+ ((Functional|Non-functional) Requirements|Edge Cases)/} q&&/^\|/{next} /^\|[-: |]+\|$/{next} {gsub(/\|/," "); n+=NF} END{print n+0}' <loop dir>/design.md
 ```
 
 Fit the budget by saying each thing once, not by thinning the design:
@@ -132,10 +134,13 @@ brief's Problem Statement and never contradicts it.
 
 **Requirements.** `### Functional Requirements` and
 `### Non-functional Requirements`, each a `| ID | Requirement |`
-table. The brief's FR and NFR rows carry over verbatim: same IDs,
-same wording, same order, their `(assumed)` and `(inferred)` tags
-included. The RFC adds no requirement and drops none; a needed change
-is a brief correction for the user, never an edit here.
+table, then `### Edge Cases`, a `| ID | Edge case |` table. The
+brief's FR, NFR and EC rows carry over verbatim: same IDs, same
+wording, same order, their `(assumed)` and `(inferred)` tags
+included. The RFC adds no row and drops none; a needed change is a
+brief correction for the user, never an edit here. Each edge case is
+answered where the design handles it, with its ID inline ("(EC2)").
+A brief with no Edge Cases section gets no Edge Cases table.
 
 **Out of Scope.** Bullets. Each names the exclusion and either its
 reason or where it lives instead: a later task, or a separate RFC or
@@ -169,9 +174,11 @@ A one-sentence roadmap of the subsections is house style.
 
 Two subsections follow the Overview, before the components:
 
-- **API.** The endpoints or RPCs, each with its key parameters, what a
-  retried call does (idempotency), and how a list paginates. Internal
-  interfaces belong to their component, not here.
+- **API.** The endpoints or RPCs, each with its key parameters, the
+  errors it returns, what a retried call does (idempotency), and how a
+  list paginates. Input validation and error codes are decided here,
+  not in the brief. Internal interfaces belong to their component, not
+  here.
 - **Data model and storage.** The access patterns first, since the
   rest follows from them. Then the entities and who owns each, the
   schema with its keys, indexes and partition key, and the storage
@@ -317,6 +324,7 @@ required, derived, measured, or cited.
 | The `Out of scope:` line | Out of Scope bullets, each with its reason or destination |
 | Functional Requirements | Functional Requirements, verbatim |
 | Non-functional Requirements | Non-functional Requirements, verbatim |
+| Edge Cases | Edge Cases, verbatim, each answered by ID where the design handles it |
 | Low-level Design Preferences | Honored in Proposed Solution, each `LLD<n>` cited where it is honored; never a section of its own |
 | The scale and growth rows among the NFRs | The inputs to Estimates |
 | Scoping record: Open questions | Open Questions, unless the design closed them |
