@@ -3,5 +3,6 @@ name: freeform-dump-writes-doc-and-record
 expected_outcome: |
   With the interview opted out and the whole dump in one message, the skill creates the requirement
   doc and the scoping record to the spec, adds the README row, and stops where it needs the user.
+  The fail-open row names the row whose limit it suspends.
 context:
   scaffold_script: place-files.sh
