@@ -1,6 +1,6 @@
 # Requirement doc: Delivery Service
 
-Status: draft
+Status: signed-off 12/07/26
 Slug: delivery-service
 Route: design
 Scoping record: design-doc/delivery-service/scoping.md
@@ -27,7 +27,7 @@ A local delivery service keeps its inventory in Distribution Centers (DCs), and 
 | NFR2 | **Query latency and freshness.** An availability query returns within 100 ms at p99, measured at the server, and reflects every order and restock committed more than 30 seconds before it. |
 | NFR3 | **Order latency.** Placing an order completes within 1 second at p99, measured at the server. |
 | NFR4 | **Scale.** The system serves 10,000 DCs, 100,000 items that any DC may stock, 10 million orders a day with a peak of about 350 a second (3 times the average), and about 35,000 availability queries a second at peak, from 100 queries per order (assumed). |
-| NFR5 | **Durability.** An order or restock that returned success, and the units it took or added, survive the loss of any one machine or zone; losing a whole region is disaster recovery, which is out of scope. |
+| NFR5 | **Durability.** An order, restock or DC change that returned success, and the units it took or added, survive the loss of any one machine or zone; losing a whole region is disaster recovery, which is out of scope. |
 
 ## Edge Cases
 

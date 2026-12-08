@@ -224,4 +224,4 @@ Answer: "G3. a", option a. (12/07/26)
 Question: G4. NFR5 makes orders and restocks durable but not a DC's registration or radius change. Should it cover them?
 Options: a) NFR5 covers every write that returned success, DC changes included, costs nothing new, since 10,000 DC records sit in the same durable store; b) leave DC changes to the design, costs a registration or radius change that a zone loss can undo after it returned success.
 Asked: 12/07/26
-Answer: open
+Answer: option a, "Cover DC changes", in the dialog. (12/07/26)
