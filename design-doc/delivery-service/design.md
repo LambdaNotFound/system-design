@@ -8,7 +8,7 @@
 
 ## Background
 
-A local delivery service keeps inventory in Distribution Centers (DCs), each serving the area within its radius of at most 50 miles. Search and checkout query availability and place orders, DCs register and restock, fulfillment reads orders. Nothing runs today.
+A local delivery service keeps inventory in Distribution Centers (DCs), each serving the area within its radius of at most 50 miles. Search and checkout query availability and place orders; DCs register and restock; fulfillment reads orders. Nothing runs today.
 
 ## Terminologies
 
@@ -106,7 +106,7 @@ A missing row is 0. Copies index cells by slot, so a `CHECK` refuses any write t
 
 ### Order Transaction
 
-An order server takes covering DCs, nearest first, from its directory, `dcs` and the primary's `now()` reread every 5 s, refusing orders once it is 29 s old (EC2). Then one Read Committed transaction:
+An order server takes covering DCs, nearest first, from its directory (`dcs` and the primary's `now()`, reread every 5 s), refusing orders once it is 29 s old (EC2). Then one Read Committed transaction:
 
 ```text
 1. key:   INSERT INTO order_keys ON CONFLICT DO NOTHING; a conflict waits for the
@@ -147,7 +147,7 @@ sequenceDiagram
     O-->>C: 201 order
 ```
 
-**Pros:** all or nothing across DCs without distributed commit; contention costs a replan only near zero stock. **Cons:** one machine takes every write, a cell's lock spans a cross-zone flush, and a third miss refuses a fillable order.
+**Pros:** all or nothing across DCs without distributed commit; contention costs a replan only near zero stock. **Cons:** one machine takes every write and a cell's lock spans a cross-zone flush; a third miss refuses a fillable order.
 
 ### Feed
 
@@ -176,7 +176,7 @@ sequenceDiagram
     Q-->>S: units and as_of
 ```
 
-**Pros:** the database supplies commit order and the age proof. **Cons:** custom relay code, 100 ms more lag, and peerless relays read every table.
+**Pros:** the database supplies commit order and the age proof. **Cons:** custom relay code and 100 ms more lag; peerless relays read every table.
 
 ### Query Node
 
@@ -393,6 +393,7 @@ pub struct DcEntry { dc_id: DcId, slot: u16, unit: [f64; 3], max_chord2: Option<
 - R0: first draft.
 - R1: answered R1-1 to R1-9, all accepted. Overview (quorum standbys, fleet-wide STALE in a long failover), Estimates (hot cell, copy at the limits, store size), API (`504 IN_DOUBT` for every write, `DC_LIMIT`, `ITEM_LIMIT`), Data model (`items` table, `slot` columns), Order Transaction (one pipelined batch, the after-`COMMIT` rule, durable answers), Feed (quorum flush check, bounded retention), Query Node (sketch moved to the Appendix), Alternatives (CockroachDB, greedy set cover, strict mode moved to the Appendix with Serializable and Debezium), Failure Modes (Patroni timings, standby loss, limits), Work Breakdown, Appendix, References, Evidence. Trimmed throughout to stay within 2,500 words: 2,499. changes confirmed: R1-2, R1-3, R1-4, R1-5
 - R2: answered R2-1 to R2-3, all accepted. API (repeated-key rule in the opening line for all keyed writes, so restocks gain `422 KEY_REUSED`), Order Transaction (step 1 ends `IN_DOUBT` at the deadline while waiting on a same-key attempt; restocks key as in step 1), Data model (slots drawn only on a lookup miss, gaps count against the limit; SQL comments and the retention sentence, kept in Open Question 2, cut), Query Node (`OnceLock` blocks in Concurrency; Pros says cells read lock-free), Appendix (copy lead-in), Evidence (six rows). Trimmed Overview, Feed, Failure Modes and the `COMMIT` rule to stay within budget: 2,500. changes confirmed: R2-1, R2-2
+- editorial: adopted; R3-1 (Unaddressed nit) deferred, no edit: its qualifier does not fit the 2,500-word body without cutting a load-bearing word in step 1 or 4. Word count 2,500.
 
 ## Objection responses
 
@@ -413,3 +414,7 @@ pub struct DcEntry { dc_id: DcId, slot: u16, unit: [f64; 3], max_chord2: Option<
 - **R2-1 | accepted.** Confirmed on the code: the retry's `ON CONFLICT` waits on the first attempt's transaction (execIndexing.c REL_17_0 L847, `XactLockTableWait`), whose lock is released only after `RecordTransactionCommit`, standby wait included, returns (xact.c L2315, L2339, L2383). Step 1 now ends `IN_DOUBT` at the deadline while waiting on a same-key attempt, which may sit past its `COMMIT`; step 4's `REFUSED` applies only after step 1, when this attempt holds the key row it rolls back. Restocks key as in step 1 (Durable answers only), and a restock has no `REFUSED`, so its deadline answer is `504 IN_DOUBT`. To pay for the words, the repeated-key rule moved into the API's opening line for all keyed writes, which also gives restocks `422 KEY_REUSED` for a reused key with another body (the `restock_keys.fingerprint` column already implied it).
 - **R2-2 | accepted.** Confirmed: the PostgreSQL 17 sequence docs say `INSERT ... ON CONFLICT` computes the tuple, `nextval` included, before detecting a conflict, and `nextval` is never reclaimed; nodeModifyTable.c REL_17_0 L1004 runs `ExecConstraints` before the conflict check at L1040. Data model now says slots are drawn only on a lookup miss, and that gaps from aborted or raced draws count against the limit. Headroom against NFR4 is 6,384 DC slots and 31,072 item slots; a gap needs a first write that aborts or races another first write of the same DC or item, so the limit counts calls only in that case.
 - **R2-3 | accepted.** Query Node's Concurrency paragraph opens with the clause: cell blocks are `OnceLock`s, set once and never freed; the Appendix lead-in no longer repeats it. While there, the Pros line now says "cells read lock-free" instead of "no lock per query", since the Appendix's `item_slots: DashMap` takes a shard read lock on lookup.
+
+### Round 3 (Unaddressed)
+
+- **R3-1 | deferred.** The qualifier costs at least two words in step 4 ("key held," or "in 2-3,"), and the body is at 2,500 of 2,500. A net-zero edit inside steps 1 and 4 would have to drop "key included" (which keeps `REFUSED` from being stored and committed on the key row like `SHORT`), "cancel" (needed to stop an in-flight pipelined statement) or the 900 ms figure (stated nowhere else in the body), each load-bearing. It doesn't block the design: step 1 already ends a same-key wait `IN_DOUBT` at the deadline, the specific rule ahead of step 4's general one, and "key included" ties `REFUSED` to this attempt's own key row; R2-1's response above states the scope. To close it, an implementer or a later amendment adds "after step 1," to step 4 with two words cut elsewhere.
