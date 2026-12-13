@@ -73,19 +73,19 @@ Queries outnumber orders 100 to 1, each summing up to 100 items over every cover
 
 ### Overview
 
-This RFC defines a delivery service with one PostgreSQL 17 primary, whose commits wait for either of two standbys in other zones, placing each order in one transaction (NFR1, NFR5), and query nodes answering from in-memory copies fed in commit order by logical decoding. Queries fail once their copy is 29 seconds old (EC3), fleet-wide during a failover over about 28 seconds; that keeps NFR2 only while node clocks stay within 1 second of the primary's (Open Question 3). One primary carrying peak writes within NFR3 is assumed until benchmarked (Open Question 1).
+This RFC defines a delivery service with one PostgreSQL 17 primary, whose commits wait for either of two standbys in other zones, placing each order in one transaction (NFR1, NFR5), and query nodes answering from in-memory copies fed in commit order by logical decoding. Queries fail once their copy is 29 seconds old (EC3), fleet-wide during a failover over about 28 seconds; that keeps NFR2 only while node clocks stay within 1 second of the primary's (Open Question 3). One primary carrying peak writes within NFR3 is assumed (Open Question 1).
 
 *Diagram: zones A, B, C, each with Patroni and etcd. Writes reach the primary (A), which ships quorum WAL to standbys B and C; two relays read its slots and feed query nodes in every zone.*
 
 ### API
 
-JSON over HTTPS, no lists. Writes are idempotent (EC1) and may answer `504 IN_DOUBT`, outcome unknown.
+JSON over HTTPS, no lists. Keyed writes are idempotent (EC1): the same key and body return the first result, another body `422 KEY_REUSED`. Writes may answer `504 IN_DOUBT`, outcome unknown.
 
 - `POST /v1/availability`, `lat`, `lng`, 1 to 100 distinct `item_ids` (FR1): `200` with `as_of`, the watermark, and each item's `units`; `400`; `503 STALE` (EC3).
-- `POST /v1/orders`, `key`, `lat`, `lng`, 1 to 50 distinct `items` of 1 to 10 `units` (FR2): `201` with the order; `409 SHORT` naming items; `503 REFUSED`, nothing taken (NFR1). A repeated key with the same body returns the first `201` or `409` (EC1), with another `422 KEY_REUSED`.
+- `POST /v1/orders`, `key`, `lat`, `lng`, 1 to 50 distinct `items` of 1 to 10 `units` (FR2): `201` with the order; `409 SHORT` naming items; `503 REFUSED`, nothing taken (NFR1).
 - `GET /v1/orders/{order_id}` (FR5): location and lines (`item_id`, `dc_id`, `units`); `404`.
 - `PUT /v1/dcs/{dc_id}`, `lat`, `lng`, `radius_miles` 0 to 50 (FR4): `201` or `200`; `409 COORDINATES_FIXED`; `422 DC_LIMIT` past 16,384 DCs.
-- `POST /v1/dcs/{dc_id}/restocks`, `key`, `item_id`, `units` ≥ 1 (FR3): `200`, or a repeated key's first result (EC1); `404`, unknown DC; `422 COUNT_LIMIT` past a `u32`; `422 ITEM_LIMIT` past 131,072 items.
+- `POST /v1/dcs/{dc_id}/restocks`, `key`, `item_id`, `units` ≥ 1 (FR3): `200`; `404`, unknown DC; `422 COUNT_LIMIT` past a `u32`; `422 ITEM_LIMIT` past 131,072 items.
 
 ### Data model and storage
 
@@ -94,15 +94,15 @@ Access patterns, most frequent first: sum cells over covering DCs (the copy); ta
 ```sql
 CREATE TABLE dcs    (dc_id text PRIMARY KEY, lat float8, lng float8,
                      radius_miles float8 CHECK (radius_miles BETWEEN 0 AND 50),
-                     slot int UNIQUE CHECK (slot < 16384));    -- from a sequence
+                     slot int UNIQUE CHECK (slot < 16384));
 CREATE TABLE items  (item_id text PRIMARY KEY,
-                     slot int UNIQUE CHECK (slot < 131072));   -- first restock
+                     slot int UNIQUE CHECK (slot < 131072));
 CREATE TABLE counts (dc_id text REFERENCES dcs, item_id text REFERENCES items,
                      units bigint NOT NULL CHECK (units BETWEEN 0 AND 4294967295), -- NFR1
                      PRIMARY KEY (dc_id, item_id));   -- also the global lock order
 ```
 
-A missing row is 0. Copies index cells by slot, so a `CHECK` refuses any write that would overflow them. Keys live 24 hours, orders 30 days (Open Question 2). The publication carries `counts`, `dcs`, `items` and `heartbeat`.
+A missing row is 0. Copies index cells by slot, so a `CHECK` refuses any write that would overflow them. Sequence slots are drawn only on a lookup miss; gaps from aborted or raced draws count against the limit. The publication carries `counts`, `dcs`, `items` and `heartbeat`.
 
 ### Order Transaction
 
@@ -110,7 +110,8 @@ An order server takes covering DCs, nearest first, from its directory, `dcs` and
 
 ```text
 1. key:   INSERT INTO order_keys ON CONFLICT DO NOTHING; a conflict waits for the
-          same-key attempt, then returns its stored result (EC1) or KEY_REUSED.
+          same-key attempt (perhaps past COMMIT), then returns its stored result
+          (EC1) or KEY_REUSED; IN_DOUBT at the deadline.
 2. plan:  one SELECT of every candidate cell; fill each item nearest first. If one
           can't fill, store the short items on the key row, commit, SHORT.
 3. take:  SAVEPOINT; one pipelined round trip: per planned cell, in key order,
@@ -125,9 +126,9 @@ An order server takes covering DCs, nearest first, from its directory, `dcs` and
 
 **True shortages, no deadlock.** `SHORT` comes only from one `SELECT`'s committed state (FR2). Cells lock in one global order; a rolled-back savepoint releases its locks.
 
-**A sent `COMMIT` is never canceled.** Ending a standby wait early leaves the transaction committed locally, unreplicated, so nothing cancels it, and `statement_timeout` stays 0.
+**A sent `COMMIT` is never canceled.** Ending a standby wait early commits locally, unreplicated, so nothing cancels it and `statement_timeout` stays 0.
 
-**Durable answers only.** A stored row (a repeated key, a reread after a dropped connection) may be unreplicated, so the server answers from it only once a quorum standby's `flush_lsn` passes `pg_current_wal_lsn()` read with it; otherwise `504 IN_DOUBT` at the deadline (EC1, NFR5). Restocks and DC changes follow both rules.
+**Durable answers only.** A stored row (a repeated key, a reread after a dropped connection) may be unreplicated, so the server answers from it only once a quorum standby's `flush_lsn` passes `pg_current_wal_lsn()` read with it; otherwise `504 IN_DOUBT` at the deadline (EC1, NFR5). Restocks key as in step 1 and, like DC changes, follow both rules.
 
 ```mermaid
 sequenceDiagram
@@ -150,7 +151,7 @@ sequenceDiagram
 
 ### Feed
 
-Copies must apply changes in commit order and know their age (NFR2, EC3). Logical decoding emits whole transactions in commit order, with commit LSN and timestamp.
+Copies need changes in commit order and their own age (NFR2, EC3). Logical decoding emits whole transactions in commit order, with commit LSN and timestamp.
 
 - **Heartbeat.** Each relay updates `heartbeat` every second. A commit acknowledged before heartbeat H's commit time T wrote its record before H's, so decodes first: a copy that applied H holds every commit acknowledged before T, its watermark.
 - **Durable changes only.** Decoding can emit a commit before any standby flushes it, so a relay forwards a transaction once a quorum standby's `flush_lsn`, polled every 100 ms, passes its end LSN.
@@ -179,13 +180,13 @@ sequenceDiagram
 
 ### Query Node
 
-A query node answers from its copy (Appendix) with no network call (NFR2). One apply thread writes; request threads read.
+A query node answers from its copy (Appendix, NFR2). One apply thread writes; request threads read.
 
-**Concurrency.** `apply` stores cells `Relaxed`, then the watermark `Release`; `query` loads it `Acquire` first, so every transaction up to it is visible, perhaps with part of a newer one, which NFR2 allows.
+**Concurrency.** Cell blocks are `OnceLock`s, set once and never freed. `apply` stores cells `Relaxed`, then the watermark `Release`; `query` loads it `Acquire` first, so every transaction up to it is visible, perhaps with part of a newer one, which NFR2 allows.
 
 **The freshness rule.** A query fails `503 STALE` once the node's clock minus the watermark passes 29 s, leaving 1 s for skew (EC3), as does readiness. DC changes ride the feed, within that bound (EC2).
 
-**Pros:** no lock or network call per query. **Cons:** 8.6 GB a node, idle until a snapshot arrives.
+**Pros:** no network call per query; cells read lock-free. **Cons:** 8.6 GB a node, idle until a snapshot arrives.
 
 ### Coverage
 
@@ -239,7 +240,7 @@ Seven failure modes matter, each with its recovery.
 
 - **The primary or its zone is lost.** With Patroni's `ttl` 20 s, `loop_wait` 5 s and `retry_timeout` 5 s, the standby holding every acknowledged commit is promoted within about 25 s plus promotion, assumed until Task 6 drills it (NFR5). Orders end `REFUSED` or `IN_DOUBT`; after about 28 s without heartbeats, every node is `STALE` (EC3).
 - **A standby or its zone is lost.** Commits wait on the other; losing both blocks commits.
-- **The primary is slow.** Orders end `REFUSED` or `IN_DOUBT` at the deadline; keyed retries are safe (EC1).
+- **The primary is slow.** Orders end `REFUSED` or `IN_DOUBT`; keyed retries are safe (EC1).
 - **A relay is down.** Nodes switch relays; with both down, queries fail at 29 s (EC3). After about 8 hours it loses its slot, then reloads.
 - **A query node lags.** Readiness fails at 29 s.
 - **A write past a copy's limits.** `CHECK`s refuse it; one slipping through stops every copy at one LSN, so failed applies alert.
@@ -295,7 +296,7 @@ CREATE TABLE heartbeat (id int PRIMARY KEY, at timestamptz);  -- one row
 
 **Retained WAL,** behind the 100 GB slot cap: 350 orders/s × 10 KB (assumed) = 3.5 MB/s, so the cap lasts about 8 hours of relay outage.
 
-**The copy.** Per item, 16 blocks of 1,024 cells for 16,384 DC slots, each block allocated on first write and never freed, so readers need no lock:
+**The copy.** Per item, 16 blocks of 1,024 cells for 16,384 DC slots:
 
 ```rust
 pub struct Copy {
@@ -380,11 +381,18 @@ pub struct DcEntry { dc_id: DcId, slot: u16, unit: [f64; 3], max_chord2: Option<
 | CockroachDB parallel commits take one consensus round; an operation finding a `STAGING` record waits while its coordinator heartbeats; contended workloads are expected to profit less | CockroachDB Transaction Layer, https://docs.cockroachlabs.com/docs/stable/architecture/transaction-layer, read 12/12/26 | observed |
 | So a hot cell in CockroachDB stays held through a second consensus round, longer than one standby flush | the row above; the docs don't say exactly which event releases a queued transaction | inferred |
 | Greedy set cover favors the DCs covering the most items, concentrating lock traffic on their cells | the greedy rule picks the set covering the most uncovered elements first | inferred |
+| An `INSERT ... ON CONFLICT` that finds a same-key row from an in-progress transaction waits on that transaction (`XactLockTableWait`), then rechecks | https://github.com/postgres/postgres/blob/REL_17_0/src/backend/executor/execIndexing.c#L823-L848, read 12/12/26 | observed |
+| A committing backend leaves the procarray and releases its locks only after `RecordTransactionCommit`, which holds the standby wait, returns | https://github.com/postgres/postgres/blob/REL_17_0/src/backend/access/transam/xact.c#L2315 (`RecordTransactionCommit`), `#L2339` (`ProcArrayEndTransaction`), `#L2383` (`RESOURCE_RELEASE_LOCKS`), read 12/12/26 | observed |
+| So a same-key retry waits while the first attempt sits past `COMMIT`, and at its deadline can't know whether that attempt took units: `IN_DOUBT`, never `REFUSED` | the two rows above; `REFUSED` is true only for a transaction that rolls back its own key row | inferred |
+| `nextval` is not reclaimed when its transaction aborts, and `INSERT ... ON CONFLICT` computes the new tuple, `nextval` included, before detecting a conflict | PostgreSQL 17 Sequence Manipulation Functions, https://www.postgresql.org/docs/17/functions-sequence.html, read 12/12/26 | observed |
+| `ExecConstraints` runs before the speculative-insertion conflict check, so a `CHECK` on a drawn slot fails even for a row that would conflict | https://github.com/postgres/postgres/blob/REL_17_0/src/backend/executor/nodeModifyTable.c#L1004 and `#L1040-L1044`, read 12/12/26 | observed |
+| So slots are drawn only on a lookup miss, and the limit counts DCs or items plus aborted or raced draws | the two rows above | inferred |
 
 ## Revision log
 
 - R0: first draft.
 - R1: answered R1-1 to R1-9, all accepted. Overview (quorum standbys, fleet-wide STALE in a long failover), Estimates (hot cell, copy at the limits, store size), API (`504 IN_DOUBT` for every write, `DC_LIMIT`, `ITEM_LIMIT`), Data model (`items` table, `slot` columns), Order Transaction (one pipelined batch, the after-`COMMIT` rule, durable answers), Feed (quorum flush check, bounded retention), Query Node (sketch moved to the Appendix), Alternatives (CockroachDB, greedy set cover, strict mode moved to the Appendix with Serializable and Debezium), Failure Modes (Patroni timings, standby loss, limits), Work Breakdown, Appendix, References, Evidence. Trimmed throughout to stay within 2,500 words: 2,499. changes confirmed: R1-2, R1-3, R1-4, R1-5
+- R2: answered R2-1 to R2-3, all accepted. API (repeated-key rule in the opening line for all keyed writes, so restocks gain `422 KEY_REUSED`), Order Transaction (step 1 ends `IN_DOUBT` at the deadline while waiting on a same-key attempt; restocks key as in step 1), Data model (slots drawn only on a lookup miss, gaps count against the limit; SQL comments and the retention sentence, kept in Open Question 2, cut), Query Node (`OnceLock` blocks in Concurrency; Pros says cells read lock-free), Appendix (copy lead-in), Evidence (six rows). Trimmed Overview, Feed, Failure Modes and the `COMMIT` rule to stay within budget: 2,500. changes confirmed: R2-1, R2-2
 
 ## Objection responses
 
@@ -399,3 +407,9 @@ pub struct DcEntry { dc_id: DcId, slot: u16, unit: [f64; 3], max_chord2: Option<
 - **R1-7 | accepted.** The CockroachDB bullet now carries the steel-manned pro (parallel commits in one consensus round, deleting the relays and failover window) and a sourced con: a transaction finding the holder's record `STAGING` waits while it is heartbeated, through a second consensus round, and the docs expect contended workloads to profit less from parallel commits (CockroachDB Transaction Layer, read 12/12/26), so the hot cell, the named risk, would be held longer than one standby flush. The docs don't name the exact release event, so that is inferred (Evidence).
 - **R1-8 | accepted.** Restated as greedy set cover, microseconds on 50 items: its real costs are steering orders to the largest DCs, piling lock traffic on their popular cells, for a pickup count no requirement sets.
 - **R1-9 | accepted.** Estimates "Store size": 10^9 rows × 100 B (assumed) = 100 GB for `counts`, beside 90 GB of orders, so one primary holds both and relays boot from a peer, not the tables.
+
+### Round 2
+
+- **R2-1 | accepted.** Confirmed on the code: the retry's `ON CONFLICT` waits on the first attempt's transaction (execIndexing.c REL_17_0 L847, `XactLockTableWait`), whose lock is released only after `RecordTransactionCommit`, standby wait included, returns (xact.c L2315, L2339, L2383). Step 1 now ends `IN_DOUBT` at the deadline while waiting on a same-key attempt, which may sit past its `COMMIT`; step 4's `REFUSED` applies only after step 1, when this attempt holds the key row it rolls back. Restocks key as in step 1 (Durable answers only), and a restock has no `REFUSED`, so its deadline answer is `504 IN_DOUBT`. To pay for the words, the repeated-key rule moved into the API's opening line for all keyed writes, which also gives restocks `422 KEY_REUSED` for a reused key with another body (the `restock_keys.fingerprint` column already implied it).
+- **R2-2 | accepted.** Confirmed: the PostgreSQL 17 sequence docs say `INSERT ... ON CONFLICT` computes the tuple, `nextval` included, before detecting a conflict, and `nextval` is never reclaimed; nodeModifyTable.c REL_17_0 L1004 runs `ExecConstraints` before the conflict check at L1040. Data model now says slots are drawn only on a lookup miss, and that gaps from aborted or raced draws count against the limit. Headroom against NFR4 is 6,384 DC slots and 31,072 item slots; a gap needs a first write that aborts or races another first write of the same DC or item, so the limit counts calls only in that case.
+- **R2-3 | accepted.** Query Node's Concurrency paragraph opens with the clause: cell blocks are `OnceLock`s, set once and never freed; the Appendix lead-in no longer repeats it. While there, the Pros line now says "cells read lock-free" instead of "no lock per query", since the Appendix's `item_slots: DashMap` takes a shard read lock on lookup.
