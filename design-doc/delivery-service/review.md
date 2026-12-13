@@ -51,3 +51,36 @@ R2-3 | should-fix | Revised material (R1 moved the Query Node sketch to the Appe
 Spot-checks: Patroni Dynamic configuration (ttl default 30, min 20; loop_wait 10; retry_timeout 10, min 3; rule `loop_wait + 2 * retry_timeout <= ttl`; logical slots copied and advanced every `loop_wait`) held; 5 + 2 x 5 = 15 <= 20 held; Patroni Replication modes (quorum candidate checked against the other voters' LSNs, strict still blocks with no synchronous replica, crash window worst `ttl` average `loop_wait`/2) held; Patroni Release notes (quorum in 4.0.0, `wal_status=lost` slots dropped and recreated in 4.1.4) held; PostgreSQL 17 Replication settings (`max_slot_wal_keep_size` default -1, unlimited; `ANY num_sync` quorum) held; CockroachDB Transaction Layer (parallel commits one round, waiters wait on a heartbeated `STAGING` record, contended workloads profit less, two rounds still needed to resolve intents) held, which supports the R1-7 con; postinit.c REL_17_0 L1374-1390 `StatementTimeoutHandler` sends SIGINT held; syncrep.c L257-300 (terminate, cancel and postmaster death end the wait committed locally, cancel with only a WARNING) held; xact.c L1481-1487 and L1532-1535 held; arithmetic 400/s from 2.5 ms, (50 + 2) x 0.5 + 2 = 28 ms and 35/s, 131,072 x 16,384 x 4 B = 8.6 GB, 100,000 x 10,240 x 4 B = 4.1 GB, 10^9 x 100 B = 100 GB, 100 GB / 3.5 MB/s = 7.9 h held; word count 2,499 held.
 
 Verdict: revise
+
+## Round 3
+
+12/12/26. Standing derivation, carried from round 2 unchanged (no amendment in the brief; no rebuttal forces a change):
+
+1. Per (DC, item) count never below 0, and an order's decrements commit all or nothing in one transaction domain; peak about 350 orders/s, at most about 17,400 row decrements/s.
+2. "Refused, takes no units" (NFR1) and every success (NFR5) must be proven, not inferred from a local commit: an unknown commit outcome is resolved only by a durable read or answered in-doubt; EC1 keys live in the same transaction as the effect, for orders and restocks.
+3. Queries read an in-memory copy fed by the change stream, with a watermark that advances without writes, failing past 30 s (NFR2, EC3); sized for up to 10^9 (DC, item) pairs or bounded at the write path.
+4. DC registry in memory on every reader, within 30 s of a change (EC2); a stale registry stops answering.
+5. Every acknowledged write is synchronously in a second zone before success (NFR5).
+
+Diff against R2: the design still reaches the derivation's shape. The revised material is step 1's same-key wait ending `IN_DOUBT` at the deadline, the API's repeated-key line for every keyed write (restocks gain `KEY_REUSED`), restocks keyed as in step 1, slots drawn only on a lookup miss, and the `OnceLock` clause back in Query Node's Concurrency paragraph. Requirement rows verbatim and in order (diffed against the brief); word count 2,500 of 2,500, measured with the spec's command; no dashes or `path:line` above the marker (the only `--` are SQL comments).
+
+Closed from round 2: R2-1 resolved (a retry waiting on a same-key attempt can no longer answer `REFUSED`; `REFUSED` now follows only a rollback of this attempt's own key row, and a restock, with no `REFUSED`, answers `IN_DOUBT`). R2-2 resolved (draw only on a lookup miss; gaps counted against the limit, with 6,384 DC and 31,072 item slots of headroom over NFR4). R2-3 resolved (the never-freed `OnceLock` blocks are back in the body; matches the Appendix struct). R1 closures re-checked: the sent `COMMIT` rule, durable answers, slot limits at the write and the batched step 3 all still stand in the text.
+
+Objections:
+
+R3-1 | nit | Revised material (R2-1's fix): step 1 says "IN_DOUBT at the deadline" and step 4 says "the 900 ms deadline before COMMIT: cancel, roll back, key included, REFUSED". The deadline in step 1 is also "before COMMIT", so an implementer reading step 4 as the general deadline rule brings back R2-1's false `REFUSED`. "Key included" implies this attempt holds the key, and the revision log states the rule, but the step text doesn't. | Qualify step 4, for example "after step 1, a third miss or the 900 ms deadline before COMMIT", paid for elsewhere. Only if the editorial pass can fit it in.
+
+Spot-checks: execIndexing.c REL_17_0 L823-848 (`XactLockTableWait` on an in-progress conflicting xid, then `goto retry`) and L634 (`ExecCheckIndexConstraints` passes `CEOUC_WAIT`, so `ON CONFLICT DO NOTHING` waits) held; xact.c REL_17_0 L2315 `RecordTransactionCommit`, L2339 `ProcArrayEndTransaction`, L2383 `RESOURCE_RELEASE_LOCKS`, in that order, held; nodeModifyTable.c REL_17_0 L1004 `ExecConstraints` before the L1040-1044 `ExecCheckIndexConstraints` pre-check held; PostgreSQL 17 Sequence Manipulation Functions (`nextval` not reclaimed on abort; `INSERT ... ON CONFLICT` computes the tuple, `nextval` included, before detecting a conflict), read 12/12/26, held; the inferred row "a same-key retry at its deadline can't know: `IN_DOUBT`, never `REFUSED`" follows from the two code rows, held; Concurrency paragraph against the Appendix `ItemCells` struct held; FR, NFR and EC rows verbatim held; word count 2,500 held.
+
+Residual risks:
+
+- Hot cell: the 2.5 ms hold (0.5 ms round trip plus 2 ms cross-zone flush) is assumed. Trigger: Task 1's benchmark shows a per-cell hold above about 2.9 ms (under 350 orders/s on one cell), or NFR3 missed at peak; then Open Question 1's striping is needed.
+- Failover window: every primary failover makes every query node `STALE` from about 28 s without heartbeats until the new primary's heartbeats arrive through the relays, and promotion is assumed at about 25 s. Trigger: Task 6's drills show promotion plus relay resume much past 25 s.
+- Clock skew: NFR2 holds only while node clocks stay within 1 s of the primary's. Trigger: the NTP offset metric passes 1 s on any query or order node.
+- `504 IN_DOUBT` is an outcome beyond NFR1's three that may have taken units; it resolves only when the caller retries with the same key within the 24-hour key life (Open Question 2). Trigger: a caller that treats `504` as a failure and gives up, or retries with a new key.
+
+Unaddressed:
+
+- R3-1 (nit).
+
+Verdict: approve-with-risks
