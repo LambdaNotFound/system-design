@@ -133,4 +133,4 @@ Fixed 12/14/26 in one scoped pass, `V1.1` in the design's revision log. `Review 
   - V1-4: a write stall is also a full query outage, since heartbeats are commits; after any failover one standby is left until A rejoins by `pg_rewind` or a reclone; alert on fewer than two quorum standbys.
   - V1-5: `503 REFUSED` and `504 IN_DOUBT` carry `Retry-After` with jitter.
 
-Still open after the check, both nits in the Appendix: V1.1-1, the HAProxy sketch's health check has no `check port` for Patroni's REST API, so as written no writer would reach any node; V1.1-2, Coverage and fill's chosen linear scan has no rival left in the body.
+Check 1 left two nits. V1.1-1, the HAProxy sketch's health check had no `check port` for Patroni's REST API, so as written no writer would reach any node: fixed 12/14/26 in pass `V1.2` (`check port 8008` on each `server` line), and `Review 1 check 2` approved it with risks. V1.1-2, Coverage and fill's chosen linear scan has no rival left in the body: still open, left as it is.

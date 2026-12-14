@@ -306,6 +306,7 @@ patroni   ttl 20, loop_wait 5, retry_timeout 5          # 5 + 2 × 5 = 15 ≤ 20
 haproxy   one on each order server and relay host, so it fails with its host
           option httpchk GET /primary                   # 200 only on the leader
           default-server inter 1s fall 2 rise 1 on-marked-down shutdown-sessions
+          server a <A>:5432 check port 8008             # likewise b, c; check Patroni's REST port
 ```
 
 **Query outage per failover,** from A's last leader-key renewal: 20 s to the key's expiry + 5 s to a standby's next loop + promotion (none yet) + 10 s for C to follow B and join its quorum (two loops, assumed) + 1 s for HAProxy to mark B up + re-decoding at most 5 s of WAL, 5 s × 3.5 MB/s = 17.5 MB (speed none yet) + 1.1 s for a heartbeat and flush poll = 37.1 s plus promotion and re-decoding, against `STALE` at about 28 s: about 9 s plus those two.

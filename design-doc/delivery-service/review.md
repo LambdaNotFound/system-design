@@ -149,3 +149,26 @@ Unaddressed:
 - R3-1 (nit), still deferred.
 
 Verdict: approve-with-risks
+
+## Review 1 check 2
+
+12/14/26. Scope: the author's `V1.2:` entry, answering V1.1-1 from check 1's Unaddressed list. Checked against `diff design.pre-V1.md design.md` (the snapshot matches HEAD, so the diff shows only this pass), the spec's word count, and the cited Patroni example.
+
+Diff scope: three hunks. The Appendix's cluster settings sketch gains one `server` line; the Evidence row for Patroni's HAProxy example gains the port split; the revision log and objection responses gain the `V1.2` entries. All sit in the sections the entry names, and nothing above the Appendix changed. Contract: word count 2,500 of 2,500 with the spec's command, pre-V1 also 2,500; no dashes above the marker; the only `path:line` above it is the References permalink that predates V1; requirement rows untouched.
+
+Closed from check 1:
+
+- V1.1-1 resolved. `server a <A>:5432 check port 8008` sends client traffic to PostgreSQL's port and the `GET /primary` check to Patroni's REST port, which is what `/primary` needs to answer, and it matches Patroni's own haproxy.cfg line for line in the part that matters. With `option httpchk`, `on-marked-down shutdown-sessions` and `inter 1s fall 2` unchanged, V1-1's routing fence and V1-3's 1 s term for HAProxy marking B up still hold.
+
+Objections: none.
+
+Spot-checks: Patroni haproxy.cfg at bc5d3db, fetched 12/14/26 (`server postgresql_127.0.0.1_5432 127.0.0.1:5432 maxconn 100 check port 8008`, the second node `check port 8009`, `option httpchk`, `on-marked-down shutdown-sessions`) held, and the Evidence row now states it correctly; word count 2,500 with the spec's awk, held; diff scope held.
+
+Residual risks: check 1's list stands as written (failover query outage, watchdog gap, watchdog availability, and round 3's hot-cell, clock-skew and `504 IN_DOUBT` risks).
+
+Unaddressed:
+
+- V1.1-2 (nit), not chosen for this pass.
+- R3-1 (nit), still deferred.
+
+Verdict: approve-with-risks
