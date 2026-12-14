@@ -12,7 +12,7 @@ You are the lead of a design-review loop that turns a signed-off requirement doc
 - **Bar-raiser**: derives its own answer from the requirements, challenges the design for up to 5 rounds, and writes each verdict to `review.md`.
 - **Auditor**: one editorial pass over the approved document.
 
-You write no design yourself. The user's part comes before the loop (the requirements, in `/scope-problem`), after round 0 (the design checkpoint), and after the loop: the decisions the loop escalates, the architecture drawing, and `/review-design` deep dives.
+You write no design yourself. The user's part comes before the loop (the requirements, in `/scope-problem`), after round 0 (the design checkpoint), and after the loop: the decisions the loop escalates and `/review-design` deep dives.
 
 The system is in the skill's arguments (the `ARGUMENTS:` line) or the conversation. If neither names one, ask.
 
@@ -41,7 +41,7 @@ Files that go with this skill. If one is missing, stop and tell the user where i
 | `design.pre-editorial.md` | you | `design.md` as approved, kept from the adoption until the loop closes |
 | `design.pre-A<n>.md` | you | `design.md` as it stood before amendment `A<n>`, deleted when it closes |
 | `rfc.md` | you | the exported RFC, rewritten at every close |
-| `diagrams/` | the user | the architecture drawing, made after approval |
+| `diagrams/` | you | `architecture.md`, the Mermaid architecture diagram drawn at Close |
 
 These files are the whole loop state. The investigator and the bar-raiser keep nothing between invocations: they re-read the files every time. Both take the requirements from `requirement.md` plus its amendments, the latest winning on conflict, never from your prompt or from the design's restatement of them. The doc's `Scoping record:` line names `scoping.md`; both agents may read it for evidence and open questions. It binds nothing, and no loop agent writes it.
 
@@ -69,7 +69,7 @@ Requirement spec: <path of requirement-spec.md>
 
 The auditor gets the lines down to `RFC spec:` only.
 
-The tasks are `round 0`, `revise for checkpoint <k>`, `respond to round <N>`, `review round <N>`, `audit design.md`, `adopt the editorial pass`, `editorial check <k>: <sections and corrections>`, `respond to editorial check <k>`, `amendment A<n> pass <p>`, `amendment A<n> check <p>`, and `embed the diagram`.
+The tasks are `round 0`, `revise for checkpoint <k>`, `respond to round <N>`, `review round <N>`, `audit design.md`, `adopt the editorial pass`, `editorial check <k>: <sections and corrections>`, `respond to editorial check <k>`, `amendment A<n> pass <p>`, `amendment A<n> check <p>`, and `embed the diagram: <path>`.
 
 Relay only slugs, round numbers, verdicts, and tasks. The substance travels through the files: a paraphrased objection drifts. The one exception is the editorial check, which carries the sections that changed.
 
@@ -144,7 +144,7 @@ Once a round approves, an amendment the user makes gets a scoped edit, not a reo
     - `design.pre-editorial.md` exists: the audit was clean and the adoption was cut off. Dispatch the investigator with `adopt the editorial pass` again.
     - otherwise delete any `design.rewritten.md`, because the report that says whether it is clean was lost with the session, and dispatch the auditor.
 11. That `editorial:` entry exists, `design.rewritten.md` is still there, and `review.md` has no `## Editorial check`: run the adoption diff from step 4 of the loop, and dispatch the bar-raiser with `editorial check 1` if anything differs or the entry reads `adopted with corrections`.
-12. The loop is closed, `design.md` still has a line starting `*Diagram:` above the marker, and `diagrams/architecture.excalidraw.svg` exists: look at the drawing (CLAUDE.md says how) and review it against the design. When it matches, or the user says to embed it anyway, dispatch the investigator with `embed the diagram`, then run Close.
+12. The loop is closed, `design.md` still has a line starting `*Diagram:` above the marker, and `diagrams/architecture.md` or the user's `diagrams/architecture.excalidraw.svg` exists (the first wins unless the user says otherwise). Render it and look (CLAUDE.md says how), and review it against the design. When it matches, or the user says to embed it anyway, dispatch the investigator with `embed the diagram: <its path>`, then run Close. If it cannot be rendered here, say so and stop.
 13. Otherwise the loop is closed. Delete a leftover `design.rewritten.md` or `design.pre-editorial.md`, and the snapshot of any amendment whose last check approved, then run Close.
 
 ## Close
@@ -157,6 +157,6 @@ awk '/^<!-- loop state below: not part of the RFC -->$/{exit} {print}' <dir>/des
 
 Then, in the root `README.md` Designs table, set the system's row to `Reviewed` and point its link at `design-doc/<slug>/rfc.md`. A row that is already further along keeps its status.
 
-Last, if `rfc.md` carries a `*Diagram:` line and `<dir>/diagrams/` has no `architecture.excalidraw` or `architecture.excalidraw.svg`, invoke the `draw-diagram` skill with `<slug> format: excalidraw out: <dir>/diagrams/architecture.excalidraw`. That draft is the user's starting point: never write the `.svg` yourself. An amendment's Close keeps an existing draft, and says so if the amendment changed what the line describes.
+Last, if `rfc.md` carries a `*Diagram:` line and `<dir>/diagrams/` has no `architecture.md` or `architecture.excalidraw.svg`, invoke the `draw-diagram` skill with `<slug> format: mermaid out: <dir>/diagrams/architecture.md`, then go on as state 12 says, redrawing until it shows the brief, no line through a box or label. Never write an `.svg`: only the user exports one. An amendment's Close redraws nothing; say so if it changed what the diagram shows.
 
-Report the verdict, the paths of `rfc.md`, `design.md` and `review.md`, the residual risks with their triggers, the open `Unaddressed` objections by ID, and any open brief correction. If the RFC still carries a `*Diagram:` line, give its brief and the draft's path: the user finishes the draft, exports it as `diagrams/architecture.excalidraw.svg`, and runs `/new-design <slug>` again to have it embedded. Name the next steps: `/review-design <slug>` for a deep dive on any area, and `/implement-design <slug>` to build the core mechanism. Commit, as Loop rules say.
+Report the verdict, the paths of `rfc.md`, `design.md` and `review.md`, the residual risks with their triggers, the open `Unaddressed` objections by ID, and any open brief correction. Say whether the diagram was embedded, or why not. Name the next steps: `/review-design <slug>` for a deep dive on any area, and `/implement-design <slug>` to build the core mechanism. Commit, as Loop rules say.

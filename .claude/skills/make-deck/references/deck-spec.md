@@ -81,7 +81,8 @@ decision and arm them to attack it.
    the whole table.
 4. The estimates that drive a decision, each with the decision it drives.
 5. The architecture, as a picture: the embedded drawing if there is one, else a
-   high-level Mermaid flowchart drawn from the RFC's `*Diagram:` brief (Diagrams, below).
+   high-level Mermaid flowchart drawn from the RFC's architecture block or its
+   `*Diagram:` brief (Diagrams, below).
    Its claims go on the slide before or after it, or in its notes.
 6. One slide per risky component: the mechanism as a diagram (a sequence for a request
    path, a state diagram for a lifecycle), with a bullet slide for the rules it can't show.
@@ -132,7 +133,7 @@ its numbers (**checked**, as on any slide) and its requirement IDs.
 
 | Show | Mermaid | From the doc |
 | --- | --- | --- |
-| The architecture: boundaries, components, stores, what flows | `flowchart LR` with a `subgraph` per boundary | the `*Diagram:` brief, the Overview, the components |
+| The architecture: boundaries, components, stores, what flows | `flowchart LR` with a `subgraph` per boundary | the Overview's architecture block or `*Diagram:` brief, the components |
 | A request's path, with its branches | `sequenceDiagram` | the RFC's own sequence diagrams, trimmed |
 | A lifecycle | `stateDiagram-v2` | a `| State | Meaning |` table, or the states a component names |
 | The data model, two or three entities | `erDiagram` | the schema sketch |
@@ -140,8 +141,9 @@ its numbers (**checked**, as on any slide) and its requirement IDs.
 | A timeline | `timeline` | an Example, a disable's or a drain's budget |
 | Two to six numbers to compare | `xychart-beta` with `bar` | Estimates, the Appendix |
 
-**The high-level architecture,** when the RFC has no drawing yet, is yours to draw from its
-`*Diagram:` line, which says what the drawing must show:
+**The high-level architecture,** when the RFC embeds no drawing, is yours to draw: from the
+Overview's Mermaid architecture block, redrawn to the rules below, or from its
+`*Diagram:` line, which says what the diagram must show:
 
 - One `subgraph` per real boundary (region, cluster, trust zone), labeled. Show one region
   in full and the others as one node each when they repeat it: say "×3" in the label.

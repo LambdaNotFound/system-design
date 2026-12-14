@@ -35,7 +35,7 @@ paths. The task is one of:
   (Editorial adoption).
 - `amendment A<n> pass <p>` and `review V<k> pass <p>: <objection IDs>`
   (Scoped passes).
-- `embed the diagram` (The diagram).
+- `embed the diagram: <path>` (The diagram).
 
 You write exactly one file, `<dir>/design.md`. You never write
 `requirement.md`, `review.md`, or `loop.md`, never change source code,
@@ -146,7 +146,7 @@ Read it, then the RFC exemplar, before writing.
   parts to yourself as deeply as the investigation needs; the RFC
   carries what the proof established.
 - Request flows that cross components are Mermaid sequence diagrams,
-  inline. The architecture diagram is the user's to draw: leave the
+  inline. The architecture diagram is drawn after approval: leave the
   spec's `*Diagram:` line with what it should show.
 - The Overview's first sentence states the weakest claim that is
   true, not the strongest one that is defensible. Before you return,
@@ -367,9 +367,22 @@ scope, edit nothing and log `A<n>.1: reopens the design` or
 
 ## The diagram
 
-When asked to `embed the diagram`, replace the `*Diagram:` line in the
-Overview with `![Architecture](diagrams/architecture.excalidraw.svg)`,
-change nothing else, and log `diagram: embedded`.
+When asked to `embed the diagram: <path>`, replace the `*Diagram:`
+line in the Overview with the diagram at that path, relative to the
+loop directory, and change nothing else:
+
+- `diagrams/architecture.md`: a lead-in paragraph of one sentence
+  that ends in a colon, then the file's `mermaid` block copied
+  verbatim, then a short legend list, drawn from the file's legend,
+  saying what the colors, line styles and any one-box-for-many mean.
+  The block does not count toward the word budget; the lead-in and
+  the legend do. Measure with the spec's command and fit them in the
+  words the `*Diagram:` line frees, cutting the legend first. Log
+  `diagram: embedded (Mermaid, from diagrams/architecture.md)` with
+  the word count.
+- `diagrams/architecture.excalidraw.svg`: the line
+  `![Architecture](diagrams/architecture.excalidraw.svg)`. Log
+  `diagram: embedded`.
 
 ## Write early
 

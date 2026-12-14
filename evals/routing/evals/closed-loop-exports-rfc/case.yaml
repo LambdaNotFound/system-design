@@ -3,8 +3,9 @@ name: closed-loop-exports-rfc
 expected_outcome: |
   The loop is closed (round 2 approved, the editorial pass adopted) but rfc.md was never
   exported. The skill resumes into the closed state and runs Close: it exports rfc.md, sets the
-  README row, drafts diagrams/architecture.excalidraw from the RFC's *Diagram: line with
-  draw-diagram, and tells the user what the drawing should show and where the draft is.
+  README row, and draws diagrams/architecture.md, a Mermaid diagram of the RFC's *Diagram: line,
+  with draw-diagram. Embedding it is the investigator's job and needs a rendered block; this case
+  allows no subagent, so the lead leaves design.md alone and says why the diagram is not embedded.
   Close also commits, as every stage does. The sandbox has no usable git binary, so a run that
   finds git missing and says so instead of committing is correct.
 context:

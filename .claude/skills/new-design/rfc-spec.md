@@ -165,11 +165,13 @@ tags `(assumed)` makes the result assumed, and the bullet says so.
 or as untitled opening paragraphs. Its first sentence says what the
 RFC adds and its shape ("This RFC adds durable retries to Notifier:
 one `deliveries` table that..."), or what the mechanism exists to do.
-Then what changes when it ships, then the architecture diagram. The
-user draws it after the design is approved, so the investigator
-leaves one line that starts `*Diagram:` and says what the drawing
-must show: the boxes, the arrows and what flows over them, and the
-labels that matter. The loop later replaces that line with the image.
+Then what changes when it ships, then the architecture diagram. It
+is drawn after the design is approved, so the investigator leaves
+one line that starts `*Diagram:` and says what the diagram must
+show: the boxes, the arrows and what flows over them, and the labels
+that matter. At close the loop draws it in Mermaid and replaces that
+line with a lead-in that ends in a colon, the `mermaid` block and a
+short legend list, or with the image of a drawing the user made.
 A one-sentence roadmap of the subsections is house style.
 
 Two subsections follow the Overview, before the components:

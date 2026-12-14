@@ -12,6 +12,7 @@ How to write this skill's diagrams in Mermaid. The syntax comes from the Mermaid
 - 6. Examples
 - 7. Title, caption, and legend
 - 8. Syntax that breaks
+- 9. Layout that goes wrong
 
 ---
 
@@ -255,3 +256,20 @@ Each row was run in Mermaid 10 and 11, except the `[*]` row, which is from the M
 | Any syntax in section 1's table | Fails or misdraws in Mermaid 10 | The classic form |
 
 Quote any label that holds brackets, braces, or parentheses. Colons, slashes, dots, `×`, and a leading `1.` are safe unquoted in node and edge labels.
+
+---
+
+## 9. Layout that goes wrong
+
+Mermaid places the nodes, so a diagram that parses can still run lines through boxes. These come from five renders of one architecture diagram (delivery-service's, three zones under one primary) in Mermaid 11.4.1, on 2026-12-14; they were not run in Mermaid 10.
+
+| Goes wrong | Do instead |
+|------------|------------|
+| Sibling subgraphs (zones, regions) that edges enter and leave at different ranks land at different heights, with other nodes between them and edges crossing boxes | Wrap the siblings in one parent subgraph that names what they share ("Patroni cluster"): they stay side by side |
+| A node repeated in every boundary ("Query nodes" in each zone) multiplies the edges into them | Draw one node whose label says where it runs: `qn("Query nodes ×N<br/>in every zone")` |
+| Edges that only say "belongs with" (a manager beside what it manages) pull nodes onto new ranks | Place the node with an invisible `a ~~~ b` link, and say the relation in the legend |
+| A subgraph title wider than about 200 px is cut off | Keep titles to a few words; put the rest in the legend |
+| A node label longer than about 200 px wraps where Mermaid chooses | Break it yourself with `<br/>` |
+| An edge that enters a subgraph at its top center runs through the title | Look at the render, and accept it only when the title stays readable |
+
+`a <-->|label| b` draws one edge with a head at each end, for a link that carries both ways (requests one way, a stream back).

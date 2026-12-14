@@ -183,6 +183,6 @@ Give the path, and say in one sentence what the diagram shows.
 
 - **Excalidraw:** the user opens the file in VS Code with the Excalidraw extension this repository recommends, or at excalidraw.com, then exports a PNG or SVG.
 - **Mermaid:** GitHub renders the block in Markdown files, issues, PRs, and wikis, and VS Code's Markdown preview does with the Mermaid extension. Excalidraw's Mermaid to Excalidraw tool turns a flowchart, sequence, or class diagram into editable shapes; depending on the Excalidraw version, other types arrive as an image.
-- **From a design:** say which file you drew from. The drawing the RFC embeds is still the user's own, `diagrams/architecture.excalidraw.svg`; yours is a separate file they can start from.
+- **From a design:** say which file you drew from. `/new-design` embeds the architecture diagram in the RFC from `diagrams/architecture.md`, or from the user's own `diagrams/architecture.excalidraw.svg`; any other file you write stays beside the RFC.
 
 Say that you did not see a render, and name every warning you left standing and why. Ask the user to send back anything that looks wrong when it opens.
