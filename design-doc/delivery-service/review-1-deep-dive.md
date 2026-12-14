@@ -71,8 +71,63 @@ It is a scoped fix, not a requirement change: about two clauses in the body, wit
 - *Designing Data-Intensive Applications*, chapter 8, "The leader and the lock" and fencing tokens.
 - *Designing Data-Intensive Applications*, chapter 5, failover and split-brain under "Handling Node Outages".
 
+## V1-2: WAL positions repeat after a promotion
+
+The relays identify transactions by bare LSN. After a failover, B starts a new timeline that reuses LSNs which A had already used for other transactions, so a bare LSN no longer names one transaction. The design's "grow across promotion" is true only of the history B kept.
+
+### The failure, step by step
+
+The LSNs are made up for illustration.
+
+1. A has written WAL to `0/5000`. B has flushed to `0/4800` when it is promoted, so timeline 2 starts at `0/4800`.
+2. Decoding on A sends commits to the relay as soon as A writes them locally, before any standby has flushed them. The relay is holding A's transaction X, ending at `0/4900`, waiting for its flush check. B never received X.
+3. B commits on timeline 2. Its real transaction Y also ends at `0/4900`.
+
+Two ways it goes wrong:
+
+- **A phantom.** The relay keeps X. Once C, now B's standby, flushes past `0/4900` on timeline 2, the rule "forward once a quorum standby's `flush_lsn` passes its end LSN" holds, so X is forwarded. The copies apply an order or restock that never survived.
+- **A lost commit.** If the relay's "last" is `0/5000`, the last LSN it received from A, then Y, at or below it, is skipped as a duplicate.
+
+Either way, B's heartbeats keep the watermark advancing, so a query node answers `200` with wrong counts, never `STALE`. The cell's next write corrects it, because decoding carries whole row values, but on a slow-selling cell that may take hours. That breaks NFR2's "reflects every order and restock committed more than 30 seconds before it". None of this needs a split-brain: the phantom needs only A dying while a commit sits in its sync wait, so V1-1's fence does not prevent it.
+
+### Would you rebut it?
+
+Two candidate rebuttals, neither in the design:
+
+- **"The relay drops its buffer when it reconnects."** The design never says so. Its 10-minute buffer is there for nodes switching between relays, and the design says nothing about what happens to it at a failover.
+- **"It heals at the next write."** Until then the copy is wrong while claiming to be fresh, and EC3's `STALE` exists so a copy fails rather than answer from data it can't vouch for.
+
+### What would have to be true for the design to hold
+
+1. **A relay never forwards a transaction from a superseded history.** When the primary's system identifier or timeline changes, it drops every transaction it has not forwarded.
+2. **A relay skips by what it forwarded, not what it received.** Its skip position is its last forwarded LSN. With V1-1's fence that LSN lies on B's history, so "skip at or below it" is right again, and repeats from Patroni's lagging replica slots fall below it.
+3. **Positions carry their timeline.** Relays and copies track (timeline, LSN), so a copy that applied a transaction past the new timeline's switch point can tell, and reloads from a snapshot. With the fence that should not happen, so this is a detector, not the main mechanism.
+
+### The pattern
+
+V1-1 and V1-2 teach the same lesson: a number that is unique only within one leader's term needs the term attached. V1-1 fences the old leader by term, on the write side. V1-2 identifies positions by term, on the read side.
+
+- DDIA chapter 5, "Leader failover", tells how GitHub promoted a lagging MySQL follower whose auto-increment counter reused primary keys the old leader had already handed out. Redis held those keys, so the two stores disagreed. Same shape: a reused identifier, and a downstream store that trusted it.
+- Kafka's replicas truncated by high watermark until KIP-101 attached a leader epoch to offsets, which fixed divergent logs after a leader change. That is (timeline, LSN) under another name. Cited from memory.
+
+### Decision, 12/14/26
+
+Not rebutted. V1-2 is to be fixed as the reviewer proposes, in the three parts above. The fix has not run yet.
+
+### The fix to run
+
+1. In Feed, one sentence: positions are (timeline, LSN); a primary change drops unforwarded transactions; a relay skips by its last forwarded LSN.
+2. The details in the Appendix, with the `Copy` sketch's `applied_lsn` as a (timeline, LSN) pair and a snapshot reload past a switch point.
+3. An Evidence row for LSN ranges overlapping across timelines (PostgreSQL 17, Continuous Archiving, Timelines).
+
+It is also the most testable fix in the review: an in-memory feed can replay A's tail and then B's timeline at the same LSNs, and assert no phantom and no skip, which suits `/implement-design` later.
+
 ## Open
 
 - V1-1: decided 12/13/26, to be fixed with the watchdog fence (above). Not yet run.
-- V1-2 to V1-5: not discussed yet. V1-2 is next: it corrupts the query copies even when the fence works.
+- V1-2: decided 12/14/26, to be fixed with (timeline, LSN) positions (above). Not yet run.
+- V1-3 to V1-5: decided 12/14/26, all three to be fixed with V1-1 and V1-2 in one scoped fix.
+  - V1-3: estimate the query outage per failover term by term, confirm each relay's slot at its last forwarded LSN (the 10-minute buffer stays in relay memory for nodes switching relays), and make "copy age back under 29 s after promotion" a pass criterion of Task 6's drill.
+  - V1-4: a write stall is also a full query outage, since heartbeats are commits; after any failover one standby is left until A rejoins by `pg_rewind` or a reclone; alert on fewer than two quorum standbys.
+  - V1-5: `503 REFUSED` and `504 IN_DOUBT` carry `Retry-After` with jitter.
 - The design is unchanged until the fix runs through `/review-design delivery-service` on the objection IDs picked.
