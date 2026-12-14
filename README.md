@@ -40,7 +40,7 @@ src/              Rust workspace, one crate per system or concept
 
 The skills have their own tests: `scripts/check-skills` lints them and `scripts/eval-skills` runs their eval cases. See [evals/](evals/).
 
-Architecture diagrams are drawn by hand in Excalidraw, after the design is approved; sequence and flow diagrams are Mermaid inside the docs. See [design-doc/](design-doc/).
+Diagrams are Mermaid inside the docs: sequence and flow diagrams where the flow is explained, and the architecture diagram, drawn after the design is approved, in the RFC's Overview. Excalidraw is for a drawing you ask for by hand. See [design-doc/](design-doc/).
 
 ## Setup (once per clone)
 
