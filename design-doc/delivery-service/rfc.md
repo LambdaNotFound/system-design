@@ -73,13 +73,13 @@ Queries outnumber orders 100 to 1, each summing up to 100 items over every cover
 
 ### Overview
 
-This RFC defines a delivery service with one PostgreSQL 17 primary, whose commits wait for either of two standbys in other zones, placing each order in one transaction (NFR1, NFR5), and query nodes answering from in-memory copies fed in commit order by logical decoding. Queries fail once their copy is 29 seconds old (EC3), fleet-wide during a failover over about 28 seconds; that keeps NFR2 only while node clocks stay within 1 second of the primary's (Open Question 3). One primary carrying peak writes within NFR3 is assumed (Open Question 1).
+This RFC defines a delivery service with one PostgreSQL 17 primary, whose commits wait for either of two standbys in other zones, placing each order in one transaction (NFR1, NFR5), and query nodes answering from in-memory copies fed in commit order by logical decoding. Queries fail once their copy is 29 seconds old (EC3), fleet-wide during failovers; NFR2 holds only while node clocks stay within 1 second of the primary's (Open Question 3). A watchdog fences a frozen primary (NFR1, NFR5), and one primary carrying peak writes within NFR3 is assumed (Open Question 1).
 
-*Diagram: zones A, B, C, each with Patroni and etcd. Writes reach the primary (A), which ships quorum WAL to standbys B and C; two relays read its slots and feed query nodes in every zone.*
+*Diagram: zones A, B, C, each with Patroni and etcd. Writes reach primary A through HAProxy; A ships quorum WAL to standbys B and C; two relays read its slots and feed query nodes in every zone.*
 
 ### API
 
-JSON over HTTPS, no lists. Keyed writes are idempotent (EC1): the same key and body return the first result, another body `422 KEY_REUSED`. Writes may answer `504 IN_DOUBT`, outcome unknown.
+JSON over HTTPS, no lists. Keyed writes are idempotent (EC1): the same key and body return the first result, another body `422 KEY_REUSED`. Writes may answer `504 IN_DOUBT`, outcome unknown. `503 REFUSED` and `504` carry a `Retry-After` jittered over 1 to 10 s.
 
 - `POST /v1/availability`, `lat`, `lng`, 1 to 100 distinct `item_ids` (FR1): `200` with `as_of`, the watermark, and each item's `units`; `400`; `503 STALE` (EC3).
 - `POST /v1/orders`, `key`, `lat`, `lng`, 1 to 50 distinct `items` of 1 to 10 `units` (FR2): `201` with the order; `409 SHORT` naming items; `503 REFUSED`, nothing taken (NFR1).
@@ -102,7 +102,7 @@ CREATE TABLE counts (dc_id text REFERENCES dcs, item_id text REFERENCES items,
                      PRIMARY KEY (dc_id, item_id));   -- also the global lock order
 ```
 
-A missing row is 0. Copies index cells by slot, so a `CHECK` refuses any write that would overflow them. Sequence slots are drawn only on a lookup miss; gaps from aborted or raced draws count against the limit. The publication carries `counts`, `dcs`, `items` and `heartbeat`.
+A missing row is 0. Copies index cells by slot, so a `CHECK` refuses any write that would overflow them. Sequence slots are drawn only on a lookup miss; gaps from aborted or raced draws count against the limit.
 
 ### Order Transaction
 
@@ -154,11 +154,11 @@ sequenceDiagram
 Copies need changes in commit order and their own age (NFR2, EC3). Logical decoding emits whole transactions in commit order, with commit LSN and timestamp.
 
 - **Heartbeat.** Each relay updates `heartbeat` every second. A commit acknowledged before heartbeat H's commit time T wrote its record before H's, so decodes first: a copy that applied H holds every commit acknowledged before T, its watermark.
-- **Durable changes only.** Decoding can emit a commit before any standby flushes it, so a relay forwards a transaction once a quorum standby's `flush_lsn`, polled every 100 ms, passes its end LSN.
-- **Duplicates.** Slot positions persist at checkpoints and Patroni's replica slots may lag, so transactions may repeat. Relays and copies skip commit LSNs at or below their last, which grow across promotion.
-- **Two relays,** each with its own Patroni permanent slot and the same LSNs, so a node switches by resuming after its last LSN. Each buffers 10 minutes, confirming only older LSNs.
-- **Snapshots.** A relay streams its copy and LSN to a booting node or relay; a peerless relay recreates its slot with an exported snapshot and reads the tables.
-- **Bounded retention.** At 100 GB of `max_slot_wal_keep_size` (Appendix), a dead relay loses its slot, not the primary's disk. Patroni recreates the slot; the relay reloads at or past its start.
+- **Durable changes only.** Decoding can emit a commit before any standby flushes it, so a relay forwards a transaction once a quorum standby's `flush_lsn`, polled every 100 ms on the timeline it decodes, passes its end LSN.
+- **Positions** are (timeline, LSN), since a promotion's timeline reuses unflushed LSNs (Appendix). A relay confirms its slot at its last forwarded LSN and drops the rest on reconnecting; the slot resends survivors, and relays and copies skip positions at or below their last.
+- **Two relays,** each with its own Patroni permanent slot and the same LSNs, so a node switches by resuming after its last position from the relay's 10-minute memory.
+- **Snapshots.** A relay streams its copy and position to a booting node or relay; a peerless relay recreates its slot with an exported snapshot and reads the tables.
+- **Bounded retention.** Past the 100 GB slot cap (Appendix), a dead relay loses its slot, not the primary's disk; Patroni recreates it; the relay reloads at or past its start.
 
 ```mermaid
 sequenceDiagram
@@ -190,7 +190,7 @@ A query node answers from its copy (Appendix, NFR2). One apply thread writes; re
 
 ### Coverage
 
-Order servers and query nodes share it. Each DC stores its unit vector on a 3,958.8-mile sphere and `(2 sin(r / 2R))²`, the squared chord of its radius's arc. A location is covered when the radius is above 0 and the unit vectors' squared distance is within that bound (FR1, FR4). The chord grows with the arc, so this is an exact great-circle test, with no pole or antimeridian case.
+Order servers and query nodes share it. A location is covered when the DC's radius is above 0 and their unit vectors' squared distance is within the squared chord of the radius's arc (FR1, FR4; Appendix), which grows with the arc, so the test is exact, with no pole or antimeridian case.
 
 **Pros:** a branch-free scan. **Cons:** each lookup scans every DC.
 
@@ -204,7 +204,7 @@ A customer 10 miles from DC A and 30 from B orders 3 milk. Step 2 reads A 2, B 5
 
 **Chosen:** One PostgreSQL 17 primary, with two Patroni quorum standbys in strict mode, across three zones.
 
-- **Distributed SQL such as CockroachDB.** Pro: built-in zone survival, resolved-timestamp changefeeds, and parallel commits that commit a multi-range order in one consensus round, deleting the relays and the failover window. Con: a transaction queued on a hot cell waits while the holder's record is `STAGING`, through a second consensus round, so the named risk holds longer than one standby flush.
+- **Distributed SQL such as CockroachDB.** Pro: built-in zone survival, resolved-timestamp changefeeds, and parallel commits that commit a multi-range order in one consensus round, deleting the relays, the watchdog and the failover window. Con: a transaction queued on a hot cell waits while the holder's record is `STAGING`, through a second consensus round, so the named risk holds longer than one standby flush.
 - **PostgreSQL sharded by DC.** Pro: writes scale out. Con: FR2 fills orders from several DCs, so all or nothing needs two-phase commit.
 
 ### Order Transaction
@@ -212,14 +212,12 @@ A customer 10 miles from DC A and 30 from B orders 3 milk. Step 2 reads A 2, B 5
 **Chosen:** Plan unlocked, take with guarded decrements in key order, replan at most twice.
 
 - **Lock every candidate cell first.** Pro: one plan, no refusal under load. Con: an order locks each item at about 25 DCs to take from one or two, serializing a popular item across a metro.
-- **Version checks.** Pro: the textbook form. Con: any concurrent sale fails the check, even with stock left, so busy cells refuse (NFR1).
 
 ### Query path
 
 **Chosen:** A full in-memory copy on every query node.
 
 - **Read replicas.** Pro: nothing to build. Con: 87,500,000 cell reads/s (Estimates).
-- **A cache sharded by item.** Pro: smaller nodes. Con: up to 100 network lookups a query, each shard still fed.
 
 ### Feed
 
@@ -231,17 +229,17 @@ A customer 10 miles from DC A and 30 from B orders 3 milk. Step 2 reads A 2, B 5
 
 **Chosen:** A linear chord test, filling each item nearest first.
 
-- **A grid or geospatial index.** Pro: tests only nearby DCs. Con: pole and antimeridian rules, to save a cheap scan.
 - **Fewest DCs per order, by greedy set cover.** Pro: fewer pickups and locked cells, in microseconds. Con: it steers orders to the largest DCs, piling lock traffic on their popular cells, for a pickup count no requirement sets.
 
 ## Failure Modes and Observability
 
-Seven failure modes matter, each with its recovery.
+Eight failure modes matter, each with its recovery.
 
-- **The primary or its zone is lost.** With Patroni's `ttl` 20 s, `loop_wait` 5 s and `retry_timeout` 5 s, the standby holding every acknowledged commit is promoted within about 25 s plus promotion, assumed until Task 6 drills it (NFR5). Orders end `REFUSED` or `IN_DOUBT`; after about 28 s without heartbeats, every node is `STALE` (EC3).
-- **A standby or its zone is lost.** Commits wait on the other; losing both blocks commits.
+- **The primary or its zone is lost.** The standby holding every acknowledged commit is promoted within about 25 s plus promotion, assumed until Task 6 drills it (NFR5). Orders end `REFUSED` or `IN_DOUBT`; nodes are `STALE` from about 28 s for about 9 s plus promotion and re-decoding (Appendix, EC3).
+- **Patroni on the primary freezes.** A required watchdog reboots A 15 s after its last leader-key renewal, 5 s before the key expires, so A acknowledges nothing once a standby is promoted (NFR1, NFR5); hypervisor pauses are an unverified gap.
+- **A standby or its zone is lost.** Commits wait on the other. Losing both, or the last before A rejoins by `pg_rewind` or a 190 GB reclone, blocks writes and heartbeats, so queries fail at 29 s (EC3).
 - **The primary is slow.** Orders end `REFUSED` or `IN_DOUBT`; keyed retries are safe (EC1).
-- **A relay is down.** Nodes switch relays; with both down, queries fail at 29 s (EC3). After about 8 hours it loses its slot, then reloads.
+- **A relay is down.** Nodes switch relays; with both down, queries fail at 29 s (EC3).
 - **A query node lags.** Readiness fails at 29 s.
 - **A write past a copy's limits.** `CHECK`s refuse it; one slipping through stops every copy at one LSN, so failed applies alert.
 - **A hot cell.** Orders queue on its row lock, 2.5 ms each (Open Question 1).
@@ -249,7 +247,7 @@ Seven failure modes matter, each with its recovery.
 Metrics that track:
 
 - p99 latency and errors per call; orders by outcome and plan count.
-- `copy_age_seconds` per node, failed applies, relay lag, retained WAL per slot.
+- `copy_age_seconds` per node, failed applies, relay lag, retained WAL per slot, streaming standbys, alerting below two.
 - Lock waits on `counts`, NTP offset per node, `CHECK` violations.
 
 ## Open Questions
@@ -263,11 +261,11 @@ Metrics that track:
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
 | 1 | Order Transaction | Plan, batched take, refusal, durable answers; hot-cell benchmark (FR2, NFR1, NFR3, EC1). | Task 6 |
-| 2 | Relay | Decoding, heartbeat, flush check, snapshots (NFR2, EC2, EC3). | Task 6 |
+| 2 | Relay | Decoding, heartbeat, flush check, (timeline, LSN) positions, snapshots (NFR2, EC2, EC3). | Task 6 |
 | 3 | Query Node | `Copy`, freshness rule (FR1, NFR2, NFR4, EC3). | Task 2, Task 4 |
 | 4 | Coverage | Chord test against haversine; nearest-first fill (FR1, FR2, FR4). | none |
 | 5 | DC and restock calls | Slots, keyed restocks, directory (FR3, FR4, EC1, EC2). | Task 6 |
-| 6 | Store | Patroni quorum cluster, schema, failover drills (NFR5). | **Patroni 4.1.4+, etcd** (external, three zones) |
+| 6 | Store | Patroni quorum cluster, watchdog, HAProxy, schema, failover drills (NFR1, NFR5). | **Patroni 4.1.4+, etcd** (external, three zones) |
 | 7 | Order reads | `GET /v1/orders`, cleanup (FR5). | Task 6 |
 | 8 | Metrics | The metrics above. | Task 1, Task 3 |
 
@@ -291,10 +289,42 @@ CREATE TABLE heartbeat (id int PRIMARY KEY, at timestamptz);  -- one row
 - **Strict synchronous mode, one standby.** Pro: promotion needs only that standby. Con: losing it blocks commits for up to Patroni's `ttl`, refusing every order.
 - **Serializable isolation.** Pro: no hand-written guard. Con: contention aborts transactions, refusing orders that could have filled.
 - **Debezium into Kafka.** Pro: off-the-shelf replay. Con: two more clustered systems with their own zone failures, still needing the heartbeat and flush check.
+- **Version checks.** Pro: the textbook form. Con: any concurrent sale fails the check, even with stock left, so busy cells refuse (NFR1).
+- **A cache sharded by item.** Pro: smaller nodes. Con: up to 100 network lookups a query, each shard still fed.
+- **A grid or geospatial index.** Pro: tests only nearby DCs. Con: pole and antimeridian rules, to save a cheap scan.
 
 **One statement per cell,** behind step 3's batch: a cell would stay locked (50 + 2) × 0.5 + 2 = 28 ms, 35 orders/s.
 
 **Retained WAL,** behind the 100 GB slot cap: 350 orders/s × 10 KB (assumed) = 3.5 MB/s, so the cap lasts about 8 hours of relay outage.
+
+**Cluster settings,** behind Failure Modes:
+
+```text
+patroni   ttl 20, loop_wait 5, retry_timeout 5          # 5 + 2 × 5 = 15 ≤ 20
+          watchdog: mode required, safety_margin 5      # reboot 20 − 5 = 15 s after a renewal
+          use_pg_rewind; wal_log_hints on; max_slot_wal_keep_size 100GB
+haproxy   one on each order server and relay host, so it fails with its host
+          option httpchk GET /primary                   # 200 only on the leader
+          default-server inter 1s fall 2 rise 1 on-marked-down shutdown-sessions
+```
+
+**Query outage per failover,** from A's last leader-key renewal: 20 s to the key's expiry + 5 s to a standby's next loop + promotion (none yet) + 10 s for C to follow B and join its quorum (two loops, assumed) + 1 s for HAProxy to mark B up + re-decoding at most 5 s of WAL, 5 s × 3.5 MB/s = 17.5 MB (speed none yet) + 1.1 s for a heartbeat and flush poll = 37.1 s plus promotion and re-decoding, against `STALE` at about 28 s: about 9 s plus those two.
+
+**Timeline rules,** behind Positions:
+
+```text
+stream       IDENTIFY_SYSTEM gives its timeline; decoding resumes after the slot's confirmed LSN
+flush poll   pg_walfile_name(pg_current_wal_lsn()) names the polled node's timeline, and errors
+             on a standby; a mismatch with the stream's drops unforwarded transactions, reconnects
+new timeline TIMELINE_HISTORY lists each (parent timeline, switch LSN); a relay or copy whose last
+             position lies on a parent, past that parent's switch, reloads from a snapshot
+```
+
+**Failover drills,** in Task 6 once Tasks 1 and 3 run: kill A, and `kill -STOP` its Patroni, under load. Each passes when A acknowledges nothing after promotion; restocked minus ordered units equal units on hand; copy age is under 29 s again within the query outage above.
+
+**Publication,** behind Feed: `counts`, `dcs`, `items` and `heartbeat`.
+
+**The chord test,** behind Coverage: each DC stores its unit vector on a 3,958.8-mile sphere and `(2 sin(r / 2R))²`, the squared chord of its radius's arc.
 
 **The copy.** Per item, 16 blocks of 1,024 cells for 16,384 DC slots:
 
@@ -304,12 +334,15 @@ pub struct Copy {
     item_slots: DashMap<ItemId, u32>,  // slots from `items`
     cells: Box<[ItemCells]>,           // 131,072 item slots: blocks of 1,024 AtomicU32
     watermark_us: AtomicI64,
-    applied_lsn: AtomicU64,
+    applied: Mutex<Pos>,               // apply thread, and snapshots of this copy
 }
 impl Copy {
-    fn apply(&self, txn: &DecodedTxn); // apply thread only; skips lsn <= applied_lsn
+    fn apply(&self, txn: &DecodedTxn); // apply thread only; skips lsn <= applied.lsn
+    fn on_timeline(&self, history: &[Pos]) -> Result<(), Reload>; // Pos: parent, switch LSN
     fn query(&self, at: LatLng, items: &[ItemId], now_us: i64) -> Result<Vec<u64>, Stale>;
 }
+
+pub struct Pos { timeline: u32, lsn: u64 }
 
 struct ItemCells { blocks: [OnceLock<Box<[AtomicU32; 1024]>>; 16] }
 pub struct DcEntry { dc_id: DcId, slot: u16, unit: [f64; 3], max_chord2: Option<f64> } // None: radius 0
@@ -328,6 +361,12 @@ pub struct DcEntry { dc_id: DcId, slot: u16, unit: [f64; 3], max_chord2: Option<
 - [Patroni: Replication modes](https://patroni.readthedocs.io/en/latest/replication_modes.html), quorum and strict modes, and the standby-loss window.
 - [Patroni: Dynamic configuration](https://patroni.readthedocs.io/en/latest/dynamic_configuration.html), `ttl`, `loop_wait`, `retry_timeout` and permanent logical slots.
 - [Patroni: Release notes](https://patroni.readthedocs.io/en/latest/releases.html), quorum mode in 4.0.0 and lost-slot recreation in 4.1.4.
+- [Patroni: Watchdog support](https://patroni.readthedocs.io/en/latest/watchdog.html), the fence on a frozen primary.
+- [Patroni: YAML Configuration Settings](https://patroni.readthedocs.io/en/latest/yaml_configuration.html), watchdog modes, `safety_margin` and `use_pg_rewind`.
+- [Patroni: REST API](https://patroni.readthedocs.io/en/latest/rest_api.html), the `/primary` health check.
+- [HAProxy 2.8: Configuration Manual](https://github.com/haproxy/haproxy/blob/v2.8.0/doc/configuration.txt), `on-marked-down shutdown-sessions`.
+- [PostgreSQL 17: Continuous Archiving, Timelines](https://www.postgresql.org/docs/17/continuous-archiving.html), why LSNs repeat across a promotion.
+- [PostgreSQL 17: Streaming Replication Protocol](https://www.postgresql.org/docs/17/protocol-replication.html), `IDENTIFY_SYSTEM`, `TIMELINE_HISTORY` and where logical streaming resumes.
 - [CockroachDB: Transaction Layer](https://docs.cockroachlabs.com/docs/stable/architecture/transaction-layer), parallel commits and waiting on `STAGING` records, for the rejected rival.
 - [Optimistic concurrency control](../../concepts/optimistic-concurrency-control.md), the concept note on guarded decrements.
 

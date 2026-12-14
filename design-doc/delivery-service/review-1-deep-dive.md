@@ -122,12 +122,15 @@ Not rebutted. V1-2 is to be fixed as the reviewer proposes, in the three parts a
 
 It is also the most testable fix in the review: an in-memory feed can replay A's tail and then B's timeline at the same LSNs, and assert no phantom and no skip, which suits `/implement-design` later.
 
-## Open
+## Outcome
 
-- V1-1: decided 12/13/26, to be fixed with the watchdog fence (above). Not yet run.
-- V1-2: decided 12/14/26, to be fixed with (timeline, LSN) positions (above). Not yet run.
-- V1-3 to V1-5: decided 12/14/26, all three to be fixed with V1-1 and V1-2 in one scoped fix.
+Fixed 12/14/26 in one scoped pass, `V1.1` in the design's revision log. `Review 1 check 1` in the ledger approved it with risks and closed V1-1 to V1-5. The RFC was exported again.
+
+- V1-1: decided 12/13/26, fixed with the watchdog fence (above), with HAProxy only finding the new primary.
+- V1-2: decided 12/14/26, fixed with (timeline, LSN) positions (above).
+- V1-3 to V1-5: decided 12/14/26, fixed with V1-1 and V1-2.
   - V1-3: estimate the query outage per failover term by term, confirm each relay's slot at its last forwarded LSN (the 10-minute buffer stays in relay memory for nodes switching relays), and make "copy age back under 29 s after promotion" a pass criterion of Task 6's drill.
   - V1-4: a write stall is also a full query outage, since heartbeats are commits; after any failover one standby is left until A rejoins by `pg_rewind` or a reclone; alert on fewer than two quorum standbys.
   - V1-5: `503 REFUSED` and `504 IN_DOUBT` carry `Retry-After` with jitter.
-- The design is unchanged until the fix runs through `/review-design delivery-service` on the objection IDs picked.
+
+Still open after the check, both nits in the Appendix: V1.1-1, the HAProxy sketch's health check has no `check port` for Patroni's REST API, so as written no writer would reach any node; V1.1-2, Coverage and fill's chosen linear scan has no rival left in the body.

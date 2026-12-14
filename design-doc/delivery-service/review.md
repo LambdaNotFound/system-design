@@ -112,3 +112,40 @@ Spot-checks: Patroni Watchdog page, read 12/12/26 (stopped Patroni leaves Postgr
 Strong: quorum `ANY 1` across two other zones with strict mode is the right base for NFR5. Never canceling a sent `COMMIT`, the `IN_DOUBT` answer, and durable-only answers are correct and hard to get right. Heartbeat-in-commit-order is a sound proof of age for EC3, and absolute row values from decoding make duplicates harmless on a single timeline. None of these should change: V1-1 and V1-2 add a fence and a timeline key around them.
 
 Verdict: does-not-hold
+
+## Review 1 check 1
+
+12/14/26. Scope: the author's `V1.1:` entry, answering V1-1 to V1-5 (all five chosen, per review-1-deep-dive.md). Checked against `diff design.pre-V1.md design.md`, the spec's word count, and the Evidence rows the fixes added.
+
+Diff scope: every hunk of `diff design.pre-V1.md design.md` sits in a section the `V1.1:` entry names (Overview, API, Data model's publication sentence, Feed, Coverage's chord formula, Alternatives, Failure Modes, Work Breakdown, Appendix, References, Evidence). Moved text checked: the publication sentence and the chord formula reach the Appendix verbatim, and Coverage's shortened body keeps the exact-test claim; the three moved rivals are verbatim. Contract: word count 2,500 of 2,500 with the spec's command (pre-V1 also 2,500); FR, NFR and EC rows diffed against the brief, unchanged; no dashes above the marker; the only `path:line` above it is the References permalink that predates V1.
+
+Closed from Review 1:
+
+- V1-1 resolved. `watchdog.mode: required`, `safety_margin` 5: the watchdog fires 15 s after the keepalive that follows a leader-key renewal, before the key can expire at 20 s, so a frozen Patroni's A is down before any standby can be promoted, and a host with no watchdog refuses leadership. HAProxy on `/primary` with `shutdown-sessions` cuts pooled sessions; in the frozen case it does so within about 2 s, before the watchdog. A partitioned but live Patroni still demotes by the existing `loop_wait + 2 × retry_timeout ≤ ttl` rule. The hypervisor-pause gap is named, not claimed closed; it is narrow, since by the time a paused A resumes past 20 s, C has followed B and A's strict-mode commits block unacknowledged.
+- V1-2 resolved. Walked the phantom case: a relay still streaming from A whose flush poll reaches B sees a timeline mismatch (`pg_walfile_name` on the insertion timeline) in the same poll and drops X. Walked the skip case: the relay confirms only forwarded LSNs, a forwarded transaction passed a quorum standby's flush (the commit-acknowledgement condition, so Patroni's quorum promotion keeps it), so it lies at or below the switch point and every new-timeline commit lies past it; `START_REPLICATION` resumes at the greater of the requested LSN and the slot's `confirmed_flush_lsn`, so survivors are resent and Patroni's lagging replica slot can't push the start backwards. The Appendix's bare-LSN skip in `apply` is correct under that invariant; `on_timeline` is the detector.
+- V1-3 resolved. Outage given term by term; 20 + 5 + 10 + 1 + 1.1 = 37.1 s, minus about 28 s = about 9 s, plus promotion and re-decoding; measured from A's last renewal, it is the worst alignment with the last heartbeat, so it bounds the outage. Re-decode falls from 2.1 GB to about 17.5 MB (5 s × 3.5 MB/s) because the slot is now confirmed at the last forwarded LSN. The drill pass criterion includes copy age back under 29 s.
+- V1-4 resolved, with its reclone-time part rebutted and the rebuttal holding: the standby row now says a write stall is a full query outage, names the one-standby state and `pg_rewind` (`wal_log_hints` on, which `use_pg_rewind` needs), and the metric alerts below two. No requirement sets availability, and with one standby left NFR5 still holds (strict mode refuses rather than loses), so the reclone's duration drives no decision.
+- V1-5 resolved. `Retry-After` jittered over 1 to 10 s on `503 REFUSED` and `504`. The response's spread (about 12,950 retries over 9 s, about 1,400/s) is rough but drives no number in the RFC, and a re-refused order still takes nothing (NFR1).
+- Earlier closures re-checked: the never-canceled `COMMIT`, durable answers, slot limits at the write, bounded retention (the 8 hours now only in the Appendix's Retained WAL), the batched step 3 and the `OnceLock` clause all stand.
+
+Objections:
+
+V1.1-1 | nit | Appendix cluster settings: `option httpchk GET /primary` with no `check port`, so the sketch sends the HTTP check to PostgreSQL's port, every server fails it, and no writer reaches any node. Patroni's own example, cited in Evidence, puts `check port 8008` on each server line. | Add the REST port to the sketch's server line (for example `server ... check port 8008`); Appendix only, no body words.
+V1.1-2 | nit | Moving "A grid or geospatial index" to the Appendix leaves the "linear chord test" half of Coverage and fill's `**Chosen:**` line with no rival in the body, and the spec sends only minor variants of a rival there. The kill reason still stands in the body (Estimates' Coverage bullet, "So a scan"), so the decision is argued. | Only if the editorial budget allows: bring back a shorter line, or leave it.
+
+Spot-checks: xlogfuncs.c REL_17_0 L437-451 (`pg_walfile_name` errors under `RecoveryInProgress()` and names the file with `GetWALInsertionTimeLine()`) held; timeline.c REL_17_0 L13-18 (each history line is `<parentTLI> <switchpoint> <reason>`) held; PostgreSQL 17 Streaming Replication Protocol, read 12/14/26 (`IDENTIFY_SYSTEM` returns the current timeline; `TIMELINE_HISTORY` returns the history file; logical `START_REPLICATION` starts at the requested LSN or `confirmed_flush_lsn`, whichever is greater) held; Patroni Watchdog support, read 12/14/26 (crash, OOM, kill, high load and a paused VM listed; expires 5 s before TTL by default; `required` refuses leadership on activation failure; keepalive right after the leader-key update) held; Patroni YAML Configuration, read 12/14/26 (`off`, `automatic`, `required`; `safety_margin` between triggering and key expiry; `use_pg_rewind` needs checksums or `wal_log_hints`) held; Patroni REST API, read 12/14/26 (`GET /primary` 200 only when running as primary with the leader lock) held; HAProxy v2.8.0 configuration.txt `on-marked-down shutdown-sessions` (terminates every connection to a server marked down) held; Patroni haproxy.cfg at bc5d3db (health check with `on-marked-down shutdown-sessions`, `check port 8008`) held, and it is the source of V1.1-1; arithmetic 20 − 5 = 15, 20 + 5 + 10 + 1 + 1.1 = 37.1, 37.1 − 28 ≈ 9, 5 × 3.5 = 17.5 MB, 100 + 90 = 190 GB, 37 × 350 ≈ 12,950 held; word count 2,500 held.
+
+Residual risks:
+
+- Failover query outage, replacing round 3's "Failover window": about 9 s plus promotion and re-decoding per failover rests on assumed terms (C joining B's quorum in two loops, promotion time, decode speed). Trigger: Task 6's drills show copy age not back under 29 s within the stated outage.
+- Watchdog gap: a hypervisor pause or hung kernel can defer the watchdog, unverified. Trigger: the hosts are VMs subject to pauses or live migration longer than `ttl`, or Task 6 cannot show the watchdog firing before a paused A runs again.
+- Watchdog availability: with `required`, a host whose `/dev/watchdog` cannot be activated never leads, so a platform with none across all three zones has no primary. Trigger: Task 6's deployment finds no usable watchdog device on a host.
+- Round 3's hot-cell, clock-skew and `504 IN_DOUBT` risks stand as written there.
+
+Unaddressed:
+
+- V1.1-1 (nit).
+- V1.1-2 (nit).
+- R3-1 (nit), still deferred.
+
+Verdict: approve-with-risks
