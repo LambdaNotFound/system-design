@@ -41,6 +41,31 @@ Three kinds of fence, worth weighing against each other:
 - **Starve A of acknowledgements.** A can't get a commit acknowledged once B is promoted, so the quorum itself is the fence: C must stop acknowledging A before B accepts writes. As written, C has a gap of up to 5 s. What would close it?
 - **Cut off A's clients.** Writers can't reach A, through routing or libpq's `target_session_attrs=read-write`. This is weakest on its own, because it does nothing about connections that are already open.
 
+### Decision, 12/13/26
+
+Not rebutted. V1-1 is to be fixed with the watchdog as the fence, and with routing only for finding the new primary. The fix has not run yet.
+
+### Why the watchdog
+
+- **Not rebutted.** Patroni's Watchdog page says a frozen Patroni leaves PostgreSQL running as primary. "A demotes itself" is a lease with no fence, and a paused process doesn't know its lease ran out (DDIA chapter 8, "Process Pauses" and "Fencing tokens").
+- **The quorum rule is right in principle, but this stack doesn't offer it.** Consensus systems fence this way: a follower that has moved to a new term rejects the old leader's writes, with no timing assumption. PostgreSQL streaming replication has no terms. A standby flushes whatever its current primary sends, so C keeps acknowledging A until something re-points it, up to `loop_wait` in the reviewer's sequence. Getting this fence would mean writing custom code to cut C off from A before B promotes. This is the price of choosing Patroni over a consensus store such as CockroachDB, the rejected alternative, whose terms would give the fence for free.
+- **Routing is necessary but not a fence.** A stays a working read-write primary, so `target_session_attrs=read-write` still accepts it, and pooled connections that are already open keep writing to it. A health-checked proxy stops only new connections.
+- **The watchdog is the fence to trust.** With `watchdog.mode: required`, Patroni keeps `/dev/watchdog` alive on every loop. If Patroni freezes, the machine reboots at `ttl` minus `safety_margin`: 20 − 5 = 15 s after the last ping, before the leader key can expire at 20 s. A is down before B can be promoted, so the deposed primary has no window to acknowledge anything. `required` also refuses leadership on a host with no watchdog, so a misconfigured host fails safe.
+
+### What it costs
+
+- **Availability.** A Patroni stall becomes a reboot plus a failover: about 25 s of refused orders and every query node `STALE`. That is the trade NFR1 already makes ("refused rather than risked"), and no uptime requirement forbids it.
+- **A remaining gap.** A software watchdog depends on A's kernel. If the kernel hangs, the watchdog can't fire, though PostgreSQL is then hung too and can't acknowledge. A paused VM is the edge case: its expired timer should fire as soon as it resumes (not verified), and by then C has usually re-pointed to B. Failure Modes should name this gap rather than claim zero risk.
+
+### The fix to run
+
+1. `watchdog.mode: required` and `safety_margin: 5`, with the bound stated: a deposed primary acknowledges nothing after `ttl` minus 5 s.
+2. Writers reach only the leader: a proxy health-checks Patroni's `/primary` endpoint and drops existing sessions when the check fails, and order servers and relays reconnect on any error. Once the watchdog reboots A, its connections die anyway, so this mostly serves to find B.
+3. A Failure Modes row for a frozen Patroni on the primary.
+4. A drill in Task 6: `kill -STOP` Patroni on the primary under load. It passes if A acknowledges nothing after B's promotion and the counts balance: restocked units minus ordered units equals the units on hand.
+
+It is a scoped fix, not a requirement change: about two clauses in the body, with the details in the Appendix to stay within the 2,500-word budget.
+
 ### Reading
 
 - *Designing Data-Intensive Applications*, chapter 8, "The leader and the lock" and fencing tokens.
@@ -48,6 +73,6 @@ Three kinds of fence, worth weighing against each other:
 
 ## Open
 
-- V1-1: your answer, a rebuttal or the fence you would trust and why.
-- V1-2 to V1-5: not discussed yet.
-- No fix is chosen, and the design is unchanged. A fix runs through `/review-design delivery-service` on the objection IDs you pick.
+- V1-1: decided 12/13/26, to be fixed with the watchdog fence (above). Not yet run.
+- V1-2 to V1-5: not discussed yet. V1-2 is next: it corrupts the query copies even when the fence works.
+- The design is unchanged until the fix runs through `/review-design delivery-service` on the objection IDs picked.
