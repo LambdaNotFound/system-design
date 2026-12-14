@@ -75,7 +75,60 @@ Queries outnumber orders 100 to 1, each summing up to 100 items over every cover
 
 This RFC defines a delivery service with one PostgreSQL 17 primary, whose commits wait for either of two standbys in other zones, placing each order in one transaction (NFR1, NFR5), and query nodes answering from in-memory copies fed in commit order by logical decoding. Queries fail once their copy is 29 seconds old (EC3), fleet-wide during failovers; NFR2 holds only while node clocks stay within 1 second of the primary's (Open Question 3). A watchdog fences a frozen primary (NFR1, NFR5), and one primary carrying peak writes within NFR3 is assumed (Open Question 1).
 
-*Diagram: zones A, B, C, each with Patroni and etcd. Writes reach primary A through HAProxy; A ships quorum WAL to standbys B and C; two relays read its slots and feed query nodes in every zone.*
+Writes and changes take these paths:
+
+```mermaid
+flowchart TB
+  writers(["Checkout, DCs, fulfillment"]):::external
+  searchers(["Search, checkout"]):::external
+
+  subgraph region [Region]
+    orders("Order servers ×N")
+    haproxy{{"HAProxy ×N, one per host<br/>checks GET /primary :8008"}}:::control
+    relays("Relays ×2<br/>1 s heartbeat, flush check")
+    qn("Query nodes ×N<br/>in every zone<br/>in-memory copy")
+    subgraph cluster [Patroni cluster]
+    subgraph zone_a [Zone A]
+      primary[("Primary<br/>PG 17")]:::store
+      pat_a("Patroni + etcd"):::control
+    end
+    subgraph zone_b [Zone B]
+      standby_b[("Standby B<br/>PG 17")]:::store
+      pat_b("Patroni + etcd"):::control
+    end
+    subgraph zone_c [Zone C]
+      standby_c[("Standby C<br/>PG 17")]:::store
+      pat_c("Patroni + etcd"):::control
+    end
+    end
+  end
+
+  writers -->|HTTPS| orders
+  orders -->|SQL| haproxy
+  haproxy <-->|":5432"| primary
+  haproxy -->|pgoutput| relays
+  primary -->|quorum WAL| standby_b
+  primary -->|quorum WAL| standby_c
+  relays -->|commits in order| qn
+  searchers -->|POST /v1/availability| qn
+  primary ~~~ pat_a
+  standby_b ~~~ pat_b
+  standby_c ~~~ pat_c
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef control fill:#ede9fe,stroke:#7c3aed,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+  style cluster fill:#ffffff,stroke:#cbd5e1,color:#475569
+  style zone_a fill:#f8fafc,stroke:#94a3b8,color:#475569
+  style zone_b fill:#f8fafc,stroke:#94a3b8,color:#475569
+  style zone_c fill:#f8fafc,stroke:#94a3b8,color:#475569
+```
+
+- **Colors:** blue services, green PostgreSQL, purple failover control, gray callers.
+- **Two-way `:5432`:** SQL to the primary, `pgoutput` back.
+- **One box for many:** query nodes in every zone.
 
 ### API
 
@@ -451,6 +504,7 @@ pub struct DcEntry { dc_id: DcId, slot: u16, unit: [f64; 3], max_chord2: Option<
 - editorial: adopted; R3-1 (Unaddressed nit) deferred, no edit: its qualifier does not fit the 2,500-word body without cutting a load-bearing word in step 1 or 4. Word count 2,500.
 - V1.1: answered V1-1 to V1-5, all accepted. Overview (watchdog fence, "fleet-wide during failovers", HAProxy in the diagram line), API (`Retry-After` on `503 REFUSED` and `504`), Feed (flush poll on the decoded timeline; Positions replaces Duplicates; Two relays and Snapshots say position), Alternatives (CockroachDB's pro also deletes the watchdog), Failure Modes (eight modes: primary row with the outage and Patroni timings moved to the Appendix; new frozen-Patroni row; standby row with heartbeats and the one-standby state; relay row's slot sentence cut, Feed keeps it; streaming standbys metric), Work Breakdown (Tasks 2 and 6), Appendix (cluster settings, query outage, timeline rules, failover drills, `Copy` position and `on_timeline`), References (six), Evidence (fifteen rows). To stay within 2,500, moved verbatim or near it to the Appendix: Data model's publication sentence, Coverage's chord formula, and the Version checks, sharded cache and grid index rivals; Bounded retention reworded. Word count 2,500. changes confirmed: V1-1, V1-2, V1-5
 - V1.2: answered V1.1-1, accepted. Appendix (cluster settings: a `server` line with `check port 8008`), Evidence (Patroni's HAProxy example row states the PostgreSQL and REST port split). Body unchanged. Word count 2,500.
+- diagram: embedded (Mermaid, from diagrams/architecture.md). Overview only: the `*Diagram:` line is replaced by a one-sentence lead-in, the file's `mermaid` block verbatim, and a three-bullet legend (colors, the two-way `:5432` arrow, the single query-node box). Word count 2,499 of 2,500.
 
 ## Objection responses
 
