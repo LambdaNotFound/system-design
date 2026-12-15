@@ -9,7 +9,8 @@
 The deck format is in references/deck-spec.md. The PDF is printed by a local Chrome or
 Chromium in headless mode: set CHROME_PATH to pick one, or the script looks in the usual
 places. Before printing it loads the page once more to find slides whose content overflows
-the page, and reports them; it prints the PDF either way, so the warning is the signal.
+the page or whose code lines are cut off at the right, and reports them; it prints the PDF
+either way, so the warning is the signal.
 
 A mermaid block is drawn by Mermaid itself, in the same browser, at one pinned version.
 The page loads it from a local copy when MERMAID_JS names one or the cache path below holds
@@ -23,8 +24,8 @@ diagram prints as its source and the script says so. To work offline, fetch the 
 Each diagram is scaled to fill the space its slide leaves, up to 1.6 times its natural size;
 one scaled below 0.6 is reported, because its text is then too small to read.
 
-Exit codes: 0 rendered with no overflow; 1 rendered, but a slide overflows; 2 could not
-render (no browser, bad input).
+Exit codes: 0 rendered with no overflow; 1 rendered, but a slide overflows, cuts off a code
+line or has a diagram that does not parse; 2 could not render (no browser, bad input).
 """
 import argparse
 import base64
@@ -146,6 +147,12 @@ window.addEventListener('load', async () => {
     const b = s.querySelector('.body') || s;
     if (b.scrollHeight > b.clientHeight + 2 || b.scrollWidth > b.clientWidth + 2) {
       s.setAttribute('data-overflow', 'yes');
+    }
+    // A code block hides what overflows it, so a line too long for the slide never widens
+    // the body: measure each block. A diagram's source is left out; its warning covers it.
+    if (Array.from(b.querySelectorAll('pre')).some(p =>
+        !p.closest('.diagram') && p.scrollWidth > p.clientWidth + 2)) {
+      s.setAttribute('data-clipped', 'yes');
     }
   });
   document.body.setAttribute('data-checked', 'yes');
@@ -438,7 +445,7 @@ def inspect(chrome, html_path):
     dom = done.stdout
     if 'data-checked="yes"' not in dom:
         return None
-    found = {"overflow": [], "small": [], "missing": [], "errors": []}
+    found = {"overflow": [], "clipped": [], "small": [], "missing": [], "errors": []}
     parts = re.split(r'(<section class="slide[^"]*"[^>]*>)', dom)
     n = 0
     for i in range(1, len(parts), 2):
@@ -446,6 +453,8 @@ def inspect(chrome, html_path):
         tag, inner = parts[i], parts[i + 1] if i + 1 < len(parts) else ""
         if 'data-overflow="yes"' in tag:
             found["overflow"].append(n)
+        if 'data-clipped="yes"' in tag:
+            found["clipped"].append(n)
         for attrs in re.findall(r'<div class="diagram"([^>]*)>', inner):
             state = re.search(r'data-mermaid="(\w+)"', attrs)
             state = state.group(1) if state else "missing"
@@ -538,6 +547,10 @@ def main():
     if found["overflow"]:
         print(f"  error  content overflows the page on slide {', '.join(map(str, found['overflow']))}:"
               " cut it or split the slide")
+        status = 1
+    if found["clipped"]:
+        print(f"  error  a code line is cut off at the right on slide {', '.join(map(str, found['clipped']))}:"
+              " wrap or shorten it")
         status = 1
     return status
 

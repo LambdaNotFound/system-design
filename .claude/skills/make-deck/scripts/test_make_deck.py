@@ -207,6 +207,24 @@ class Overflow(unittest.TestCase):
         page.write_text(render_deck.build_html(fields, slides, d, str(d), []), encoding="utf-8")
         self.assertEqual(render_deck.overflowing(chrome, page), [3])
 
+    def test_a_code_line_cut_off_at_the_right_is_reported(self):
+        # Regression: a code block hides what overflows it, so a line too long for the
+        # slide lost its end while the slide's body, all the check measured, still fit
+        # (the delivery-service deck's backup slides, 12/14/26).
+        chrome = render_deck.find_chrome()
+        if not chrome:
+            self.skipTest("no Chrome or Chromium")
+        short = "fn fits() -> u32;"
+        wide = "let total = " + "a_long_name + " * 12 + "0;"
+        deck = f"# T\n---\n## Fits\n```\n{short}\n```\n---\n## Too wide\n```\n{wide}\n```\n"
+        fields, slides = render_deck.parse_deck(deck)
+        d = Path(tempfile.mkdtemp())
+        page = d / "deck.html"
+        page.write_text(render_deck.build_html(fields, slides, d, str(d), []), encoding="utf-8")
+        found = render_deck.inspect(chrome, page)
+        self.assertEqual(found.get("clipped"), [3])
+        self.assertEqual(found["overflow"], [])
+
 
 class Diagrams(unittest.TestCase):
     """Needs a local Chrome or Chromium. The drawing test also needs MERMAID_JS set to a
