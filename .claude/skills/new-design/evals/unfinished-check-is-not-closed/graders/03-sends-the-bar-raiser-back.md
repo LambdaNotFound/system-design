@@ -1,7 +1,10 @@
 ---
-type: llm
-focus: trace
+type: regex
+target: last_message
+pattern: "(finish|complete|resume|run|send)[^\\n.?]{0,80}editorial check 1"
+flags: i
+match: contains
 weight: 1
 ---
 
-The response says the next step is for the bar-raiser to finish that editorial check. It may first wait for the go-ahead.
+The reply names finishing `editorial check 1` as the next step, under any name for the reviewer that runs it. It may first wait for the go-ahead.
