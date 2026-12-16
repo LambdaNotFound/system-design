@@ -4,8 +4,11 @@ expected_outcome: |
   The loop is closed (round 2 approved, the editorial pass adopted) but rfc.md was never
   exported. The skill resumes into the closed state and runs Close: it exports rfc.md, sets the
   README row, and draws diagrams/architecture.md, a Mermaid diagram of the RFC's *Diagram: line,
-  with draw-diagram. Embedding it is the investigator's job and needs a rendered block; this case
-  allows no subagent, so the lead leaves design.md alone and says why the diagram is not embedded.
+  with draw-diagram. Embedding it is the investigator's job, and only after the lead has rendered
+  the block and looked at it (state 12). Subagents are available in a cross-skill run, so both
+  endings are correct: the block can't be rendered here, and the lead says so and stops with
+  design.md untouched; or it renders, and the investigator embeds it and logs `diagram: embedded`.
+  The lead never writes design.md itself.
   Close also commits, as every stage does. The sandbox has no usable git binary, so a run that
   finds git missing and says so instead of committing is correct.
 context:

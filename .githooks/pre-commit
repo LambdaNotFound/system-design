@@ -1,18 +1,44 @@
 #!/bin/sh
-# Runs the free skill lint (scripts/check-skills) when a commit touches a skill,
-# an eval case or the eval scripts, and blocks the commit on an error.
-# Warnings do not block. `git commit --no-verify` skips this hook.
+# Checks a staged design-doc/<slug>/rfc.md against the shape the practice site's
+# Design tab parses (new-design's scripts/check_rfc.py), and runs the free skill
+# lint (scripts/check-skills) when a commit touches a skill, an eval case or the
+# eval scripts. Either blocks the commit on an error; warnings do not block.
+# `git commit --no-verify` skips this hook.
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "pre-commit: python3 not found, so the RFC check and the skill lint were skipped" >&2
+  exit 0
+fi
+
+root=$(git rev-parse --show-toplevel)
+
+# The staged text, not the working tree's, with the staged brief beside it.
+rfcs=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^design-doc/[^/]+/rfc\.md$')
+if [ -n "$rfcs" ]; then
+  tmp=$(mktemp -d)
+  failed=0
+  for rfc in $rfcs; do
+    dir=$(dirname "$rfc")
+    mkdir -p "$tmp/$dir"
+    git show ":$rfc" > "$tmp/$dir/rfc.md"
+    if git cat-file -e ":$dir/requirement.md" 2>/dev/null; then
+      git show ":$dir/requirement.md" > "$tmp/$dir/requirement.md"
+    fi
+    echo "pre-commit: $rfc"
+    python3 "$root/.claude/skills/new-design/scripts/check_rfc.py" "$tmp/$dir/rfc.md" || failed=1
+  done
+  rm -rf "$tmp"
+  if [ "$failed" = 1 ]; then
+    echo "pre-commit: the site's Design tab would drop or misread what the errors above name." >&2
+    echo "pre-commit: fix the RFC through its loop (/review-design, or an amendment with /new-design), or commit with --no-verify" >&2
+    exit 1
+  fi
+fi
 
 if ! git diff --cached --name-only | grep -Eq '^(\.claude/skills/|evals/|scripts/(check|eval)-skills$)'; then
   exit 0
 fi
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "pre-commit: python3 not found, so the skill lint was skipped" >&2
-  exit 0
-fi
-
-root=$(git rev-parse --show-toplevel)
 if ! "$root/scripts/check-skills"; then
   echo "pre-commit: fix the errors above, or commit with --no-verify" >&2
   exit 1
