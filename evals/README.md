@@ -41,6 +41,19 @@ A skill counts as implemented when the lint passes and it has at least three cas
 | `artifact` | Do the files it writes meet its template or spec? |
 | `regression` | One per bug found, added when the bug is fixed. Optional until there is a bug. |
 
+## Scored baselines: `/make-deck`
+
+A deck can pass every grader and still be a worse deck than last week's. So `/make-deck` also has a bench: `.claude/skills/make-deck/evals/bench.py` runs its artifact cases (three runs each by default, on Opus), copies each run's deck out of the kept scaffold, and scores it with `score_deck.py`. The scorer needs no model: it counts check and render findings, the slide budget, the share of diagram slides, claim titles, notes and notes that name a source section, the source's requirement IDs the deck cites, and words per slide. The bench averages those per case beside each grader's pass rate and compares them with `baseline.json`, which is committed and holds the same summary for the skill as it was when the baseline was saved. A metric that moves the wrong way by more than its tolerance and the baseline's own spread, or a grader whose pass rate drops by more than one run, is a regression, and the script exits 1.
+
+```sh
+.claude/skills/make-deck/evals/bench.py                    # compare with the baseline
+.claude/skills/make-deck/evals/bench.py --save-baseline    # after a change you accept
+.claude/skills/make-deck/evals/bench.py --rescore <dir>    # score kept decks again, free
+.claude/skills/make-deck/evals/score_deck.py <deck.md>     # one deck's metrics
+```
+
+Run it before committing a change to what `/make-deck` writes, and save a new baseline in the same commit when the change is meant. The runs are billed like `eval-skills`. Output, with each run's deck and trace, lands in `evals/results/bench-<time>/` beside the cases. The baseline depends on the machine as well as the skill: with no Chrome, or no cached Mermaid, the render metrics are missing or worse.
+
 ## Layout
 
 ```

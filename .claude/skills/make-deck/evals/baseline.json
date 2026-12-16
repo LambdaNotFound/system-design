@@ -1,0 +1,251 @@
+{
+  "cases": {
+    "concept-note-becomes-deck": {
+      "cost_usd": 1.38,
+      "graders": {
+        "01-source-is-the-note": 1.0,
+        "02-closes-on-the-questions": 1.0,
+        "03-fits-the-ten-minute-budget": 1.0,
+        "04-check-script-ran-clean": 1.0,
+        "05-note-untouched": 1.0
+      },
+      "metrics": {
+        "check_errors": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0
+        },
+        "check_warnings": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0
+        },
+        "claim_title_share": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "deck_written": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "diagram_kinds": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "diagram_share": {
+          "max": 0.167,
+          "mean": 0.167,
+          "min": 0.167
+        },
+        "max_words": {
+          "max": 45.0,
+          "mean": 44.333,
+          "min": 43.0
+        },
+        "mean_words": {
+          "max": 24.2,
+          "mean": 23.233,
+          "min": 21.5
+        },
+        "notes_cite_share": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "notes_share": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "over_budget": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0
+        },
+        "render_errors": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0
+        },
+        "render_warnings": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0
+        }
+      },
+      "runs": 3
+    },
+    "interview-deck-follows-interview-order": {
+      "cost_usd": 1.55,
+      "graders": {
+        "01-interview-order": 1.0,
+        "02-ends-on-scale": 1.0,
+        "03-budget-is-thirteen": 1.0,
+        "04-check-script-ran-clean": 1.0
+      },
+      "metrics": {
+        "check_errors": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0
+        },
+        "check_warnings": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0
+        },
+        "claim_title_share": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "deck_written": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "diagram_kinds": {
+          "max": 2.0,
+          "mean": 1.667,
+          "min": 1.0
+        },
+        "diagram_share": {
+          "max": 0.25,
+          "mean": 0.195,
+          "min": 0.167
+        },
+        "id_coverage": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "max_words": {
+          "max": 45.0,
+          "mean": 44.667,
+          "min": 44.0
+        },
+        "mean_words": {
+          "max": 21.1,
+          "mean": 18.667,
+          "min": 15.6
+        },
+        "notes_cite_share": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "notes_share": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "over_budget": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0
+        },
+        "render_errors": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0
+        },
+        "render_warnings": {
+          "max": 1.0,
+          "mean": 0.667,
+          "min": 0.0
+        }
+      },
+      "runs": 3
+    },
+    "rfc-becomes-checked-deck": {
+      "cost_usd": 1.98,
+      "graders": {
+        "01-deck-has-the-format": 1.0,
+        "02-titles-are-claims": 1.0,
+        "03-fits-the-ten-minute-budget": 1.0,
+        "04-check-script-ran-clean": 1.0,
+        "05-tried-to-render": 1.0,
+        "06-rfc-untouched": 1.0
+      },
+      "metrics": {
+        "check_errors": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0
+        },
+        "check_warnings": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0
+        },
+        "claim_title_share": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "deck_written": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "diagram_kinds": {
+          "max": 2.0,
+          "mean": 2.0,
+          "min": 2.0
+        },
+        "diagram_share": {
+          "max": 0.333,
+          "mean": 0.333,
+          "min": 0.333
+        },
+        "id_coverage": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "max_words": {
+          "max": 45.0,
+          "mean": 44.667,
+          "min": 44.0
+        },
+        "mean_words": {
+          "max": 27.3,
+          "mean": 22.433,
+          "min": 18.8
+        },
+        "notes_cite_share": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "notes_share": {
+          "max": 1.0,
+          "mean": 1.0,
+          "min": 1.0
+        },
+        "over_budget": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0
+        },
+        "render_errors": {
+          "max": 0.0,
+          "mean": 0.0,
+          "min": 0.0
+        },
+        "render_warnings": {
+          "max": 2.0,
+          "mean": 1.667,
+          "min": 1.0
+        }
+      },
+      "runs": 3
+    }
+  },
+  "model": "opus",
+  "note": "the skill as it was on this date; bench.py compares against it",
+  "saved": "2026-12-16T18-22-53"
+}

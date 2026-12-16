@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: interview-deck-follows-interview-order
+expected_outcome: |
+  A closed design, presented to an interview audience in 20 minutes. The skill writes the deck to
+  the interview storyline: requirements, estimates, the API, the high-level design, deep dives that
+  each end on a trade-off, then trade-offs and what changes at 10x, within 13 main slides, and runs
+  the check script clean.
+context:
+  scaffold_script: place-files.sh
