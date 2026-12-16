@@ -97,20 +97,23 @@ A design that matters carries both altitudes.
   boundaries, capacity and scaling shape, failure domains and what
   degrades when each fails, and the operating surface: deploy,
   migrate, observe, roll back.
-- **Low-level,** down to where an implementer makes no design
-  decisions: interfaces and signatures in the target language, data
-  structures and the invariants they hold, algorithms with time and
-  space complexity, the concurrency model (what is shared, what guards
-  it, where it blocks), error handling with retry and idempotency
-  semantics, and a state machine for anything stateful.
+- **Low-level, in the two deep dives** the spec's Altitude section
+  asks for, down to where each deep dive's guarantee is proven:
+  interfaces and signatures in the target language, data structures
+  and the invariants they hold, algorithms with their complexity, the
+  concurrency model (what is shared, what guards it, where it blocks),
+  error handling with retry and idempotency semantics, and a state
+  machine for anything stateful.
 
 The two must agree. Every low-level element implements a
 responsibility the high level placed, and every high-level promise,
 such as a consistency guarantee or a latency bound, points at the
-mechanism that keeps it. Spend depth where the risk is: the component
-most likely to sink the design gets signatures and invariants; a CRUD
-wrapper gets a line. Uniform detail everywhere is padding, and boxes
-with no mechanism are not ready for review.
+mechanism that keeps it. Pick the two deep dives in round 0: the two
+areas most likely to sink the design. Every other component gets a
+paragraph. The RFC is pitched at a 45 to 60 minute design interview,
+so name mechanisms and their bounds, never a product's settings.
+Uniform detail everywhere is padding, and a deep dive with no
+mechanism is not ready for review.
 
 ## The RFC
 
@@ -142,7 +145,7 @@ Read it, then the RFC exemplar, before writing.
   defect. The chosen design's cons are real: a tradeoff the winner
   pays nothing for is advocacy.
 - Follow the spec's altitude rule: interface, type, state, and phase
-  sketches where the risk is, never function bodies. Prove the risky
+  sketches in the two deep dives, never function bodies. Prove the risky
   parts to yourself as deeply as the investigation needs; the RFC
   carries what the proof established.
 - Request flows that cross components are Mermaid sequence diagrams,
@@ -158,7 +161,9 @@ Read it, then the RFC exemplar, before writing.
   brief. Run the spec's count before you return, every time.
   Over budget, cut repetition first, then move consult-only material
   to the Appendix. Never cut a requirement row, an LLD citation, or an
-  Open Question's `Current design:` line to fit.
+  Open Question's `Current design:` line to fit. A fix replaces before
+  it adds: when an objection needs words, cut the sentence it makes
+  redundant, so the count stays within budget every round.
 - Citations move out of the body. Every load-bearing claim gets a row
   in the `## Evidence` table below the loop-state marker, which also
   heads your `## Revision log` and `## Objection responses`, so
@@ -251,7 +256,9 @@ Never backfill from memory: memory is assumed.
   - **accepted**, with the revision that resolves it;
   - **rebutted**, with the evidence. Don't accept an objection you can
     refute: convergence bought by giving in is fake, and the loop
-    exists to surface that disagreement;
+    exists to surface that disagreement. An objection that asks for
+    depth outside the two deep dives, or for a product's settings, is
+    rebutted on the spec's Altitude section;
   - **deferred**, with why it doesn't block this design.
 - No silent drops: an objection without a disposition means the round
   isn't finished. The exception is an `approve-with-risks` verdict: no

@@ -83,7 +83,7 @@ Relay only slugs, round numbers, verdicts, and tasks. The substance travels thro
    - `Route: decomposed`: the designs belong to the pieces. List the piece slugs the Decomposition table in `scoping.md` routes to `design`, and ask which one to start.
    - Any other route or status: say where the doc is routed, and stop.
    - No file: stop and offer `/scope-problem <slug>`. Never invent the requirements, and never edit the doc or its status: it belongs to `/scope-problem` and the user.
-4. **Say what you are about to run:** an RFC to the RFC spec, its word budget (the doc's `Word budget:` line, else 2,500 words, or 4,000 for a doc without `## Edge Cases`), and the cost: up to 13 deep subagent runs when every round is used, plus one for each checkpoint correction.
+4. **Say what you are about to run:** an RFC to the RFC spec, its word budget (the doc's `Word budget:` line, else 1,500 words, or 4,000 for a doc without `## Edge Cases`), and the cost: up to 13 deep subagent runs when every round is used, plus one for each checkpoint correction.
 5. **Go-ahead.** Say in the same message that the loop stops for the design checkpoint after round 0 and commits every stage, then wait for the user's go-ahead before any dispatch.
 
 ## The loop

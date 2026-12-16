@@ -14,7 +14,9 @@
 ## How to use this file
 
 This is one fictional RFC that shows every section of `rfc-spec.md`
-in the house voice, inside the default 2,500-word budget. The service,
+in the house voice, inside the default 1,500-word budget and at the
+spec's altitude: its two deep dives, the Delivery Log and the Retry
+Scheduler, carry the sketches, and Replay gets a paragraph. The service,
 people, code paths, pages, and numbers are invented. Use it for
 shape and voice only: never cite it for a claim about any real system,
 and never copy its content into a design. Where it and `rfc-spec.md`
@@ -42,30 +44,23 @@ read as this file's own.
 
 Notifier sends a webhook to every subscribed receiver when an order
 event is created. Today's `send_webhook` makes one HTTP POST per
-receiver, inline in the request that created the event, and logs a
-failure without retrying. A receiver that is down for a deploy misses
-every event in that window, and nothing records which events it
-missed.
-
-Support rebuilds missed events by hand from the orders table. That
-works for one receiver and one short outage; it doesn't work when a
-receiver is down overnight.
+receiver, inline in the request that created the event, and only
+logs a failure. A receiver down for a deploy misses every event in
+that window, and support rebuilds them by hand.
 
 ## Terminologies
 
 | Term | Meaning |
 | --- | --- |
 | **Delivery** | One event sent to one receiver. An event with three receivers is three deliveries. |
-| **Attempt** | One HTTP POST for a delivery. |
 | **Dead delivery** | A delivery whose retry window closed without a success. |
 
 ## Problem Statement
 
-Notifier can't promise a receiver that it will see an event, because
-a delivery lives only in the memory of the request that made it.
-Retrying inline would hold the request open for as long as the
-receiver is down, and a crash between the event write and the POST
-would still lose the delivery. The forcing question is how to make
+Notifier can't promise a receiver an event, because a delivery lives
+only in the memory of the request that made it. Retrying inline would
+hold the request open while the receiver is down, and a crash would
+still lose it. The forcing question is how to make
 each delivery outlive the request and the process that created it,
 without letting one slow receiver hold up the others.
 
@@ -96,38 +91,32 @@ without letting one slow receiver hold up the others.
 
 ### Out of Scope
 
-- Retrying on a 4xx status. A 4xx means the receiver rejected the
-  payload, and resending the same bytes can't fix that (FR1 names 5xx
-  and timeouts only).
-- Payload signing. It stays as it is; the Notifier Event Model RFC
-  owns it.
-- Exactly-once delivery. Receivers already dedupe on `event_id`, so
+- Retrying on a 4xx status: resending the same bytes can't fix a
+  rejected payload (FR1 names 5xx and timeouts only).
+- Payload signing, which the Notifier Event Model RFC owns.
+- Exactly-once delivery: receivers dedupe on `event_id`, so
   at-least-once is enough.
 
 ### Use cases
 
 **Use cases:**
 
-- A receiver is down for a short deploy. Its deliveries wait, then
-  arrive in order once it's back (FR1, FR3, NFR2).
-- A Notifier process restarts mid-retry. Another process picks up the
-  pending deliveries (NFR1).
-- A receiver's endpoint is misconfigured for two days. Its deliveries
-  go dead, and an operator replays them after the fix (FR2).
+- A receiver is down for a short deploy: its deliveries wait, then
+  arrive in order (FR1, FR3, NFR2).
+- A receiver is misconfigured for two days: its deliveries go dead
+  until an operator replays them (FR2).
 
 ## Estimates
 
-Both numbers start from NFR3, whose inputs are assumed, so both are
-assumed.
+Both rest on NFR3's assumed inputs, so both are assumed.
 
 - **Delivery writes.** 20 events/s × 3 receivers = 60 delivery rows/s
-  at peak. Three inserts ride in each event's transaction, so the
-  write path needs no batching and no separate ingest service.
+  at peak, three inserts in each event's transaction, so the write
+  path needs no batching and no ingest service.
 - **Table size.** 60 rows/s × 86,400 s = 5,184,000 rows a day if peak
-  held all day, an upper bound. At 200 bytes a row (assumed), that is
-  about 1.04 GB a day, and 7.3 GB for 7 days of `done` rows. The
-  table needs a retention job (Task 4), and 7 days of rows fits the
-  existing database.
+  held all day. At 200 bytes a row (assumed), about 1.04 GB a day and
+  7.3 GB for 7 days of `done` rows: it fits the existing database,
+  with a retention job (Task 4).
 
 ## Proposed Solution
 
@@ -135,39 +124,38 @@ assumed.
 
 This RFC adds durable retries to Notifier: one `deliveries` table
 that records every delivery before its first attempt, and a scheduler
-that sends from that table. The request path writes the delivery rows
-in the same transaction as the event and returns; it no longer makes
-the POST itself. Once this ships, a receiver outage costs latency,
-not events.
+that sends from it. The request path writes the delivery rows in the
+event's transaction and returns, without making the POST. A receiver
+outage then costs latency, not events.
 
 *Diagram: the request path writing the event and its deliveries in
 one transaction, the scheduler claiming due deliveries per receiver,
 and Replay resetting dead ones.*
 
-This section covers the API and the data model, then the three parts
-in data-flow order: the Delivery Log, the Retry Scheduler, and Replay.
+This section covers the API and the data model, then the parts in
+data-flow order. The two deep dives are the Delivery Log, whose one
+transaction carries NFR1, and the Retry Scheduler, where FR3's order
+meets concurrent workers; Replay is a paragraph.
 
 ### API
 
 - `POST /admin/receivers/{id}/replay` replays a receiver's dead
-  deliveries (FR2), or returns 404 for an unknown receiver. Calling it
-  twice is safe (EC2): the second call finds no dead deliveries and
-  changes nothing.
+  deliveries (FR2), or returns 404 for an unknown receiver. A second
+  call finds no dead deliveries and changes nothing (EC2).
 - `GET /admin/receivers/{id}/deliveries?state=&after=` lists one
-  receiver's deliveries, oldest first, 100 to a page. `after` takes
-  the last `seq` of the previous page.
+  receiver's deliveries, oldest first, 100 to a page; `after` takes
+  the previous page's last `seq`.
 
-The endpoints that create events keep their signatures: the delivery
-rows are written behind them.
+The endpoints that create events keep their signatures.
 
 ### Data model and storage
 
-Three access patterns shape the table. The scheduler claims a
-receiver's lowest-`seq` due delivery, Replay finds a receiver's dead
-deliveries, and retention deletes old `done` rows. All three start
-from `receiver_id`, so the table is keyed and indexed by receiver. It
-lives in the existing Postgres database (LLD1), which is also what
-lets a delivery commit in its event's transaction (NFR1).
+Three access patterns shape the table: the scheduler claims a
+receiver's lowest-`seq` due delivery, Replay finds its dead ones, and
+retention deletes old `done` rows. All start from `receiver_id`, so
+the table is keyed by receiver. It lives in
+the existing Postgres database (LLD1), which lets a delivery commit
+in its event's transaction (NFR1).
 
 Sketch of the row and its states:
 
@@ -188,7 +176,7 @@ class Delivery:
     attempts: int
     created_at: datetime
     next_attempt_at: datetime
-    claimed_until: datetime | None  # lease; an expired lease is claimable again
+    claimed_until: datetime | None  # lease; claimable again once expired
 ```
 
 `(receiver_id, seq)` is unique and carries FR3's order. A partial
@@ -199,10 +187,8 @@ the claim.
 
 Today's `send_webhook` keeps the delivery only in memory, so a crash
 after the event commits loses it. The Delivery Log writes one
-`deliveries` row per receiver in the same transaction as the event
-(NFR1), before any attempt is made. The write adds inserts to a
-transaction that already exists, so the request path gains no network
-call.
+`deliveries` row per receiver in the event's own transaction (NFR1),
+before any attempt, so the request path gains no network call.
 
 ```mermaid
 sequenceDiagram
@@ -220,17 +206,16 @@ sequenceDiagram
 ```
 
 **Pros:** a delivery is durable the moment its event is, with no new
-infrastructure. **Cons:** every event writes one row per receiver, so
-the table grows with fan-out and needs a retention job (Task 4).
+infrastructure. **Cons:** the table grows with fan-out and needs a
+retention job (Task 4).
 
 ### Retry Scheduler
 
-The scheduler is a loop in each Notifier process. It claims due
-deliveries, sends them, and records the result.
+A loop in each Notifier process claims, sends, and records.
 
 **Claim per receiver, not per row.** FR3 forbids sending a receiver's
-`seq` 8 while its `seq` 7 is unsent, so a worker locks a receiver
-before it picks a delivery, rather than taking any due row:
+`seq` 8 while its `seq` 7 is unsent, so a worker locks the receiver
+before picking a delivery:
 
 ```text
 Phase 1, claim:  lock one receiver row FOR UPDATE SKIP LOCKED, among
@@ -243,47 +228,36 @@ Phase 3, record: 2xx: DONE. 5xx or timeout: PENDING, attempts + 1,
                  Past created_at + 24h: DEAD.
 ```
 
-`SKIP LOCKED` lets several processes share the table without two of
-them claiming the same receiver. A down receiver holds only its own
-head-of-line delivery, so every other receiver keeps flowing (NFR2).
+`SKIP LOCKED` keeps two processes off the same receiver, and a down
+receiver holds only its own head-of-line delivery, so the rest keep
+flowing (NFR2).
 
 **MVP choice: exponential backoff, capped at 30 minutes.** A fixed
-interval either hammers a down receiver or delays recovery from a
-short blip; the cap keeps attempts frequent enough late in FR1's
-window to matter. The rival, a per-receiver circuit breaker, is in
-Alternatives Considered.
-
-| State | Meaning |
-| --- | --- |
-| `pending` | Waiting for `next_attempt_at`. |
-| `in_flight` | Claimed; the lease ends at `claimed_until`. |
-| `done` | The receiver returned 2xx. |
-| `dead` | FR1's window closed; waits for Replay. |
+interval either hammers a down receiver or recovers slowly from a
+blip. The rival, a circuit breaker, is in Alternatives Considered.
 
 **Error handling.** A worker that dies mid-send leaves its delivery
-`in_flight`. Once `claimed_until` passes, the claim treats that
-receiver as free again, so the delivery is sent again. Receivers
-dedupe on `event_id`, which makes the resend safe (EC1).
+`in_flight` until `claimed_until` passes; then the claim takes the
+receiver again and resends, which is safe because receivers dedupe on
+`event_id` (EC1).
 
-**Pros and cons.** The scheduler needs no queue service and survives
-restarts by construction. It costs one claim query per polling cycle
-per process, and head-of-line blocking is the price of FR3: one
-delivery that keeps failing stalls its receiver until the delivery
-goes dead.
+**Pros and cons.** No queue service, and restarts are safe by
+construction. It costs one claim query per polling cycle per process,
+and head-of-line blocking is FR3's price: a delivery that keeps
+failing stalls its receiver until it goes dead.
 
 ### Replay
 
 The replay endpoint sets a receiver's dead deliveries back to
-`pending` with `attempts = 0` and a fresh 24-hour window (FR2). Replay
-keeps each delivery's `seq`, so they go out in their original order.
+`pending` with a fresh 24-hour window (FR2), keeping each `seq`, so
+they go out in their original order.
 
 ### Example
 
-Receiver 42 goes down at 02:00. Its `seq` 7 fails, backs off, and
-fails again; `seq` 8 and 9 wait behind it, while receiver 43's
-deliveries go out on time. At 02:20 receiver 42 is back: `seq` 7
-succeeds on its next attempt, and 8 and 9 follow in the next polling
-cycles.
+Receiver 42 goes down at 02:00. Its `seq` 7 fails and backs off;
+`seq` 8 and 9 wait behind it, while receiver 43's deliveries go out on
+time. At 02:20 receiver 42 is back: `seq` 7 succeeds, and 8 and 9
+follow.
 
 ## Alternatives Considered
 
@@ -292,14 +266,14 @@ cycles.
 **Chosen:** A `deliveries` row per receiver, written in the event's
 own transaction.
 
-- **A message queue, one topic per receiver.** Pro: ordering and
-  retries come built in, and throughput scales past one database.
-  Con: it is new infrastructure, which LLD1 rules out, and writing the
-  event to Postgres and the message to the queue is a dual write: a
-  crash between the two loses the delivery (NFR1).
+- **A message queue, one topic per receiver.** Pro: built-in ordering
+  and retries, and throughput past one database.
+  Con: it is new infrastructure, which LLD1 rules out, and the event
+  and the message are a dual write: a crash between them loses the
+  delivery (NFR1).
 - **Retry inline in the request.** Pro: no table and no scheduler.
-  Con: the request stays open while the receiver is down, and a
-  process crash still loses the delivery (NFR1).
+  Con: the request stays open while the receiver is down, and a crash
+  still loses the delivery (NFR1).
 
 ### Retry Scheduler
 
@@ -307,27 +281,24 @@ own transaction.
 receiver at a time and backs off per delivery.
 
 - **A per-receiver circuit breaker instead of backoff.** Pro: it
-  stops every attempt to a dead receiver at once, which saves the
-  most requests. Con: the breaker state must be shared across
-  processes, which is one more table with its own race, for a saving
-  the backoff cap already bounds.
+  stops every attempt to a dead receiver at once. Con: its state must
+  be shared across processes, one more table with its own race, for a
+  saving the backoff cap already bounds.
 
 ## Failure Modes and Observability
 
 Four failure modes matter for this design; each below names the
 mode, then what to measure for it.
 
-- **A receiver stalls.** Its head-of-line delivery keeps failing, and
-  the receiver's queue grows. No other receiver is delayed (NFR2), and
-  the queue drains in order once the receiver answers.
-- **The scheduler falls behind.** Due deliveries pile up faster than
-  workers send them, across all receivers. Each Notifier process runs
-  the loop, so adding processes adds workers.
+- **A receiver stalls.** Its head-of-line delivery keeps failing and
+  its queue grows, but no other receiver waits (NFR2); the queue
+  drains in order once it answers.
+- **The scheduler falls behind.** Due deliveries pile up across all
+  receivers; adding Notifier processes adds workers.
 - **Postgres is slow or down.** Events can't be created either, so no
-  delivery is lost. Attempts pause, and resume from the table.
-- **Deliveries go dead.** FR1's window closes for a receiver. Nothing
-  detects this today: failures are only logged. An operator replays
-  them once the receiver is fixed (FR2).
+  delivery is lost; attempts resume from the table.
+- **Deliveries go dead.** FR1's window closes for a receiver, which
+  nothing detects today. An operator replays them after the fix (FR2).
 
 Metrics that track:
 
@@ -336,17 +307,12 @@ Metrics that track:
 - `delivery_attempts_total` by status class.
 - `deliveries_dead_total` per receiver.
 
-Debug endpoints that:
-
-- Show one receiver's pending and dead deliveries: the listing in API.
-
 ## Open Questions
 
 1. **Should Replay refuse deliveries older than 7 days?** An old
-   payload may describe an order that has changed since. Current
-   design: assumed no age limit. If that is wrong, Replay gains an
-   age filter, and the retention job keeps dead rows at least that
-   long.
+   payload may describe a changed order. Current design: assumed no
+   age limit. If wrong, Replay gains an age filter, and retention
+   keeps dead rows that long.
 
 ## Work Breakdown
 
@@ -356,7 +322,7 @@ Debug endpoints that:
 | 2 | Retry Scheduler | The claim, send, and record loop, with leases and backoff (FR1, FR3, NFR2, EC1). | Task 1 |
 | 3 | Replay | The replay endpoint for dead deliveries (FR2, EC2). | Task 1 |
 | 4 | Retention | Delete `done` rows after 7 days (NFR3). | Task 1 |
-| 5 | Metrics | The metrics and the delivery listing. | Task 2 |
+| 5 | Metrics | The metrics above and the delivery listing. | Task 2 |
 
 ## Appendix
 

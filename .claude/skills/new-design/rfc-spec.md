@@ -34,9 +34,10 @@ audit trail.
 
 ## Length
 
-An RFC is a 12-minute read: at most 2,500 words from the header block
-to the Appendix, or to References when there is no Appendix, unless
-the brief sets `Word budget: <n>` in its header or in an amendment. A
+An RFC is what its author could present in a 45 to 60 minute design
+interview: at most 1,500 words from the header block to the Appendix,
+or to References when there is no Appendix, unless the brief sets
+`Word budget: <n>` in its header or in an amendment. A
 brief with no `## Edge Cases` section predates the requirement caps
 and keeps the old default of 4,000 words. The budget binds the text
 the author controls. Code sketches count. The FR, NFR and EC table
@@ -47,6 +48,13 @@ marker. Measure it, never estimate:
 
 ```sh
 awk 'NR==1{next} /^<!-- loop state below: not part of the RFC -->$/ || /^#+ (Appendix|References)/{exit} /^```mermaid/{m=1} m{if(/^```[ \t]*$/)m=0; next} /^#/{q=/^#+ ((Functional|Non-functional) Requirements|Edge Cases)/} q&&/^\|/{next} /^\|[-: |]+\|$/{next} {gsub(/\|/," "); n+=NF} END{print n+0}' <loop dir>/design.md
+```
+
+The Appendix has a cap of its own, 300 words from its heading to
+References:
+
+```sh
+awk '/^<!-- loop state below: not part of the RFC -->$/{exit} /^#+ References/{a=0} a{n+=NF} /^#+ Appendix/{a=1} END{print n+0}' <loop dir>/design.md
 ```
 
 Fit the budget by saying each thing once, not by thinning the design:
@@ -60,14 +68,15 @@ Fit the budget by saying each thing once, not by thinning the design:
   one or two sentences. An optional subsection earns its words or
   goes.
 - Material a reader consults rather than reads moves to the Appendix:
-  a component's second and later sketches, lifecycle tables, full
-  config listings, wire layouts, the arithmetic behind a bound, and
-  minor variants of a rival, one line each (the steel-man rule binds
-  the alternatives in the body). The Appendix carries no prose beyond
-  one lead-in line per item, and the body never repeats it. It is not
-  a way around the budget: an argument that a guarantee in the body
-  rests on stays in the body.
-- Cut repetition before depth: what the riskiest component needs to be
+  a component's second and later sketches, lifecycle tables, wire
+  layouts, the arithmetic behind a bound, and minor variants of a
+  rival, one line each (the steel-man rule binds the alternatives in
+  the body). The Appendix carries no prose beyond one lead-in line per
+  item, and the body never repeats it. It is not a way around the
+  budget: an argument that a guarantee in the body rests on stays in
+  the body. A product's configuration listing goes nowhere: the body
+  names the mechanism and its bound instead (Altitude).
+- Cut repetition before depth: what the two deep dives need to be
   proven stays in the body.
 
 ## Header block
@@ -172,7 +181,8 @@ show: the boxes, the arrows and what flows over them, and the labels
 that matter. At close the loop draws it in Mermaid and replaces that
 line with a lead-in that ends in a colon, the `mermaid` block and a
 short legend list, or with the image of a drawing the user made.
-A one-sentence roadmap of the subsections is house style.
+A one-sentence roadmap of the subsections is house style, and it
+names the two deep dives (Altitude).
 
 Two subsections follow the Overview, before the components:
 
@@ -189,7 +199,10 @@ Two subsections follow the Overview, before the components:
 A request flow that crosses components is a Mermaid `sequenceDiagram`,
 placed where the flow is explained.
 
-Then one subsection per component, in data-flow order, each covering:
+Then one subsection per component, in data-flow order. A component
+outside the two deep dives is one paragraph: its responsibility, the
+requirement that forces it, and its interface in a line. A deep dive
+covers:
 
 - Today's behavior when something exists today ("Today's
   `send_webhook` keeps the delivery only in memory..."), the gap, and
@@ -222,6 +235,8 @@ Use these where they fit:
 
 **Alternatives Considered.** Grouped by the component each relates
 to, one subsection per component or a bold label per sub-decision.
+At most three groups, for the decisions a reviewer would challenge
+first: the two deep dives and, usually, the storage choice.
 Each group opens with one line naming what this RFC chose there,
 `**Chosen:** <The option, in a few words>.`, such as
 `**Chosen:** CockroachDB, one table with a unique index on the URL's hash.`
@@ -236,7 +251,8 @@ instead: what it was, what it bought, why it lost.
 
 **Failure Modes and Observability.** A lead sentence that counts the
 modes ("Three failure modes matter for this design; each below names
-the mode, then what to measure for it."), one bullet per mode with
+the mode, then what to measure for it."), at most five, the ones a
+reviewer would ask about first, one bullet per mode with
 the mode in bold: what fails, what it takes down with it, and how the
 system recovers. Every dependency has an answer for slow as well as
 for down. Then `Metrics that track:` bullets and, where an operator
@@ -250,7 +266,7 @@ design did not close lands here.
 
 **Work Breakdown.** A `| # | Task | Description | Depends on |` table,
 one row per task an implementer could finish and test on its own,
-riskiest first. Each description ends with the IDs it serves in
+riskiest first, at most six rows. Each description ends with the IDs it serves in
 parens. Depends on names `Task <n>`, a sibling RFC's task by name, or
 an external blocker in bold: `**<system or team>** (external, <why>)`.
 `/implement-design` picks the mechanisms worth building from this
@@ -266,11 +282,27 @@ cited by title and chapter, without a link.
 
 ## Altitude
 
-An RFC goes as deep as interfaces, types, state machines, concurrency
-phases, and algorithm steps, all at sketch level. Function bodies,
-line-by-line control flow, and test plans belong in the code and its
-PRs. Spend depth where the risk is: the riskiest component gets the
-sketches and the phases, and a thin wrapper gets a paragraph.
+An RFC is pitched at a design interview: what a senior candidate
+covers with a senior interviewer in 45 to 60 minutes. Requirements,
+estimates, the API and the data model, and the architecture come
+first; then two deep dives.
+
+- **Two deep dives.** The two areas most likely to sink the design,
+  usually where a requirement is hardest to keep under concurrency or
+  failure, get the depth: interface, type, state, or phase sketches,
+  and the failure walked through. The Overview's roadmap names them
+  and says why each is the risk. Every other component gets a
+  paragraph.
+- **Mechanisms, not settings.** Name the mechanism and the guarantee
+  it gives: "a watchdog reboots the old primary before its lease
+  expires", not `watchdog.mode: required` with `safety_margin: 5`. A
+  bound the design rests on stays, stated as the bound ("the old
+  primary stops within 15 s of its last renewal"). A product's
+  configuration keys, ports, file paths, and command lines are
+  implementation detail, and stay out of the Appendix too.
+- **Not in an RFC:** function bodies, line-by-line control flow, test
+  plans, and runbooks. They belong in the code, its PRs, and its
+  operations docs.
 
 ## Evidence
 

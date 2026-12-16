@@ -16,6 +16,7 @@ Files that go with this skill. If one is missing, stop and tell the user where i
 - `${CLAUDE_SKILL_DIR}/../new-design/roles/investigator.md`: the investigator's, for a fix.
 - `${CLAUDE_SKILL_DIR}/../new-design/rfc-spec.md`, with `rfc-exemplar.md` beside it, and `${CLAUDE_SKILL_DIR}/../scope-problem/requirement-spec.md`.
 - `${CLAUDE_SKILL_DIR}/rubric.md`: the system-design map the bar-raiser reviews with.
+- `${CLAUDE_SKILL_DIR}/deep-dive-spec.md`: the format of the written deep dive (step 4).
 
 ## 1. Find the design
 
@@ -56,9 +57,11 @@ Relay nothing else. If it returns and the ledger's last section has no `Verdict:
 
 ## 4. Report and discuss
 
-Report the verdict, the ledger path, the objections with their IDs, blocking first, and the `Strong:` line. Quote the objections as the ledger has them; don't strengthen or soften one.
+Report the verdict, the ledger path, the section's `Summary:`, the objections with their IDs, blocking first, and the `Strong:` line. Quote the objections as the ledger has them; don't strengthen or soften one.
 
-Then go through the blocking objections with the user, one at a time, the way CLAUDE.md's coaching style asks: what failure sequence does it describe, would they rebut it, and what would have to be true for the design to hold. The review is theirs to think with. Nothing in the design changes at this step.
+Then go through the blocking objections with the user, one at a time, the way CLAUDE.md's coaching style asks: what failure sequence does it describe, would they rebut it, and what would have to be true for the design to hold. Explain each in plain terms first, with a sequence diagram where the failure has more than two actors, since the ledger line assumes the reader knows the design. The review is theirs to think with. Nothing in the design changes at this step.
+
+When the user asks for the walk-through in writing, write `review-<k>-deep-dive.md` beside the ledger to [deep-dive-spec.md](deep-dive-spec.md), once every blocking objection has their decision, and rewrite its What changed lines when a fix closes.
 
 ## 5. Fix, on the user's word
 
