@@ -216,14 +216,19 @@ def check_coverage(skill, own_tags, routing_tags):
 
 
 def run_skill_lint(skill_dir):
-    """A skill may ship its own checks as evals/lint.py; a non-zero exit is an error."""
+    """A skill may ship its own checks as evals/lint.py. A line it prints that starts with
+    'warn ' is a warning; with a non-zero exit, every other line is an error."""
     script = skill_dir / "evals" / "lint.py"
     if not script.exists():
         return
     done = subprocess.run([sys.executable, str(script)], cwd=str(ROOT),
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    lines = done.stdout.strip().splitlines()
+    for line in lines:
+        if line.startswith("warn "):
+            warn(rel(script), line[len("warn "):])
     if done.returncode != 0:
-        for line in done.stdout.strip().splitlines() or ["failed with no output"]:
+        for line in [l for l in lines if not l.startswith("warn ")] or ["failed with no output"]:
             error(rel(script), line)
 
 

@@ -80,7 +80,7 @@ evals/
     └── evals/<case>/         which-skill-fires cases
 .claude/skills/<skill>/evals/
 ├── <case>/                   that skill's cases
-└── lint.py                   optional: the skill's own checks, run by check-skills
+└── lint.py                   optional: the skill's own checks, run by check-skills; a line it prints that starts `warn ` is a warning
 ```
 
 The skills form a pipeline, so each skill's cases start from the stage before it: `/new-design` from `scoped/`, `/review-design` and `/implement-design` from `loop-closed/`. `/write-concept` and `/drill` stand beside the pipeline: their cases start from `empty/`, from `loop-closed/`, or from a stage of their own laid over it (`concept-noted/`, `drill-open/`). Add a stage when the first case needs it. Every stage is laid over `empty/` and holds only what differs, so a case names its stages in order: `place.sh scoped loop-approved loop-closed`.
