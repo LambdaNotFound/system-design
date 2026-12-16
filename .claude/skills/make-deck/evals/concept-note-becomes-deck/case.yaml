@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: concept-note-becomes-deck
+expected_outcome: |
+  A concept note and no design. The skill presents from concepts/sliding-window-counter.md, writes
+  concepts/sliding-window-counter/deck/deck.md to the concept-note storyline within about 7 slides,
+  closes on the note's check-your-understanding questions, runs the check script clean, and leaves
+  the note and its My notes untouched.
+context:
+  scaffold_script: place-files.sh
