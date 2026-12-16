@@ -64,7 +64,41 @@ Orders take units from several DCs all or nothing, never oversell, and survive a
 
 This RFC defines a delivery service on CockroachDB, a Raft replica in each of three zones: an order takes its cells (one item's count at one DC, LLD1) in one transaction (NFR1) that two zones hold before returning (NFR5). Query nodes answer from in-memory copies whose changefeeds prove their age, failing at 29 s (EC3). NFR2 assumes clocks within 1 s; a cell takes about 200 orders/s (Open Questions 1, 3).
 
-*Diagram: callers; order servers, query nodes and a store replica per zone; transactions in, changefeeds out.*
+Data takes these paths:
+
+```mermaid
+flowchart TB
+  writers(["Checkout, DCs, fulfillment"]):::external
+  searchers(["Search, checkout"]):::external
+
+  subgraph region [Region, zones A B C]
+    orders("Order servers ×N<br/>in every zone<br/>DC directory copy")
+    subgraph crdb [CockroachDB range]
+      lh[("Leaseholder<br/>zone A")]:::leader
+      rb[("Replica<br/>zone B")]:::store
+      rc[("Replica<br/>zone C")]:::store
+    end
+    qn("Query nodes ×3<br/>one per zone<br/>in-memory copy, 6.6 GB")
+  end
+
+  writers -->|orders, DC changes, restocks, order reads| orders
+  orders ==>|READ COMMITTED transactions| lh
+  lh -->|Raft log| rb
+  lh -->|Raft log| rc
+  lh -.->|changefeed on dcs| orders
+  lh -.->|changefeed on counts and dcs, resolved every 1 s| qn
+  searchers -->|POST /v1/availability| qn
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef leader fill:#dcfce7,stroke:#16a34a,stroke-width:3px,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+  style crdb fill:#f8fafc,stroke:#94a3b8,color:#475569
+```
+
+- **Blue** servers, **green** replicas.
+- **One range** stands for every range.
 
 The deep dives are the Order Transaction, where NFR1 meets concurrency, and the Copy, where EC3 meets an unordered feed.
 
@@ -314,6 +348,7 @@ impl Copy {
 - R0: first draft, an interview-sized redesign on the unchanged 12/07/26 brief: CockroachDB across three zones; deep dives on the Order Transaction and the Copy; 1,499 of 1,500 words.
 - R1: R1-1 to R1-5 accepted. The take is one guarded statement per attempt, and a miss or a deadlock's 40001 restarts the transaction instead of rolling back to a savepoint; the hold is 5 ms (200 orders/s) against a 35/s hot-cell demand; a Query fleet estimate (cores, feed rows, boot scan); the PostgreSQL rival steel-manned as v3 fixed; the API says which repeats replay. Paid for by moving the `dcs` table and the sharded-PostgreSQL rival to the Appendix, merging Coverage with Other writes, folding the hot-cell failure mode into the slow store, and trimming throughout. 1,500 of 1,500 words; Appendix 258 of 300. changes confirmed: R1-1, R1-2
 - editorial: adopted with corrections: R2-1 answered (Appendix, Minor rivals: the per-cell rival's con now kills it on the hold growing with order size, not 33/s against 35/s; Evidence: the per-cell row restated to match). The rewrite's only change, a comma in Failure Modes, held the meaning. 1,500 of 1,500 words; Appendix 271 of 300.
+- diagram: embedded (Mermaid, from diagrams/architecture.md); the `*Diagram:` line replaced by a one-sentence lead-in, the block verbatim and a two-item legend (colors, one range for all). 1,500 of 1,500 words; Appendix 271 of 300.
 
 ## Objection responses
 

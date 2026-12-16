@@ -64,7 +64,41 @@ Orders take units from several DCs all or nothing, never oversell, and survive a
 
 This RFC defines a delivery service on CockroachDB, a Raft replica in each of three zones: an order takes its cells (one item's count at one DC, LLD1) in one transaction (NFR1) that two zones hold before returning (NFR5). Query nodes answer from in-memory copies whose changefeeds prove their age, failing at 29 s (EC3). NFR2 assumes clocks within 1 s; a cell takes about 200 orders/s (Open Questions 1, 3).
 
-*Diagram: callers; order servers, query nodes and a store replica per zone; transactions in, changefeeds out.*
+Data takes these paths:
+
+```mermaid
+flowchart TB
+  writers(["Checkout, DCs, fulfillment"]):::external
+  searchers(["Search, checkout"]):::external
+
+  subgraph region [Region, zones A B C]
+    orders("Order servers ×N<br/>in every zone<br/>DC directory copy")
+    subgraph crdb [CockroachDB range]
+      lh[("Leaseholder<br/>zone A")]:::leader
+      rb[("Replica<br/>zone B")]:::store
+      rc[("Replica<br/>zone C")]:::store
+    end
+    qn("Query nodes ×3<br/>one per zone<br/>in-memory copy, 6.6 GB")
+  end
+
+  writers -->|orders, DC changes, restocks, order reads| orders
+  orders ==>|READ COMMITTED transactions| lh
+  lh -->|Raft log| rb
+  lh -->|Raft log| rc
+  lh -.->|changefeed on dcs| orders
+  lh -.->|changefeed on counts and dcs, resolved every 1 s| qn
+  searchers -->|POST /v1/availability| qn
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef leader fill:#dcfce7,stroke:#16a34a,stroke-width:3px,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+  style crdb fill:#f8fafc,stroke:#94a3b8,color:#475569
+```
+
+- **Blue** servers, **green** replicas.
+- **One range** stands for every range.
 
 The deep dives are the Order Transaction, where NFR1 meets concurrency, and the Copy, where EC3 meets an unordered feed.
 
