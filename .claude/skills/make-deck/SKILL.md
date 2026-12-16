@@ -18,6 +18,8 @@ What to present, the time and the audience are in the skill's arguments (the `AR
 
 Take the first row that matches. A folder the user names with `out:` outranks the last column.
 
+**The repository is the working folder.** Look up the slug, and resolve every path in this table, from the current working directory, the user's project. This skill's own folder (`${CLAUDE_SKILL_DIR}`, where its references and scripts live) may sit inside another repository: run its scripts by their full path, never `cd` into it or into a repository that holds it, and never take its `design-doc/` or `concepts/` for the user's.
+
 | The user gave | Present from | Write to |
 | --- | --- | --- |
 | A slug whose `design-doc/<slug>/` holds `rfc.md` | `rfc.md` | `design-doc/<slug>/deck/` |
