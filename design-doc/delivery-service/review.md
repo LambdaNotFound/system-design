@@ -29,3 +29,37 @@ Spot-checks:
 Held back: none.
 
 Verdict: revise
+
+## Round 2
+
+12/16/26 · design-doc/delivery-service/design.md
+
+Summary: All five round 1 objections close. The take is one guarded statement, so a hot cell's lock lasts about 5 ms (200 orders/s against an assumed 35/s), and a miss or deadlock restarts the transaction, releasing its locks. The fleet is sized, the PostgreSQL rival is v3 as fixed, and the API says which repeats replay. What stays open is assumed numbers Task 1 must measure, and one overstated kill line in the Appendix.
+
+Derivation (carried from round 1, unchanged):
+- Counts stay at or above 0; an order's decrements and key commit together (FR2, NFR1, EC1).
+- 350 orders/s fits one transactional store replicated across zones (NFR4, NFR5).
+- About 2,000 counts a query at 35,000/s forces in-memory copies stamped with their age (NFR2, EC3).
+
+Objections:
+R2-1 | nit | The per-cell rival's "about 33 orders/s, under the hot cell's 35" sets a worst-case hold (every order 50 cells, hot cell first in key order) against average demand. | Kill it on the hold growing with order size, or use an average order.
+
+Closed: R1-1 resolved, R1-2 resolved, R1-3 resolved, R1-4 resolved, R1-5 resolved.
+
+Spot-checks:
+- Waiter on a heartbeating `STAGING` record waits; resolution after two consensus rounds | CockroachDB Transaction Layer, read 12/16/26 | held
+- Deadlock aborts one transaction with 40001 under READ COMMITTED | CockroachDB Read Committed, read 12/16/26 | held
+- v3's 2.5 ms hold, 25 s refusal, about 9 s more `STALE`, its parts | `delivery-service-v3` design.md, Estimates and Appendix | held
+- 5 ms and 200/s; 50 GB and about 8 minutes; 17,500 rows/s; 30 ms and 33/s | arithmetic | held
+- Commits over 30 s old visible while age < 29 s and skew < 1 s | inference from the resolved-timestamp promise | held
+- FR, NFR and EC rows verbatim; 1,500 of 1,500 words; Appendix 258 of 300 | brief diff, spec's awk | held
+
+Residual risks:
+- The 5 ms hold and 35/s demand are assumed | Task 1 measures a hold above about 28 ms, or order logs show a cell past 1 / hold.
+- Parallel lock acquisition deadlocks popular multi-item orders, each costing an attempt | Task 1's benchmark shows `REFUSED` on fillable orders rising with contention.
+- NFR2 rests on clocks within 1 s | node clock offset past 500 ms, which fails readiness.
+
+Unaddressed:
+- R2-1, nit.
+
+Verdict: approve-with-risks
