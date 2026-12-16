@@ -9,7 +9,8 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
                     draw-diagram · write-concept · drill · make-deck
 .githooks/          commit-msg checks the commit format; prepare-commit-msg adds the date;
                     pre-commit lints the skills; post-commit, post-merge and post-rewrite
-                    install them into ~/.claude/skills when on main
+                    install them into ~/.claude/skills when on main, then push the branch
+                    to its upstream (push-branch)
 evals/              shared fixtures and routing cases for the skill evals; each skill's own
                     cases are in .claude/skills/<skill>/evals/
 scripts/            check-skills (lint) · eval-skills (runs the eval cases) ·
@@ -83,6 +84,7 @@ Co-Authored-By: Name <email>          optional: a blank line, then only Key: val
 
 - The date is today's local date (`date +%m/%d/%y`). It's checked as a format only.
 - Keep messages concise. No free-text body.
+- Every commit is pushed: the post-commit hook pushes the branch to its upstream (the user's choice, 12/15/26), so a commit publishes it to this public repository. The hook never forces: a branch with no upstream, or one that has diverged from it (after amending or rebasing a pushed commit), stays local and the hook says so. `git config hooks.autopush false` turns it off in one clone.
 - Commit only when the user asks. `/new-design` is the standing exception: it commits each stage of its loop without asking (the user's instruction, 11/28/26), staging only the design's folder and the README, on the current branch, `main` included. In a cloud session a stop hook asks to commit and push whenever the tree is dirty; Claude takes that as a request for the session branch only. `main` changes only when the user says so (they may say "master": the default branch is `main`), and a merge that conflicts keeps `main`'s wording where both sides fixed the same thing.
 - In a cloud session `git config user.name` is "Claude", not the user. A doc's author comes from the doc's own header or from the user, never from git there.
 

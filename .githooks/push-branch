@@ -1,0 +1,41 @@
+#!/bin/sh
+# Pushes the current branch to its upstream after a commit (the user's choice,
+# 12/15/26). post-commit runs it, and post-merge and post-rewrite run post-commit.
+# It never forces a push and never fails the commit. It skips, saying why, when:
+#   - the branch has no upstream: this repository is public, so a new branch is
+#     published by hand once (git push -u origin <branch>), and pushed from then on;
+#   - the branch has diverged from its upstream, as after amending or rebasing a
+#     pushed commit, which only a force push would fix;
+# and silently when HEAD is detached (a rebase in progress, a scratch worktree),
+# when nothing is ahead of the upstream, or when this clone has
+# `git config hooks.autopush false`.
+
+[ "$(git config --bool hooks.autopush)" = false ] && exit 0
+branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || exit 0
+
+remote=$(git config "branch.$branch.remote")
+merge=$(git config "branch.$branch.merge")
+if [ -z "$remote" ] || [ -z "$merge" ] || [ "$remote" = . ]; then
+  echo "push hook: $branch has no upstream, so it was not pushed. Publish it once with: git push -u origin $branch" >&2
+  exit 0
+fi
+upstream=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || {
+  echo "push hook: $branch's upstream $remote/${merge#refs/heads/} is not fetched yet, so it was not pushed. Push it by hand." >&2
+  exit 0
+}
+
+ahead=$(git rev-list --count "$upstream..HEAD")
+behind=$(git rev-list --count "HEAD..$upstream")
+[ "$ahead" -gt 0 ] || exit 0
+if [ "$behind" -gt 0 ]; then
+  echo "push hook: $branch has diverged from $upstream ($ahead ahead, $behind behind), so it was not pushed. Rebase onto $upstream, or push by hand." >&2
+  exit 0
+fi
+
+# No credential prompt: a commit made where nobody can answer one must not hang.
+if GIT_TERMINAL_PROMPT=0 git push --quiet "$remote" "HEAD:$merge"; then
+  echo "push hook: pushed $branch to $upstream ($ahead commit(s))"
+else
+  echo "push hook: the push failed (see above), so the commit is only local. Push it by hand once that is fixed." >&2
+fi
+exit 0

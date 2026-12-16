@@ -17,7 +17,8 @@ Building blocks and theory live in **[concepts/](concepts/)**.
 
 ```
 .claude/skills/   Claude Code skills for the workflow below
-.githooks/        commit message hooks, a pre-commit lint for the skills, and their sync to ~/.claude
+.githooks/        commit message hooks, a pre-commit lint for the skills, their sync to ~/.claude,
+                  and a push of every commit to its branch's upstream
 concepts/         notes on building blocks and theory, linked from the designs
 design-doc/       one folder per system: requirement.md, design.md, review.md, rfc.md + diagrams/
 evals/            tests for the skills: fixtures and routing cases (see evals/README.md)
@@ -45,7 +46,7 @@ Diagrams are Mermaid inside the docs: sequence and flow diagrams where the flow 
 ## Setup (once per clone)
 
 ```sh
-git config core.hooksPath .githooks   # turn on the hooks
+git config core.hooksPath .githooks   # turn on the hooks; every commit then pushes (git config hooks.autopush false to stop)
 scripts/sync-skills                   # install the skills for every project; commits on main keep them in step
 ```
 
