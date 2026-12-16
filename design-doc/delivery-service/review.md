@@ -63,3 +63,21 @@ Unaddressed:
 - R2-1, nit.
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+12/16/26 · design-doc/delivery-service/design.md · Focus: Appendix (Minor rivals, first bullet), Evidence (per-cell row)
+
+Summary: R2-1 is resolved. The per-cell rival's con no longer sets a worst-case hold against average demand: it now rests on the first lock's hold growing with order size, 30 ms for a 50-cell order against the chosen statement's 5 ms, which holds because one take statement acquires its locks in parallel whatever the order's size. The Evidence row matches, with its arithmetic unchanged, and no 33/s claim survives anywhere. The edits stay inside the two named sentences; the body is untouched.
+
+Objections: none.
+
+Closed: R2-1 resolved.
+
+Spot-checks:
+- 50 × 0.5 ms + 5 ms = 30 ms, against 5 ms | arithmetic | held
+- Chosen statement's 5 ms does not grow with cells (parallel acquisition) | Order Transaction and Evidence rows on the hold and parallel locks | held
+- Only the Appendix bullet and Evidence row differ from the rewrite | diff of design.rewritten.md and design.md | held
+- Body 1,500 of 1,500 words; Appendix 271 of 300; no dashes in the edits | spec's awk | held
+
+Verdict: approve
