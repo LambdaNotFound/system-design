@@ -43,6 +43,7 @@ CASES = {
     "concept-note-becomes-deck": "concepts/sliding-window-counter/deck/deck.md",
     "interview-deck-follows-interview-order": "design-doc/rate-limiter/deck/deck.md",
 }
+BINARY = {"deck_written", "over_budget"}
 # metric -> (better direction, absolute tolerance). A mean that moves the wrong way by more
 # than the tolerance, or by more than the baseline's own spread, whichever is larger, regresses.
 METRICS = {
@@ -150,7 +151,8 @@ def compare(current, baseline):
             b, c = base["metrics"].get(metric), now["metrics"].get(metric)
             if not b or not c:
                 continue
-            spread = b["max"] - b["min"]
+            # A 0-or-1 metric's spread is the whole range, so it would never regress: use its tolerance alone.
+            spread = 0.0 if metric in BINARY else b["max"] - b["min"]
             delta = c["mean"] - b["mean"]
             worse = -delta if better == "higher" else delta
             flag = ""
