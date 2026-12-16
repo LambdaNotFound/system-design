@@ -193,7 +193,7 @@ Four failure modes matter:
 - **A zone is lost.** Leases move to the surviving majority within seconds; acknowledged writes survive (NFR5); in-flight orders end `REFUSED` or `IN_DOUBT` (EC1).
 - **The store is slow, or a cell hot.** Orders are `REFUSED` at the deadline (NFR1), on a cell past about 200 orders/s (Open Question 1); copies go `STALE` at 29 s (EC3).
 - **A feed stops.** At 29 s its node fails readiness and drains; the feed resumes from its watermark.
-- **A clock drifts.** Past 1 s NFR2 breaks silently, so nodes fail readiness at 500 ms off.
+- **A clock drifts.** Past 1 s, NFR2 breaks silently, so nodes fail readiness at 500 ms off.
 
 Metrics that track:
 
@@ -248,7 +248,7 @@ impl Copy {
 
 **Minor rivals,** one line each.
 
-- **One decrement statement per cell, in key order.** Pro: no deadlocks. Con: a 50-cell order holds its first lock 50 × 0.5 ms = 25 ms longer, 30 ms in all: about 33 orders/s, under the hot cell's 35.
+- **One decrement statement per cell, in key order.** Pro: no deadlocks. Con: each later cell adds a 0.5 ms round trip to the first lock's hold, so a 50-cell order holds it 25 ms longer, 30 ms in all, against the chosen statement's 5 ms: a cell's ceiling falls as orders grow.
 - **PostgreSQL sharded by DC.** Pro: writes scale out. Con: orders span DCs (FR2), so each needs two-phase commit.
 - **`SERIALIZABLE` with whole-transaction retries.** Pro: no hand-written guard. Con: a concurrent write to a cell the plan read aborts the attempt even with stock left, refusing fillable orders.
 - **A cache sharded by item.** Pro: smaller nodes. Con: a query fans out to up to 100 shards, each still fed and age-checked.
@@ -278,7 +278,7 @@ impl Copy {
 | 6.6 GB per copy | NFR4: 100,000 items × 16,384 slots × 4 B = 6,553,600,000 B | inferred |
 | A cell's lock, as a waiter sees it, lasts 5 ms, so one cell takes about 200 orders/s | the take statement's end (1 round trip, since its writes are pipelined) + COMMIT (1 round trip + 1 consensus round) + the record's move from `STAGING` to `COMMITTED`, which a waiter on a heartbeating `STAGING` record waits for (1 consensus round): 2 × 0.5 ms + 2 × 2 ms = 5 ms; 1 / 5 ms = 200/s; both latencies none yet, measure in Task 1 | assumed |
 | Hot-cell demand is about 35 orders/s | NFR4 350 orders/s × a tenth sharing one nearest DC and wanting one item (assumed) = 35/s; none yet, measure from order logs per (DC, item) | assumed |
-| One statement per cell would cap a cell near 33 orders/s | a 50-cell order (FR2) issues 50 more statements after its first lock: 50 × 0.5 ms = 25 ms + 5 ms = 30 ms; 1 / 30 ms ≈ 33/s, under 35/s | assumed |
+| One statement per cell makes the first lock's hold grow with order size | a 50-cell order (FR2) issues 50 more statements after its first lock: 50 × 0.5 ms = 25 ms + 5 ms = 30 ms, against one statement's 5 ms | assumed |
 | One take statement acquires its cells' locks in parallel across ranges, not in key order | none yet; memory of DistSender splitting a batch by range and sending the parts in parallel; the Transaction Layer page says only that requests pass to `DistSender`. The design restarts on a deadlock either way | assumed |
 | One statement can decrement the planned cells, return the matched rows and insert the order | CockroachDB: UPDATE, https://docs.cockroachlabs.com/docs/stable/update, read 12/16/26 (`FROM table_ref`, `RETURNING`); CockroachDB: Common Table Expressions, https://docs.cockroachlabs.com/docs/stable/common-table-expressions, read 12/16/26 (data-modifying statements allowed in a top-level `WITH`). A `VALUES` list as the per-cell `n` source is not shown on either page | observed; `VALUES` assumed |
 | A deadlock between transactions aborts one at random with a 40001 error returned to the client; READ COMMITTED returns 40001 only in such limited cases | CockroachDB: Read Committed Transactions, read 12/16/26; CockroachDB: Transaction Layer, read 12/16/26 | observed |
@@ -313,6 +313,7 @@ impl Copy {
 
 - R0: first draft, an interview-sized redesign on the unchanged 12/07/26 brief: CockroachDB across three zones; deep dives on the Order Transaction and the Copy; 1,499 of 1,500 words.
 - R1: R1-1 to R1-5 accepted. The take is one guarded statement per attempt, and a miss or a deadlock's 40001 restarts the transaction instead of rolling back to a savepoint; the hold is 5 ms (200 orders/s) against a 35/s hot-cell demand; a Query fleet estimate (cores, feed rows, boot scan); the PostgreSQL rival steel-manned as v3 fixed; the API says which repeats replay. Paid for by moving the `dcs` table and the sharded-PostgreSQL rival to the Appendix, merging Coverage with Other writes, folding the hot-cell failure mode into the slow store, and trimming throughout. 1,500 of 1,500 words; Appendix 258 of 300. changes confirmed: R1-1, R1-2
+- editorial: adopted with corrections: R2-1 answered (Appendix, Minor rivals: the per-cell rival's con now kills it on the hold growing with order size, not 33/s against 35/s; Evidence: the per-cell row restated to match). The rewrite's only change, a comma in Failure Modes, held the meaning. 1,500 of 1,500 words; Appendix 271 of 300.
 
 ## Objection responses
 
@@ -323,3 +324,7 @@ impl Copy {
 - **R1-3 | accepted.** The rival is now v3 as fixed: one PostgreSQL primary with quorum standbys, whose watchdog fence and commit-ordered heartbeat held after Review 1 check 1. Its real advantage is a hold of one standby flush, 2.5 ms against this design's 5 ms. Its cost is Patroni, etcd, HAProxy, watchdogs and two relays, and v3's own failover estimate: orders refused for at least 25 s and every query `STALE` for about 9 s more, where CockroachDB fails a dead node's leases over within a few seconds (Replication Layer, read 12/16/26). Sharded PostgreSQL moved to the Appendix's minor rivals verbatim to pay for it. Sections: Alternatives (Store), Appendix, Evidence, References.
 - **R1-4 | accepted.** A Query fleet estimate now sizes it: 9 cores at peak (folded into Query reads: 87,500,000 cell reads/s at 100 ns each, assumed), so one 16-core node carries peak and three nodes, one per zone, survive a zone loss with one rolling; each feed carries at most 350 × 50 = 17,500 rows/s; a boot scans up to 10^9 rows × 50 B = 50 GB, about 8 minutes at 100 MB/s (assumed), so nodes roll one at a time. The Copy's Cons cite it. Sections: Estimates, Copy (Cons), Evidence.
 - **R1-5 | accepted.** The API now says a repeated key returns its committed result, and a repeat after `SHORT` or `REFUSED`, whose key row rolled back, runs again. Sections: API.
+
+### Round 2 (Unaddressed, answered at adoption)
+
+- **R2-1 | accepted.** The rival was killed by setting a worst-case hold (every order 50 cells, the hot cell first in key order) against average demand. Its con now rests on the hold growing with order size: each later cell adds a 0.5 ms round trip, so a 50-cell order holds the first lock 30 ms against the chosen statement's 5 ms. The 33/s against 35/s comparison is gone. Sections: Appendix (Minor rivals, first bullet), Evidence (the per-cell row).
