@@ -4,7 +4,7 @@
 Optimistic concurrency control, often called optimistic locking, lets a transaction read and compute without locking the data. Before its writes take effect, it checks that what it read still holds. If the check fails, it discards the work and retries. No lock is held while it computes.
 
 ## Why it matters
-Without a check, two buyers read `units = 1`, both write `units = 0`, and one unit is sold twice. A lock taken before the read prevents that, but a slow client holding it stalls every other buyer.
+Without a check, two buyers read `units = 1`, both write `units = 0`, and one unit is sold twice. A [lock taken before the read](two-phase-locking.md) prevents that, but a slow client holding it stalls every other buyer.
 
 Optimism removes the early lock. On a hot count, though, it turns waiting into failed attempts: in a flash sale, some buyers can run out of retries while stock remains.
 
