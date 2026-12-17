@@ -26,6 +26,8 @@ design-doc/<slug>/  requirement.md is the signed-off requirements; scoping.md is
                     diagrams/ holds its diagram sources (architecture.md is the Mermaid one);
                     deck/ holds its slides (deck.md; deck.pdf is a build output);
                     impl.md is the crate's plan and log; impl-review.md is the code review ledger
+trade-offs/         <a>-vs-<b>.md compares the alternatives for one decision in a design, with
+                    numbers, and ends in the decision taken; it links the design and its review
 drills/<slug>.md    the user's recall record for a note or a design; git-ignored, never committed
 src/                Cargo workspace; src/<slug>/ is one crate per system or concept
 README.md           index of all designs (status · started · code)

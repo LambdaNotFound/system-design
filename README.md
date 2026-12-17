@@ -24,6 +24,8 @@ design-doc/       one folder per system: requirement.md, design.md, review.md, r
 evals/            tests for the skills: fixtures and routing cases (see evals/README.md)
 scripts/          check-skills lints the skills; eval-skills runs their eval cases; sync-skills installs them
 src/              Rust workspace, one crate per system or concept
+trade-offs/       one note per design decision: the alternatives compared with numbers, and the
+                  decision taken
 ```
 
 ## Workflow
