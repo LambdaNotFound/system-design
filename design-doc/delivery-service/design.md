@@ -55,14 +55,14 @@ Orders take units from several DCs all or nothing, never oversell, and survive a
 
 - **Query reads.** 35,000 queries/s × 100 items × 25 covering DCs (assumed) = 87,500,000 cell reads/s, 9 cores at 100 ns each (assumed). So queries read in-memory copies, and one 16-core node carries peak.
 - **Copy size.** 100,000 items × 16,384 DC slots (10,000 with headroom) × 4 bytes = 6.6 GB. So each node holds it all.
-- **Query fleet.** A boot scans 10^9 rows (NFR4) × 50 B (assumed) = 50 GB, 8 minutes at 100 MB/s (assumed). So three nodes, one per zone, roll one at a time, and each feed carries at most 350 × 50 = 17,500 rows/s (FR2).
-- **Hot cell.** A waiter waits 2 round trips × 0.5 ms (take, COMMIT) + 2 consensus rounds × 2 ms (commit, record) = 5 ms (assumed): 200 orders/s, against 35/s if a tenth of peak orders (assumed) take one item from one DC. So no striping yet (Open Question 1).
+- **Query fleet.** A boot scans 10^9 rows (NFR4) × 50 B (assumed) = 50 GB, 8 minutes at 100 MB/s (assumed). So three nodes, one per zone, roll one at a time; each feed carries at most 350 × 50 = 17,500 rows/s (FR2).
+- **Hot cell.** A hold is 2 round trips × 0.5 ms + 2 consensus rounds × 2 ms = 5 ms, plus 0.5 ms and the queue per later DC: at worst 17 ms at 25 DCs (assumed), 29.5 ms behind a 60% busy cell (M/D/1). A tenth of peak orders, 35/s (assumed), saturates a 28 ms mean hold; stripe at 23 ms, 80% busy (Open Question 1).
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines a delivery service on CockroachDB, a Raft replica in each of three zones: an order takes its cells (one item's count at one DC, LLD1) in one transaction (NFR1) that two zones hold before returning (NFR5). Query nodes answer from in-memory copies whose changefeeds prove their age, failing at 29 s (EC3). NFR2 assumes clocks within 1 s; a cell takes about 200 orders/s (Open Questions 1, 3).
+This RFC defines a delivery service on CockroachDB, a Raft replica in each of three zones: an order takes its cells (one item's count at one DC, LLD1) in one transaction (NFR1) that two zones hold before returning (NFR5). Query nodes answer from in-memory copies whose changefeeds prove their age, failing at 29 s (EC3). It assumes clocks within 1 s (Open Question 3) and Open Question 1's hot-cell limits.
 
 Data takes these paths:
 
@@ -126,24 +126,22 @@ A missing row is 0; `dcs` and the order tables: Appendix.
 
 ### Order Transaction
 
-Order servers hold the DC directory by the Copy's feed and age rule (EC2). An order gets three `READ COMMITTED` attempts within a 900 ms deadline (NFR3):
+Order servers hold the DC directory as the Copy does (EC2). An order gets three `READ COMMITTED` attempts within a 900 ms deadline (NFR3):
 
 ```text
 1. key:  BEGIN; INSERT key row. Same key committed first: its order (EC1).
          Same key pending at the deadline: IN_DOUBT, never REFUSED.
 2. plan: SELECT candidate cells; fill items nearest first. Short: ROLLBACK, SHORT.
-3. take: one statement: units = units - n WHERE units >= n per planned
-         cell, and the order's rows. All matched: COMMIT, 201.
-         A miss, or a deadlock's 40001: ROLLBACK, 1.
+3. take: per DC in dc_id order, one statement: units = units - n
+         WHERE units >= n per cell, the last with the order's rows.
+         All matched: COMMIT, 201. A miss or 40001: ROLLBACK, 1.
 4. stop: third failure or deadline before COMMIT: ROLLBACK, REFUSED (NFR1).
          COMMIT unanswered: IN_DOUBT.
 ```
 
 **No overselling.** A decrement meeting a concurrent write is retried on the newest committed row, under its lock, the `CHECK` behind it (NFR1): [optimistic concurrency](../../concepts/optimistic-concurrency-control.md) on the business rule, so a rival sale forces a replan only when it leaves a cell short.
 
-**One statement, then restart.** One statement holds a cell 5 ms, one per cell far longer (Estimates, Appendix). Its locks come in parallel, so deadlocks happen; a failure restarts, since a savepoint rollback keeps locks.
-
-**Durable and fenced.** Commits need a Raft majority (NFR5), so a deposed leaseholder acknowledges nothing (NFR1).
+**Ordered DCs.** Each range locks its cells at once, when none conflicts; a DC usually fits one range, so ordered DCs form no cycle unless a split cuts a hot DC.
 
 ```mermaid
 sequenceDiagram
@@ -155,15 +153,18 @@ sequenceDiagram
     O->>S: begin, insert key row
     O->>S: select candidate cells
     O->>O: plan nearest first
-    O->>S: one statement, guarded decrements and order insert
-    S-->>O: every planned row matched
+    loop each planned DC, in dc_id order
+        O->>S: one statement, guarded decrements
+        S-->>O: every planned row matched
+    end
+    Note over O,S: the last statement also inserts the order
     O->>S: commit
     S->>S: replicate to a majority of zones
     S-->>O: committed
     O-->>C: 201 order
 ```
 
-**Pros:** all or nothing, no fencing code. **Cons:** locks span two consensus rounds, deadlocks cost attempts, and a third failure refuses a fillable order.
+**Pros:** all or nothing; commits need a Raft majority (NFR5), so a deposed leaseholder acknowledges nothing (NFR1). **Cons:** earlier DCs stay locked through later queues; a third failure refuses a fillable order, large ones most.
 
 ### Copy
 
@@ -192,13 +193,13 @@ sequenceDiagram
     Q-->>C: units and as_of
 ```
 
-**Concurrency.** One apply thread stores `AtomicU32` cells `Relaxed`, then the watermark `Release`; a query loads it `Acquire` first, so sees every change up to it. Item arrays are never freed (Appendix).
+**Concurrency.** One apply thread stores cells `Relaxed`, then the watermark `Release`; a query loads it `Acquire` first, so sees every change up to it.
 
-**Pros:** no network call per query; the store proves age. **Cons:** 6.6 GB a node, an 8-minute boot scan, a feed per node (Estimates).
+**Pros:** no network call per query; the store proves age. **Cons:** per node, 6.6 GB, an 8-minute boot scan and a feed (Estimates).
 
 ### Coverage and other writes
 
-A radius above 0 covers a location whose squared chord to the DC, on a 3,958.8-mile sphere, is within the radius's: exact, since chord grows with arc (FR1, FR4). `PUT /v1/dcs` upserts, a new DC taking the next free slot (FR4, EC2); a restock adds its key and units in one transaction (FR3, EC1).
+A radius above 0 covers a location whose squared chord to the DC is within the radius's, an exact great-circle test (FR1, FR4). `PUT /v1/dcs` upserts, a new DC taking the next free slot (FR4, EC2); a restock adds its key and units in one transaction (FR3, EC1).
 
 ## Alternatives Considered
 
@@ -206,13 +207,13 @@ A radius above 0 covers a location whose squared chord to the DC, on a 3,958.8-m
 
 **Chosen:** CockroachDB across three zones, committing on a majority.
 
-- **One PostgreSQL primary with quorum standbys,** delivery-service v3. Pro: a lock waits on one standby flush, half this hold, and v3 fenced the primary and proved feed age (NFR1, NFR5, EC3). Con: Patroni, etcd, HAProxy, watchdogs and two relays, and each failover refuses orders 25 s or more and fails queries about 9 s more; CockroachDB moves a dead node's leases within seconds.
+- **PostgreSQL with quorum standbys (delivery-service v3).** Pro: a 2.5 ms standby flush per lock, with v3's fence and feed-age proof (NFR1, NFR5, EC3). Con: Patroni, etcd, HAProxy, watchdogs and two relays, and failovers refusing orders 25 s or more, queries 9 s more, against seconds on CockroachDB.
 
 ### Order Transaction
 
-**Chosen:** An unlocked plan, then one guarded statement, three attempts.
+**Chosen:** An unlocked plan, then one guarded statement per DC in order, three attempts.
 
-- **Lock every candidate cell first.** Pro: one plan, no refusals. Con: locking an item at about 25 DCs to use one or two serializes a popular item across a metro.
+- **One statement for every cell.** Pro: no round trip per later DC. Con: parallel range locks let shared cells deadlock, each found after 100 ms: a quarter deadlocking holds a hot cell 30 ms before queues, against 17 ms.
 
 ### Query path
 
@@ -225,18 +226,18 @@ A radius above 0 covers a location whose squared chord to the DC, on a 3,958.8-m
 Four failure modes matter:
 
 - **A zone is lost.** Leases move to the surviving majority within seconds; acknowledged writes survive (NFR5); in-flight orders end `REFUSED` or `IN_DOUBT` (EC1).
-- **The store is slow, or a cell hot.** Orders are `REFUSED` at the deadline (NFR1), on a cell past about 200 orders/s (Open Question 1); copies go `STALE` at 29 s (EC3).
+- **The store is slow, or a cell hot.** Orders are `REFUSED` at the deadline (NFR1, Open Question 1); copies go `STALE` at 29 s (EC3).
 - **A feed stops.** At 29 s its node fails readiness and drains; the feed resumes from its watermark.
 - **A clock drifts.** Past 1 s, NFR2 breaks silently, so nodes fail readiness at 500 ms off.
 
 Metrics that track:
 
-- p99 latency and errors per call, and orders by outcome.
+- p99 latency and errors per call; orders by outcome and size; 40001 restarts per DC.
 - Copy age, lock waits and clock offset per node.
 
 ## Open Questions
 
-1. **Does a cell's hold stay near 5 ms?** Current design: assumed, until Task 1 measures it; if not, hot cells split into stripes.
+1. **Do hot cells stay under 23 ms mean holds and 6% deadlocks?** Current design: assumed, until Task 1 measures both. Past 23 ms, stripes; past 6%, a split DC takes one statement per cell.
 2. **How long are keys kept?** Current design: assumed 24 hours. A retry after its key expires orders twice.
 3. **Are clocks within 1 s of the store's?** Current design: assumed, by NTP. If not, the threshold drops by the skew.
 
@@ -282,7 +283,8 @@ impl Copy {
 
 **Minor rivals,** one line each.
 
-- **One decrement statement per cell, in key order.** Pro: no deadlocks. Con: each later cell adds a 0.5 ms round trip to the first lock's hold, so a 50-cell order holds it 25 ms longer, 30 ms in all, against the chosen statement's 5 ms: a cell's ceiling falls as orders grow.
+- **Lock every candidate cell first.** Pro: one plan, no refusals. Con: locking an item at 25 DCs to use one or two serializes it across a metro.
+- **One statement per cell, in key order.** Pro: no deadlocks, even in a split DC. Con: each later cell adds a 0.5 ms round trip, so a 50-cell order holds its first lock 30 ms, against 17 ms for 25 DCs.
 - **PostgreSQL sharded by DC.** Pro: writes scale out. Con: orders span DCs (FR2), so each needs two-phase commit.
 - **`SERIALIZABLE` with whole-transaction retries.** Pro: no hand-written guard. Con: a concurrent write to a cell the plan read aborts the attempt even with stock left, refusing fillable orders.
 - **A cache sharded by item.** Pro: smaller nodes. Con: a query fans out to up to 100 shards, each still fed and age-checked.
@@ -300,6 +302,9 @@ impl Copy {
 - [CockroachDB: Configure Replication Zones](https://docs.cockroachlabs.com/docs/stable/configure-replication-zones), three replicas spread across localities.
 - [CockroachDB: Common Errors](https://docs.cockroachlabs.com/docs/stable/common-errors), the ambiguous commit result.
 - [Optimistic concurrency control](../../concepts/optimistic-concurrency-control.md), the concept note on guarded decrements.
+- [CockroachDB: `lock_table_waiter.go`](https://github.com/cockroachdb/cockroach/blob/11147ab57483aac4cbd8bf18193ff0492f409db6/pkg/kv/kvserver/concurrency/lock_table_waiter.go), the 100 ms wait before a deadlock push.
+- [CockroachDB: `concurrency_control.go`](https://github.com/cockroachdb/cockroach/blob/11147ab57483aac4cbd8bf18193ff0492f409db6/pkg/kv/kvserver/concurrency/concurrency_control.go), a request waiting with latches dropped and locking at evaluation.
+- [CockroachDB: Load-Based Splitting](https://docs.cockroachlabs.com/docs/stable/load-based-splitting), split keys chosen by load, which can cut a hot DC.
 
 <!-- loop state below: not part of the RFC -->
 
@@ -310,10 +315,21 @@ impl Copy {
 | Queries outnumber orders 100 to 1 | NFR4 (100 queries per order, assumed) | assumed |
 | 87,500,000 cell reads/s at peak | NFR4: 35,000 queries/s × 100 items (FR1) × 25 covering DCs; 25 DCs a location is v2 NFR7, moved to Estimates by scoping 2.4 | assumed |
 | 6.6 GB per copy | NFR4: 100,000 items × 16,384 slots × 4 B = 6,553,600,000 B | inferred |
-| A cell's lock, as a waiter sees it, lasts 5 ms, so one cell takes about 200 orders/s | the take statement's end (1 round trip, since its writes are pipelined) + COMMIT (1 round trip + 1 consensus round) + the record's move from `STAGING` to `COMMITTED`, which a waiter on a heartbeating `STAGING` record waits for (1 consensus round): 2 × 0.5 ms + 2 × 2 ms = 5 ms; 1 / 5 ms = 200/s; both latencies none yet, measure in Task 1 | assumed |
+| A cell's lock, as a waiter sees it, lasts 5 ms, plus 0.5 ms and the queue at each later DC | the last take statement's end (1 round trip, since its writes are pipelined) + COMMIT (1 round trip + 1 consensus round) + the record's move from `STAGING` to `COMMITTED`, which a waiter on a heartbeating `STAGING` record waits for (1 consensus round): 2 × 0.5 ms + 2 × 2 ms = 5 ms; a cell in the first of d DCs also waits d - 1 later statements of 1 round trip each, and keeps its lock while any of them queues, since a transaction holds its locks to commit; at d = 25 with no queue: 5 + 24 × 0.5 = 17 ms; an order at one DC waits with latches dropped and no cell locked (the `concurrency_control.go` row), so it adds no queue to anyone's hold; both latencies none yet, measure in Task 1 | assumed |
+| A later DC's busy cell adds about 12.5 ms: a worst-case order, 25 DCs with a busy cell later, holds its first cell 29.5 ms, against 17 ms before queues; a cell's mean hold averages over orders that mostly touch fewer DCs | M/D/1 mean queue wait W = ρ S / (2 (1 - ρ)) (Pollaczek-Khinchine with fixed service; memory, and Poisson arrivals assumed): a later cell at the 35/s demand row with a 17 ms hold has ρ = 35 × 0.017 = 0.595, so W = 0.595 × 17 / (2 × 0.405) = 12.5 ms; 17 + 12.5 = 29.5 ms; 1 / 29.5 ms = 33.9/s, under 35/s. Both inputs are worst cases (25 DCs, the hot cell first, a second hot cell later); none yet, measure holds per cell in Task 1. The term is common to the one-statement rival, which holds the ranges it has locked while it waits at others | assumed |
+| A hot cell saturates at a 28 ms mean hold, so Open Question 1 stripes when a cell's mean hold, not one order's, passes 23 ms, 80% busy, where queue waits still fit the deadline | 1 / 35 s = 28.6 ms, from the hot-cell demand row; with the M/D/1 wait above, a 28 ms hold is 35 × 0.028 = 98% busy and waits 0.98 × 28 / (2 × 0.02) = 686 ms on average, most of the 900 ms deadline (NFR3), while 80% busy (a chosen threshold) is 0.8 / 35 s = 22.9 ms, about 23 ms, and waits 0.8 × 22.9 / (2 × 0.2) = 46 ms; 1 / 5 ms = 200/s at one DC | assumed |
 | Hot-cell demand is about 35 orders/s | NFR4 350 orders/s × a tenth sharing one nearest DC and wanting one item (assumed) = 35/s; none yet, measure from order logs per (DC, item) | assumed |
-| One statement per cell makes the first lock's hold grow with order size | a 50-cell order (FR2) issues 50 more statements after its first lock: 50 × 0.5 ms = 25 ms + 5 ms = 30 ms, against one statement's 5 ms | assumed |
-| One take statement acquires its cells' locks in parallel across ranges, not in key order | none yet; memory of DistSender splitting a batch by range and sending the parts in parallel; the Transaction Layer page says only that requests pass to `DistSender`. The design restarts on a deadlock either way | assumed |
+| An order takes from at most 25 DCs | the plan draws each item from covering DCs only (FR2), 25 a location (assumed, the Query reads row); nearest-first filling makes most orders touch fewer; none yet, measure from order logs | assumed |
+| One statement per cell makes the first lock's hold grow with cells, not DCs | a 50-cell order (FR2) issues 50 more statements after its first lock: 50 × 0.5 ms = 25 ms + 5 ms = 30 ms, against 17 ms for one statement per DC at 25 DCs | assumed |
+| One statement for every cell acquires its cells' locks in parallel across ranges, not in key order, so two such orders can deadlock | none yet; memory of DistSender splitting a batch by range and sending the parts in parallel; the Transaction Layer page says only that requests pass to `DistSender`. The chosen per-DC order needs no such assumption across DCs: each DC's statement returns before the next is sent | assumed |
+| A waiter blocked on a lock pushes its holder, starting deadlock detection, only after a 100 ms delay, unless a priority or wait policy lets it push at once | `kv.lock_table.deadlock_detection_push_delay`, default `100*time.Millisecond`, "the delay before pushing in order to detect dependency cycles between transactions": CockroachDB `lock_table_waiter.go`, https://github.com/cockroachdb/cockroach/blob/11147ab57483aac4cbd8bf18193ff0492f409db6/pkg/kv/kvserver/concurrency/lock_table_waiter.go, read 12/16/26 | observed |
+| A request on one range waits for every conflicting lock with its latches dropped, then evaluates and writes its own locks during evaluation, so it holds none of that request's locks while it waits, and locks the range's cells together | CockroachDB `concurrency_control.go`, https://github.com/cockroachdb/cockroach/blob/11147ab57483aac4cbd8bf18193ff0492f409db6/pkg/kv/kvserver/concurrency/concurrency_control.go, read 12/16/26 ("the request enters the corresponding lockWaitQueue and its latches are dropped"; "observes no conflicting locks ... can proceed to evaluate"; "During evaluation, the request may insert ... locks") | observed; "holds none while waiting" inferred |
+| Statements per DC in `dc_id` order form no wait cycle when each DC's cells share a range | inferred: a transaction waits only inside its current DC's statement, holding locks in earlier DCs only, and a range locks its cells together (row above), so every wait edge points from a DC to a later one or to the same DC's holder, which waits only on later DCs; key rows join no cycle (a same-key attempt waits holding nothing), nor do restocks (key row, then one cell; orders never touch restock keys) | inferred |
+| A DC usually fits one range; a split can still cut one, a hot one by load | 100,000 items × 50 B (assumed, Query fleet) = 5 MB a DC, against ranges merged below 128 MiB and split at 512 MiB (CockroachDB: Configure Replication Zones, read 12/16/26): at most 50 GB / 128 MiB = 373 size boundaries, so at most 373 of 10,000 DCs straddle one; load-based splitting picks keys from per-key load, not table prefixes (CockroachDB: Load-Based Splitting, https://docs.cockroachlabs.com/docs/stable/load-based-splitting, read 12/16/26) | assumed (50 B); boundary count inferred |
+| One statement for every cell holds a hot cell 30 ms if a quarter of its orders deadlock, against 17 ms for the chosen take at 25 DCs, both before queues | 5 ms + 0.25 × 100 ms (the push delay above) = 30 ms; chosen 5 + 24 × 0.5 = 17 ms (the hold row); the queue term is left out of both, since both pay it (the queue row); the deadlock rate is none yet | assumed |
+| Open Question 1 switches a DC to one statement per cell past 6% of its orders deadlocking | each deadlock holds the waiting orders' cells 100 ms (the push delay above), so a fraction p of a cell's orders deadlocking adds p × 100 ms to its mean hold; the 23 ms trigger less the 17 ms worst-case hold leaves 6 ms, and 6 ms / 100 ms = 6%; the DC's 40001 rate stands in for its hot cell's; none yet, measure 40001 restarts per DC in Task 1 | assumed |
+| One statement per cell inside a split DC leaves no wait cycle | inferred: cells then lock one at a time in `item_id` order within `dc_id` order, which is the `counts` primary key order, so every wait edge points to a later key; the per-cell rival in the Appendix prices it at 0.5 ms per later cell | inferred |
+| Restarts gain no priority, and a large order is refused most often | each attempt is a new transaction (step 1 BEGIN), and a transaction's priority is `NORMAL` by default (CockroachDB: Transactions, https://docs.cockroachlabs.com/docs/stable/transactions, read 12/16/26); a miss needs only one of an order's cells to go short between plan and take, so an order with more cells misses more often; priority would not prevent a miss, which is stock genuinely taken, only which side a split DC's deadlock aborts | observed (`NORMAL` default); rest inferred |
 | One statement can decrement the planned cells, return the matched rows and insert the order | CockroachDB: UPDATE, https://docs.cockroachlabs.com/docs/stable/update, read 12/16/26 (`FROM table_ref`, `RETURNING`); CockroachDB: Common Table Expressions, https://docs.cockroachlabs.com/docs/stable/common-table-expressions, read 12/16/26 (data-modifying statements allowed in a top-level `WITH`). A `VALUES` list as the per-cell `n` source is not shown on either page | observed; `VALUES` assumed |
 | A deadlock between transactions aborts one at random with a 40001 error returned to the client; READ COMMITTED returns 40001 only in such limited cases | CockroachDB: Read Committed Transactions, read 12/16/26; CockroachDB: Transaction Layer, read 12/16/26 | observed |
 | CockroachDB keeps row locks on `ROLLBACK TO SAVEPOINT`, unlike PostgreSQL | CockroachDB: SAVEPOINT, https://docs.cockroachlabs.com/docs/stable/savepoint, read 12/16/26 | observed |
@@ -349,6 +365,9 @@ impl Copy {
 - R1: R1-1 to R1-5 accepted. The take is one guarded statement per attempt, and a miss or a deadlock's 40001 restarts the transaction instead of rolling back to a savepoint; the hold is 5 ms (200 orders/s) against a 35/s hot-cell demand; a Query fleet estimate (cores, feed rows, boot scan); the PostgreSQL rival steel-manned as v3 fixed; the API says which repeats replay. Paid for by moving the `dcs` table and the sharded-PostgreSQL rival to the Appendix, merging Coverage with Other writes, folding the hot-cell failure mode into the slow store, and trimming throughout. 1,500 of 1,500 words; Appendix 258 of 300. changes confirmed: R1-1, R1-2
 - editorial: adopted with corrections: R2-1 answered (Appendix, Minor rivals: the per-cell rival's con now kills it on the hold growing with order size, not 33/s against 35/s; Evidence: the per-cell row restated to match). The rewrite's only change, a comma in Failure Modes, held the meaning. 1,500 of 1,500 words; Appendix 271 of 300.
 - diagram: embedded (Mermaid, from diagrams/architecture.md); the `*Diagram:` line replaced by a one-sentence lead-in, the block verbatim and a two-item legend (colors, one range for all). 1,500 of 1,500 words; Appendix 271 of 300.
+- V1.1: V1-1 and V1-2 accepted: the take is one guarded statement per DC in `dc_id` order, so ordered DCs, each usually one range locked together, leave no deadlock cycle; the hold is 5 ms plus 0.5 ms per later DC, 59 to 200 orders/s against 35/s; the parallel one-statement take moved to Alternatives with its 100 ms deadlock cost. Sections edited: Estimates (Hot cell), Overview, Order Transaction (intro line trimmed, step 3, Ordered DCs, sequence diagram, Durable and fenced folded into Pros and Cons), Alternatives (Store, Order Transaction), Failure Modes (slow store), Open Questions (1), Appendix (Minor rivals), References, Evidence. 1,500 of 1,500 words; Appendix 288 of 300. changes confirmed: V1-1, V1-2
+- V1.2: V1.1-1 and V1.1-2 accepted: a cell's hold adds the queue at each later DC, held behind the earlier DCs' locks, 29.5 ms at 25 DCs behind a 60% busy cell (M/D/1), and a one-DC order adds none; striping fires at 23 ms (80% busy), below the 28 ms where a cell falls under its 35/s demand and queue waits near the deadline. Sections edited: Estimates (Hot cell), Overview (last sentence), Order Transaction (Cons), Alternatives (Order Transaction, the one-statement rival's Pro), Open Questions (1), Evidence (the hold row; new queue and trigger rows). 1,500 of 1,500 words; Appendix 288 of 300.
+- V1.3: V1.2-1, V1.2-2, V1-3 and V1-4 accepted, and the Store rival reshaped to the spec's bullet form (check_rfc.py: 0 errors, 0 warnings). 29.5 ms is labeled one worst-case order and the trigger a cell's mean hold; the one-statement rival is compared at 30 ms against 17 ms, both before queues; large-order refusals are a named cost, since restarts start at NORMAL priority; Metrics count 40001 restarts per DC and orders by size; Open Question 1 adds a 6% deadlock trigger, past which a split DC takes one statement per cell. Paid for by trimming the Store rival, the Overview's last sentence (its numbers now in Open Question 1), the Copy's Concurrency (the `AtomicU32` type and never-freed arrays, both in the Appendix sketch) and Cons, the Coverage chord sentence (the sphere radius and exactness reason, kept in Evidence), and a conjunction in Query fleet. Sections edited: Estimates (Query fleet, Hot cell), Overview (last sentence), Order Transaction (Cons), Copy (Concurrency, Cons), Coverage and other writes, Alternatives (Store, Order Transaction), Failure Modes (Metrics), Open Questions (1), Evidence (the queue, trigger and rival rows; new deadlock-trigger, per-cell and priority rows). 1,500 of 1,500 words; Appendix 288 of 300. changes confirmed: none (the per-cell take for a split DC is a contingency in Open Question 1, not today's flow)
 
 ## Objection responses
 
@@ -363,3 +382,21 @@ impl Copy {
 ### Round 2 (Unaddressed, answered at adoption)
 
 - **R2-1 | accepted.** The rival was killed by setting a worst-case hold (every order 50 cells, the hot cell first in key order) against average demand. Its con now rests on the hold growing with order size: each later cell adds a 0.5 ms round trip, so a 50-cell order holds the first lock 30 ms against the chosen statement's 5 ms. The 33/s against 35/s comparison is gone. Sections: Appendix (Minor rivals, first bullet), Evidence (the per-cell row).
+
+### Review 1 (pass 1: V1-1, V1-2)
+
+- **V1-1 | accepted.** The objection holds: the take locked its cells in parallel, so it expected deadlocks, and CockroachDB's waiter pushes for deadlock detection only after 100 ms (`lock_table_waiter.go`, read 12/16/26), 20 times the 5 ms hold; the hot-cell bound priced none of that. The fix removes the cycles rather than sizing them (the objection's second option, the one V1-2 names): the take is one guarded statement per planned DC, in `dc_id` order. A range waits for every conflicting lock with its latches dropped and writes its locks at evaluation (`concurrency_control.go`, read 12/16/26), so a DC whose cells share a range is locked together, and ordered DCs leave no wait cycle; key rows and restocks join none. The Hot cell estimate now adds 0.5 ms per later DC: 17 ms at 25 DCs (assumed), 59 to 200 orders/s, still above the 35/s demand. The residual is stated: a range split that cuts a hot DC can still deadlock inside it (at most 373 of 10,000 DCs straddle a size boundary, and load-based splitting picks keys by load), detected after 100 ms and restarted as before. The parallel statement moves to Alternatives with its real advantage, a 5 ms hold at any size, and its arithmetic: a quarter of a hot cell's orders deadlocking gives 5 + 0.25 × 100 = 30 ms, 33 orders/s. Sections: Estimates (Hot cell), Overview, Order Transaction (step 3, "Ordered DCs", sequence diagram, Pros and Cons), Alternatives (Order Transaction), Failure Modes, Open Question 1, Evidence, References.
+- **V1-2 | accepted.** The per-DC rival was the stronger shape, and it is now the chosen one, answering both questions the objection asks. How many DCs an order touches: at most the covering DCs, 25 (assumed), and nearest-first filling makes most touch fewer; each later DC adds one round trip to the first DC's hold, not one per cell. Whether one DC's cells lock atomically: yes when they share a range, which a 5 MB DC (assumed 50 B a row) usually does, against 128 to 512 MiB ranges; no when a split cuts the DC, which is the stated residual. The per-cell rival stays in the Appendix, its con now set against 17 ms at 25 DCs: the hold grows with cells, not DCs. To fit the budget the body's "Lock every candidate cell first" rival moved to the Appendix's minor rivals, the "Durable and fenced" paragraph folded into the deep dive's Pros, the savepoint reason moved to the SAVEPOINT reference line and Evidence, and the Store rival's "half this hold" became "2.5 ms", which stays true now the hold varies. Sections: as V1-1, plus Alternatives (Store), Appendix (Minor rivals).
+
+### Review 1 (pass 2: V1.1-1, V1.1-2)
+
+- **V1.1-1 | accepted.** The objection holds: a transaction keeps every lock to commit, so a cell in an early DC stays locked while the order queues at a later DC's busy cell, and the 17 ms hold counted the later DCs' round trips but none of their queues. The Hot cell estimate now adds the queue: at 25 DCs (assumed), a later cell held 17 ms at the 35/s demand is 35 × 0.017 = 60% busy, and its M/D/1 mean wait, 0.595 × 17 / (2 × 0.405) = 12.5 ms, makes the first cell's hold 29.5 ms, 33.9 orders/s, under demand, as the objection computed. When it matters: only for an order spanning DCs that meets a busy cell after its first DC. An order at one DC waits in one statement with its latches dropped and no cell locked (`concurrency_control.go`), so it adds no queue to anyone's hold. The Cons now name the cost: earlier DCs stay locked through later queues. The term is not ordered locking's alone: the one-statement rival also holds the ranges it has locked while it waits at others, so its Pro changed from "a 5 ms hold at any size" to "no round trip per later DC", and its con, the 100 ms deadlock term, stands. The Appendix per-cell rival's "30 ms against 17 ms" compares round-trip terms both shapes pay alike, and stays. Sections: Estimates (Hot cell), Order Transaction (Cons), Alternatives (Order Transaction, the rival's Pro), Evidence (the hold row, a new queue row).
+- **V1.1-2 | accepted.** The 17 ms trigger was a hold where a cell still takes 59/s, so it said nothing about demand. The trigger is now set from demand, below the hold where a cell falls under it: 1 / 35 s = 28.6 ms saturates a cell, but at that hold an M/D/1 queue is 98% busy and waits 0.98 × 28 / (2 × 0.02) = 686 ms on average, most of the 900 ms deadline (NFR3), so a trigger at saturation would let fillable orders be refused before it fired. Open Question 1 stripes at 80% busy (a chosen threshold), 0.8 / 35 s = 23 ms, where the mean wait is 46 ms. The Overview, which said a cell takes 59 to 200 orders/s, now names the 23 ms hold as what the design assumes. Sections: Estimates (Hot cell), Overview (last sentence), Open Questions (1), Evidence (a new trigger row).
+
+### Review 1 (pass 3: V1.2-1, V1.2-2, V1-3, V1-4)
+
+- **V1.2-1 | accepted.** The objection holds: Estimates set 29.5 ms beside the 28 ms saturation and 23 ms trigger as if it were the cell's hold. The Hot cell bullet now reads "at worst 17 ms at 25 DCs (assumed), 29.5 ms behind a 60% busy cell", so 29.5 ms is one worst-case order, and the saturation point is "a 28 ms mean hold"; Open Question 1 asks about "23 ms mean holds", so the trigger tests a cell's mean over its orders, most of which touch fewer DCs. Sections: Estimates (Hot cell), Open Questions (1), Evidence (the queue and trigger rows).
+- **V1.2-2 | accepted.** Both sides now leave the queue out, since both pay it (the one-statement rival holds the ranges it has locked while it waits at others, V1.1-1): the rival's con reads "a quarter deadlocking holds a hot cell 30 ms before queues, against 17 ms", and Estimates now states the chosen take's 17 ms before queues at 25 DCs. The 33/s figure is gone. Sections: Alternatives (Order Transaction), Estimates (Hot cell), Evidence (the rival row).
+- **V1-3 | accepted.** Restarts don't keep priority: each attempt is a new transaction, at the default `NORMAL` priority (CockroachDB: Transactions, read 12/16/26). Priority would change little here, which is why the fix names the cost rather than adding a mechanism. Since V1.1 ordered the DCs, deadlocks happen only inside a split DC, so most restarts are misses, and a miss is stock really taken between plan and take, which priority doesn't prevent; it would only pick which side a split DC's deadlock aborts. A 50-cell order is still the likeliest to miss three times, since any one of its cells going short forces a restart. The Order Transaction's Cons now say a third failure refuses a fillable order, "large ones most", and Metrics count orders by size as well as outcome, so the cost is visible. Sections: Order Transaction (Cons), Failure Modes (Metrics), Evidence (a new row).
+- **V1-4 | accepted.** Metrics now count 40001 restarts per DC, separate from orders by outcome, so deadlock thrash no longer shows only as refusals. Per DC rather than per cell: under ordered DCs a 40001 comes only from a split DC, so the DC locates it, and a per-cell series over 10^9 cells is not a metric anyone can keep. Open Question 1 gains the deadlock-rate trigger: past 6% of a DC's orders, that split DC takes one statement per cell, in `counts` key order, which leaves no cycle (the Appendix's per-cell rival prices it). The 6% comes from the hold budget: each deadlock holds cells 100 ms, and the 6 ms between the 17 ms worst-case hold and the 23 ms trigger allows 6 ms / 100 ms = 6%. Task 1's "hot-cell benchmark" stays, and Open Question 1 now says Task 1 measures both holds and deadlocks. Sections: Failure Modes (Metrics), Open Questions (1), Overview (last sentence), Evidence (two new rows).
+- **Store rival shape | done.** The bold name ended in a comma, so `check_rfc.py` found no `**<Name>.** Pro: … Con: …` bullet. It now reads `**PostgreSQL with quorum standbys (delivery-service v3).** Pro: … Con: …`, with the same Pro and Con trimmed to pay for the fixes above, and the script reports 0 errors and 0 warnings on the export. Sections: Alternatives (Store).

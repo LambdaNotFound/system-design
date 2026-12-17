@@ -81,3 +81,108 @@ Spot-checks:
 - Body 1,500 of 1,500 words; Appendix 271 of 300; no dashes in the edits | spec's awk | held
 
 Verdict: approve
+
+## Review 1
+
+12/16/26 | design-doc/delivery-service/design.md | Focus: deadlock cost on hot cells
+
+Summary: The hot-cell bound ignores the deadlocks the design expects. Detection starts only after 100 ms, so each deadlock stalls both orders' cells and their queues 20 times the 5 ms hold. At one deadlock per four orders, 200 orders/s falls under 35/s and fillable orders are refused. Nothing outside the focus blocks.
+
+Derivation:
+- An order takes several (DC, item) cells in one atomic step (FR2, NFR1, LLD1).
+- Orders locking shared cells in different orders can deadlock; a canonical order removes cycles, retry only bounds them.
+- A hot cell's ceiling is one over its hold, and every wait inside the transaction lengthens the hold.
+
+Objections:
+V1-1 | blocking | The 5 ms hold behind 200 orders/s omits the deadlocks the take expects: a waiter pushes only after 100 ms, so each deadlock holds both orders' cells and queues 20 times longer. | Size the deadlock term in the hot-cell estimate, or remove cycles with a canonical lock order.
+V1-2 | should-fix | Ordered locking is killed only as one statement per cell. Its advocate would take one guarded statement per DC in dc_id order: one round trip per extra DC, not per cell, and no cycle. | Answer that rival: how many DCs an order touches, and whether one DC's cells lock atomically.
+V1-3 | should-fix | Each restart is a fresh transaction with no priority carried, so a 50-cell order, in the most cycles, can lose all three attempts; the cited concept note warns large orders starve this way. | Say whether retries keep priority, or name large-order refusals as a cost.
+V1-4 | should-fix | Open Question 1 and Task 1 measure only the hold, and the metrics don't separate deadlock restarts from stock misses, so deadlock thrash shows only as rising refusals. | Count 40001 restarts per cell; give Open Question 1 a deadlock-rate trigger.
+
+Strong: One guarded statement with whole-transaction restart keeps NFR1 without fencing code and frees every lock on failure.
+
+Spot-checks:
+- 100 ms wait before a deadlock push | CockroachDB `lock_table_waiter.go`, read 12/16/26 | supports V1-1
+- Deadlock randomly aborts one, 40001 | Transaction Layer, Read Committed | held
+- One statement locks ranges in parallel | Transaction Layer, silent | unchecked, labeled assumed
+- 1/35 s = 28.6 ms = 5 + 0.24 x 100 ms | arithmetic | held
+- Large transactions starve; global order avoids deadlocks | concept note, Trade-offs | held, against the take
+- Rows verbatim; body 1,500; Appendix 271 | brief diff, spec's awk | held
+
+Verdict: does-not-hold
+
+## Review 1 check 1
+
+12/16/26 · design-doc/delivery-service/design.md · Focus: V1-1, V1-2 (V1.1)
+
+Summary: V1-1 and V1-2 close: DCs locked in `dc_id` order form no cycle, and the split-DC residual is stated. The new hold omits ordered locking's own cost, waiting at later DCs while holding earlier ones.
+
+Objections:
+V1.1-1 | should-fix | Ordered locking keeps earlier DCs' cells locked while the order queues at later ones. The 17 ms hold omits that wait, about 12 ms at a 60% busy hot cell: 29 ms, under 35/s. | Add the queueing at later DCs to the hold and the Cons, or say when it matters.
+V1.1-2 | nit | Open Question 1 stripes once the hold passes 17 ms, but at 17 ms a cell still takes 59/s. Demand only breaks it near 1/35 s, about 28 ms. | Set the trigger at the hold where a cell falls under demand.
+
+Closed: V1-1 resolved, V1-2 resolved.
+
+Spot-checks:
+- Latches dropped while waiting; locks at evaluation | `concurrency_control.go`, read 12/16/26 | held
+- Per-key load picks split keys | Load-Based Splitting | held
+- 17 ms; 372.5; 33/s; 12.5 ms M/D/1 | arithmetic | held
+- No cycle across ordered DCs | own wait-edge walk | held
+- Diff inside named sections | design.pre-V1.md | held
+- Rows; 1,500 words; Appendix 288 | spec's awk | held
+- Per-DC loop diagram | rendered, viewed | held
+
+Verdict: revise
+
+## Review 1 check 2
+
+12/16/26 · design-doc/delivery-service/design.md · Focus: V1.1-1, V1.1-2 (V1.2)
+
+Summary: Both close. The hold adds the later-DC queue (29.5 ms worst case), the Cons name it, and striping fires at 23 ms, below the 28 ms saturation. Open: the body never calls 29.5 ms a worst case, so it reads as past saturation.
+
+Objections:
+V1.2-1 | should-fix | Estimates call 29.5 ms "a hold" beside 28 ms saturation and the 23 ms trigger, so the design's own number says stripe now; only Evidence says it is one worst-case order. | Label 29.5 ms a worst-case order in the body; say the trigger tests a cell's mean hold.
+V1.2-2 | nit | The rival's kill, 33/s, prices no queue; the chosen 29.5 ms does (33.9/s). | Compare both with the queue term, or both without.
+
+Closed: V1.1-1 resolved, V1.1-2 resolved.
+
+Spot-checks:
+- 12.5, 29.5, 28.6, 686, 22.9, 46 ms | arithmetic, M/D/1 | held
+- Diff inside named sections | design.pre-V1.md (passes 1 and 2) | held
+- Rows; 1,500 words; Appendix 288; no dashes | spec's awk | held
+
+Residual risks:
+- Hot-cell mean hold past 23 ms | Task 1 or order logs measure it.
+- Split hot DC deadlocks, 100 ms each | 40001 restarts on one DC rising.
+
+Unaddressed:
+- V1.2-1, should-fix; V1.2-2, nit; V1-3, V1-4, left open by the user.
+
+Verdict: approve-with-risks
+
+## Review 1 check 3
+
+12/16/26 · design-doc/delivery-service/design.md · Focus: V1.2-1, V1.2-2, V1-3, V1-4, Store rival bullet (V1.3)
+
+Summary: All four close and the Store rival parses. 17 and 29.5 ms are worst-case orders, 28 ms a mean hold; the rival is priced before queues on both sides; large-order refusals are a named cost; 40001 restarts per DC feed a 6% trigger. Nothing new opens.
+
+Objections: none.
+
+Closed: V1.2-1 resolved, V1.2-2 resolved, V1-3 resolved, V1-4 resolved.
+
+Spot-checks:
+- Default priority `NORMAL` | CockroachDB Transactions, read 12/16/26 | held
+- 23 - 17 = 6 ms, 6 / 100 = 6%; 5 + 24 x 0.5 = 17; 5 + 0.25 x 100 = 30 | arithmetic | held
+- Pass 3 edits only in its named sections | diff of rfc.md (pass 2 export) and design.md | held
+- Per-cell fallback in a split DC is acyclic | `counts` key order, own wait-edge walk | held
+- Rows verbatim; 1,500 of 1,500; Appendix 288; no dashes; check_rfc.py 0 errors, 0 warnings | spec's awk, script | held
+
+Residual risks:
+- Hot-cell mean hold past 23 ms | Task 1 or order logs measure it.
+- Split hot DC deadlocks, 100 ms each | 40001 restarts on one DC past 6%.
+- The 6% fallback adds 0.5 ms per later cell at that DC, unpriced against 23 ms | that DC's hot-cell mean hold rising after the switch.
+
+Unaddressed:
+- none.
+
+Verdict: approve-with-risks
