@@ -11,4 +11,7 @@ A concept can have a crate too: `/implement-design <slug>` builds it in `src/<sl
 - [Deadlock handling](deadlock-handling.md): break or prevent cycles of transactions waiting on each other's locks, by lock ordering, wait-die or wound-wait, delayed detection, or timeouts
 - [Follower reads](follower-reads.md): a read served by a non-leader replica at a timestamp it can prove complete, trading a few seconds of staleness for a local answer
 - [Optimistic concurrency control](optimistic-concurrency-control.md): work without locks, check before the writes take effect, and retry on conflict, which wastes work on hot keys
+- [Phantom reads](phantom-reads.md): rows that enter or leave a query's result because of a concurrent write, which row locks miss; stopped by range locks, a materialized row, a unique constraint or serializable snapshot isolation
+- [Snapshot isolation](snapshot-isolation.md): each transaction reads one consistent snapshot without blocking writers and aborts on a write-write conflict, which still allows write skew
+- [Two-phase commit](two-phase-commit.md): commit on every participant or on none, by a vote and then a logged decision, at the cost of blocking when the coordinator fails
 - [Two-phase locking](two-phase-locking.md): take locks as a transaction runs and release none until it takes no more, usually holding them to commit, which makes concurrent transactions serializable at the cost of waits
