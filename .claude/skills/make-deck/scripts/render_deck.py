@@ -21,11 +21,12 @@ diagram prints as its source and the script says so. To work offline, fetch the 
     mkdir -p ~/.cache/make-deck && curl -sL https://registry.npmjs.org/mermaid/-/mermaid-11.4.1.tgz \
       | tar -xzO package/dist/mermaid.min.js > ~/.cache/make-deck/mermaid-11.4.1.min.js
 
-Each diagram is scaled to fill the space its slide leaves, up to 1.6 times its natural size;
-one scaled below 0.6 is reported, because its text is then too small to read.
+Each diagram is scaled to fill the space its slide leaves, up to 1.6 times its natural size.
+One whose smallest text then prints below 10 pt is reported, because it is too small to read.
+Notes that overfill their page are set smaller, down to 12 pt; past that they are reported.
 
-Exit codes: 0 rendered with no overflow; 1 rendered, but a slide overflows, cuts off a code
-line or has a diagram that does not parse; 2 could not render (no browser, bad input).
+Exit codes: 0 rendered with no overflow; 1 rendered, but a slide or its notes overflow, a code
+line is cut off, or a diagram does not parse; 2 could not render (no browser, bad input).
 """
 import argparse
 import base64
@@ -40,6 +41,7 @@ import tempfile
 from pathlib import Path
 
 PAGE_W, PAGE_H = "13.333in", "7.5in"   # 16:9
+MIN_DIAGRAM_PT = 10   # the smallest diagram text that still reads on a slide whose body is 25 pt
 
 MERMAID_VERSION = "11.4.1"
 MERMAID_SHA384 = "rbtjAdnIQE/aQJGEgXrVUlMibdfTSa4PQju4HDhN3sR2PmaKFzhEafuePsl9H/9I"
@@ -94,13 +96,30 @@ figcaption { font-size: 12pt; color: #666; margin-top: 0.06in; text-align: cente
 .title-slide .sub { font-size: 26pt; color: #444; margin: 0 0 0.1in; }
 .title-slide .meta { font-size: 17pt; color: #777; }
 .notes-page h2 { font-size: 22pt; }
-.notes-page p, .notes-page li { font-size: 18pt; }
+.notes-page p, .notes-page li { font-size: var(--notes-size, 18pt); margin-bottom: 0.5em; }
 """ % {"w": PAGE_W, "h": PAGE_H}
 
-# Draws the Mermaid diagrams, fits each to its slot, then marks every slide whose content
-# does not fit or whose diagram is too small to read, so --dump-dom can report them.
+# Draws the Mermaid diagrams, fits each to its slot and records its smallest text, shrinks long
+# notes to their page, then marks every slide whose content does not fit, so --dump-dom can
+# report them. The top-level `fontSize` is the sequence diagram's: Mermaid copies it over
+# actorFontSize and messageFontSize, so setting those does nothing. At 26 px with no repeated
+# actor row, eight messages and an `alt` print above 10 pt. A timeline colors each period from `cScale`, whose greys hide the text: one light
+# grey with dark text replaces them.
 PAGE_JS = """
 <script>
+const timeline = {};
+for (let i = 0; i < 12; i++) {
+  timeline['cScale' + i] = '#e4e4e4'; timeline['cScaleLabel' + i] = '#1a1a1a';
+}
+function smallestText(svg, k) {
+  let least = Infinity;
+  svg.querySelectorAll('text, tspan, foreignObject *').forEach(e => {
+    if (Array.from(e.childNodes).some(n => n.nodeType === 3 && n.textContent.trim())) {
+      least = Math.min(least, parseFloat(getComputedStyle(e).fontSize) * k * 0.75);
+    }
+  });
+  return least;
+}
 async function drawDiagrams() {
   const slots = Array.from(document.querySelectorAll('.diagram'));
   if (!slots.length) return;
@@ -109,11 +128,13 @@ async function drawDiagrams() {
       d.insertAdjacentHTML('beforeend', '<p class="caption">Mermaid source: the library did not load</p>'); });
     return;
   }
-  mermaid.initialize({ startOnLoad: false, theme: 'neutral', securityLevel: 'strict',
+  mermaid.initialize({ startOnLoad: false, theme: 'neutral', securityLevel: 'strict', fontSize: 26,
     fontFamily: getComputedStyle(document.body).fontFamily,
-    themeVariables: { fontSize: '20px', xyChart: { plotColorPalette: '#7a8594' } },
+    themeVariables: { ...timeline, fontSize: '20px', xyChart: { plotColorPalette: '#7a8594' } },
     flowchart: { wrappingWidth: 320, nodeSpacing: 40, rankSpacing: 55, padding: 12 },
-    sequence: { actorFontSize: 20, messageFontSize: 20, noteFontSize: 18, wrap: false },
+    sequence: { mirrorActors: false, messageMargin: 22, boxMargin: 14, noteMargin: 10,
+      labelBoxWidth: 60, labelBoxHeight: 28,
+      diagramMarginX: 10, diagramMarginY: 6, wrap: false },
     er: { fontSize: 18 },
     state: { fontSize: 20 },
     timeline: { padding: 12 },
@@ -133,7 +154,7 @@ async function drawDiagrams() {
       el.setAttribute('width', w * k); el.setAttribute('height', h * k);
       el.style.width = (w * k) + 'px'; el.style.height = (h * k) + 'px';
       slot.setAttribute('data-mermaid', 'ok');
-      slot.setAttribute('data-scale', k.toFixed(2));
+      slot.setAttribute('data-textpt', smallestText(el, k).toFixed(1));
     } catch (e) {
       slot.setAttribute('data-mermaid', 'error');
       slot.setAttribute('data-error', String(e && e.message || e).slice(0, 160));
@@ -143,6 +164,12 @@ async function drawDiagrams() {
 }
 window.addEventListener('load', async () => {
   try { await drawDiagrams(); } catch (e) {}
+  document.querySelectorAll('.notes-page').forEach((s) => {
+    const b = s.querySelector('.body');
+    for (let pt = 17.5; pt >= 12 && b.scrollHeight > b.clientHeight + 2; pt -= 0.5) {
+      s.style.setProperty('--notes-size', pt + 'pt');
+    }
+  });
   document.querySelectorAll('.slide').forEach((s) => {
     const b = s.querySelector('.body') || s;
     if (b.scrollHeight > b.clientHeight + 2 || b.scrollWidth > b.clientWidth + 2) {
@@ -238,8 +265,11 @@ def parse_deck(text):
 
 
 def slide_title(body):
+    fenced = False
     for line in body.splitlines():
-        m = re.match(r"^(#{1,2})\s+(.*)$", line)
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        m = None if fenced else re.match(r"^(#{1,2})\s+(.*)$", line)
         if m:
             return m.group(2).strip()
     return ""
@@ -248,8 +278,8 @@ def slide_title(body):
 # ---------------------------------------------------------------- Markdown subset to HTML
 
 def inline(text):
-    """Escape, then apply `code`, **bold**, *em* and [text](url) links (rendered as text).
-    Code spans are set aside first, so bold or emphasis may wrap them."""
+    """Escape, then apply `code`, **bold**, *em* and [text](url) links (rendered as text;
+    an image inside a line of text leaves its caption). Code spans are set aside first, so bold or emphasis may wrap them."""
     spans = []
 
     def keep(m):
@@ -258,14 +288,15 @@ def inline(text):
 
     s = re.sub(r"`([^`]+)`", keep, text)
     s = html.escape(s)
-    s = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", r"\1", s)
+    s = re.sub(r"!?\[([^\]]+)\]\(([^)\s]+)\)", r"\1", s)
     s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
     s = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", s)
     return re.sub(r"\x00(\d+)\x00", lambda m: spans[int(m.group(1))], s)
 
 
 def render_list(lines):
-    """Two levels of `-`, `*` or `1.` items; an indent of two or more spaces nests."""
+    """Two levels of `-`, `*` or `1.` items; an indent of two or more spaces nests. A numbered
+    list starts at its first item's number, so it can go on from the slide before."""
     html_out, stack = [], []   # stack of (indent, tag)
     for line in lines:
         m = re.match(r"^(\s*)([-*]|\d+\.)\s+(.*)$", line)
@@ -284,7 +315,8 @@ def render_list(lines):
                 stack.append((indent, tag, True))
             else:
                 stack.append((indent, tag, False))
-            html_out.append(f"<{tag}>")
+            start = f' start="{int(marker[:-1])}"' if tag == "ol" and int(marker[:-1]) != 1 else ""
+            html_out.append(f"<{tag}{start}>")
         html_out.append(f"<li>{inline(item)}</li>")
     while stack:
         entry = stack.pop()
@@ -292,8 +324,14 @@ def render_list(lines):
     return "\n".join(html_out)
 
 
+def split_row(line):
+    """A table row's cells. `\\|` is a pipe inside a cell, as in GitHub's Markdown."""
+    cells = re.sub(r"^\||(?<!\\)\|$", "", line.strip())
+    return [c.replace("\\|", "|").strip() for c in re.split(r"(?<!\\)\|", cells)]
+
+
 def render_table(lines):
-    rows = [[c.strip() for c in l.strip().strip("|").split("|")] for l in lines]
+    rows = [split_row(l) for l in lines]
     rows = [r for r in rows if not all(re.fullmatch(r":?-{2,}:?", c) for c in r)]
     if not rows:
         return ""
@@ -310,7 +348,12 @@ def render_mermaid(source, workdir, index, warnings):
     return ('<div class="diagram"><pre><code>' + html.escape(source) + "</code></pre></div>")
 
 
+LIST_LINE = re.compile(r"^\s*([-*]|\d+\.)\s+")
+BLOCK_START = re.compile(r"^\s*(```|\||[-*]\s|\d+\.\s)|^#{1,6}\s|^\s*!\[[^\]]*\]\([^)\s]+\)\s*$")
+
+
 def render_body(body, base, workdir, warnings, counter):
+    """Every line prints: one that starts no block below is a paragraph."""
     lines = body.splitlines()
     out, i = [], 0
     while i < len(lines):
@@ -333,9 +376,9 @@ def render_body(body, base, workdir, warnings, counter):
             else:
                 out.append("<pre><code>" + html.escape(source) + "</code></pre>")
             continue
-        heading = re.match(r"^(#{1,3})\s+(.*)$", line)
+        heading = re.match(r"^(#{1,6})\s+(.*)$", line)
         if heading:
-            level = len(heading.group(1))
+            level = min(len(heading.group(1)), 3)
             out.append(f"<h{level}>{inline(heading.group(2))}</h{level}>")
             i += 1
             continue
@@ -356,21 +399,30 @@ def render_body(body, base, workdir, warnings, counter):
                 i += 1
             out.append(render_table(block))
             continue
-        if re.match(r"^\s*([-*]|\d+\.)\s+", line):
+        if LIST_LINE.match(line):
+            numbered = line.lstrip()[0].isdigit()
             block = []
-            while i < len(lines) and lines[i].strip() and not lines[i].lstrip().startswith(("```", "|", "#")):
-                block.append(lines[i])
+            while i < len(lines):
+                cur = lines[i]
+                if not cur.strip():   # blank lines between items of one list do not end it
+                    after = next((k for k in range(i, len(lines)) if lines[k].strip()), None)
+                    if after is None or not LIST_LINE.match(lines[after]) or \
+                            (not lines[after][0].isspace() and lines[after][0].isdigit() != numbered):
+                        break
+                    i = after
+                    continue
+                if BLOCK_START.match(cur) and not LIST_LINE.match(cur):
+                    break
+                block.append(cur)
                 i += 1
             out.append(render_list(block))
             continue
-        para = []
-        while i < len(lines) and lines[i].strip() and not re.match(r"^\s*(```|#|\||[-*]\s|\d+\.\s|!\[)", lines[i]):
+        para = [line.strip()]
+        i += 1
+        while i < len(lines) and lines[i].strip() and not BLOCK_START.match(lines[i]):
             para.append(lines[i].strip())
             i += 1
-        if para:
-            out.append(f"<p>{inline(' '.join(para))}</p>")
-        else:
-            i += 1
+        out.append(f"<p>{inline(' '.join(para))}</p>")
     return "\n".join(out)
 
 
@@ -464,9 +516,9 @@ def inspect(chrome, html_path):
                 err = re.search(r'data-error="([^"]*)"', attrs)
                 found["errors"].append((n, html.unescape(err.group(1)) if err else "unknown error"))
             else:
-                scale = re.search(r'data-scale="([\d.]+)"', attrs)
-                if scale and float(scale.group(1)) < 0.6:
-                    found["small"].append((n, float(scale.group(1))))
+                size = re.search(r'data-textpt="([\d.]+)"', attrs)
+                if size and float(size.group(1)) < MIN_DIAGRAM_PT:
+                    found["small"].append((n, float(size.group(1))))
     return found
 
 
@@ -521,19 +573,30 @@ def main():
     if not ok:
         print("render_deck: the browser wrote no PDF:\n" + log.strip()[-600:])
         return 2
+    notes_ok, notes_found, notes_pdf = False, None, out.with_suffix(".notes.pdf")
     if a.notes:
         notes_html = Path(workdir) / "notes.html"
         notes_html.write_text(build_html(fields, slides, deck.parent, workdir, [], notes=True), encoding="utf-8")
-        print_pdf(chrome, notes_html, out.with_suffix(".notes.pdf"))
+        notes_found = inspect(chrome, notes_html)
+        notes_ok, _ = print_pdf(chrome, notes_html, notes_pdf)
 
     print(f"render_deck: wrote {out.name}, {len(slides)} slides"
-          + (f", and {out.with_suffix('.notes.pdf').name}" if a.notes else ""))
+          + (f", and {notes_pdf.name}" if notes_ok else ""))
     for w in sorted(set(warnings)):
         print(f"  warn   {w}")
+    status = 0
+    if a.notes and not notes_ok:
+        print(f"  error  the browser wrote no {notes_pdf.name}")
+        status = 1
+    if notes_found:
+        cut = sorted(set(notes_found["overflow"] + notes_found["clipped"]))
+        if cut:
+            print(f"  error  the notes of slide {', '.join(map(str, cut))} are cut off in {notes_pdf.name},"
+                  " even at 12 pt: shorten them")
+            status = 1
     if found is None:
         print("  warn   the page checks did not run; look at every slide in the PDF")
-        return 0
-    status = 0
+        return status
     if found["missing"]:
         slides_ = ", ".join(map(str, sorted(set(found["missing"]))))
         print(f"  warn   Mermaid did not load, so the diagrams on slide {slides_} printed as source:"
@@ -542,8 +605,8 @@ def main():
         print(f"  error  slide {n}: the Mermaid diagram does not parse: {err}")
         status = 1
     for n, k in found["small"]:
-        print(f"  warn   slide {n}: the diagram is drawn at {k:.2f} of its size, too small to read:"
-              " cut nodes, shorten labels, or give it the slide alone")
+        print(f"  warn   slide {n}: the diagram's text prints at {k:.1f} pt, too small to read (the least is"
+              f" {MIN_DIAGRAM_PT}): cut nodes or messages, shorten labels, or give it the slide alone")
     if found["overflow"]:
         print(f"  error  content overflows the page on slide {', '.join(map(str, found['overflow']))}:"
               " cut it or split the slide")

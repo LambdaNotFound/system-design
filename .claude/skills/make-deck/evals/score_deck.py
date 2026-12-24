@@ -47,7 +47,7 @@ MERMAID_KIND = re.compile(r"^\s*(\w[\w-]*)")
 def find_source(deck_path, fields, source_arg):
     if source_arg:
         return Path(source_arg)
-    for base in [deck_path.parent] + list(deck_path.resolve().parents):
+    for base in [deck_path.parent] + list(deck_path.resolve().parents) + [Path.cwd()]:
         if fields.get("source") and (base / fields["source"]).exists():
             return base / fields["source"]
     return None

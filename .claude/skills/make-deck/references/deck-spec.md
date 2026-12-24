@@ -50,16 +50,20 @@ across regions before it's returned, yet resolvable locally everywhere.
   one-sentence thesis, and the occasion if the user gave one **(checked)**.
 - **Every other slide** has exactly one `## ` title **(checked)**, and no `# `.
 - **Notes.** A line starting `Notes:` begins the speaker notes, which run to the end of the
-  slide. They never print on the slide; `--notes` prints them on their own pages. Every main
-  slide has notes that name the source section it comes from (a warning when missing).
-- **Backup.** A slide whose title starts with `Backup` or `Appendix` begins the backup
-  slides. They come after the closing slide and don't count toward the budget.
+  slide. They never print on the slide; `--notes` prints them on their own pages, smaller when
+  they are long, and reports notes too long for a page (about 500 words; a slide's 1.5 minutes
+  is about 200). Every main slide has notes that name the source section it comes from (a
+  warning when missing).
+- **Backup.** A slide titled `Backup: <claim>` or `Appendix: <claim>` begins the backup
+  slides. The colon is what marks it: "Backup nodes take over in 30 s" is a main slide. They
+  come after the closing slide and don't count toward the budget.
 
 What renders: `#`, `##` and `###` headings; paragraphs; `-` and `1.` lists, two levels
 deep; `**bold**`, `*emphasis*` and `` `code` ``; pipe tables; fenced code; a `mermaid`
 fence, drawn by Mermaid 11 and scaled to fill the space the slide leaves; and an image
-alone on its line, `![caption](path)`, with the path relative to the deck. A link prints as
-its text. Nothing else: no HTML, no columns, no themes, no colors.
+alone on its line **(checked)**, `![caption](path)`, with the path relative to the deck. A
+numbered list starts at its first number, so it can go on from the slide before. A link prints
+as its text. Nothing else: no HTML, no columns, no themes, no colors.
 
 ## The slide budget
 
@@ -113,11 +117,16 @@ check-your-understanding questions as the closing slide.
   order: they are the talk.
 - **One idea per slide.** A slide that needs "and" in its title is two slides.
 - **Limits** **(checked)**: at most 6 bullets; at most 45 words outside code and tables;
-  code blocks of at most 14 lines; tables of at most 7 rows and 4 columns.
+  code blocks of at most 14 lines; tables of at most 7 rows, the header included, and 4
+  columns.
 - **Numbers and IDs come from the source, verbatim** **(checked)**: every number of two or
-  more digits, and every FR, NFR, EC and LLD ID, must appear in the source. Round only as the
-  source rounds. A number the doc derives in its Appendix is fair; a number you derive is
-  not. An assumed figure says so on the slide ("assumed 80% hit rate").
+  more digits, and every FR, NFR, EC and LLD ID, must appear in the source, and a number keeps
+  the unit the source gives it. A single digit is checked when a unit of time or size follows
+  it. Round only as the source rounds. A number the doc derives in its Appendix is fair; a
+  number you derive is not. An assumed figure says so on the slide ("assumed 80% hit rate").
+  "10x" is free, as the question an interview ends on, and so is the title slide's date.
+- **What the script can't check** is yours to read against the source: a single digit with no
+  unit ("5 nodes"), a name, and whether a claim is what its ID or its number says there.
 - **Requirement IDs go inline** where a bullet serves one, as the RFC does.
 - **Bold** names the lead term of a bullet, nothing else.
 - **No em or en dashes** **(checked)**: a period, comma, colon or parentheses instead.
@@ -139,7 +148,7 @@ its numbers (**checked**, as on any slide) and its requirement IDs.
 | The data model, two or three entities | `erDiagram` | the schema sketch |
 | A failover or a decision | `flowchart TD` | Failure Modes, a component's steps |
 | A timeline | `timeline` | an Example, a disable's or a drain's budget |
-| Two to six numbers to compare | `xychart-beta` with `bar` | Estimates, the Appendix |
+| Two to six numbers to compare | `xychart-beta` with `bar`, its axis from 0 | Estimates, the Appendix |
 
 **The high-level architecture,** when the RFC embeds no drawing, is yours to draw: from the
 Overview's Mermaid architecture block, redrawn to the rules below, or from its
@@ -151,7 +160,7 @@ Overview's Mermaid architecture block, redrawn to the rules below, or from its
   outside actor is `([Name])`. No other shapes, no colors, no `classDef`, no `style`.
 - Every edge says what moves: `-->|GET /code|`. The main path is `-->`; a fallback,
   an async or a control path is `-.->`.
-- At most about 12 nodes and 24 source lines (**checked**). More means two diagrams: the
+- At most 12 nodes and 24 source lines (**checked**). More means two diagrams: the
   overview, then a zoom into one part.
 - A slide is wide, so draw wide: `flowchart LR`. Use `TD` only for at most three layers.
   An `erDiagram` always lays out top to bottom, and `direction` there draws two extra
@@ -159,8 +168,13 @@ Overview's Mermaid architecture block, redrawn to the rules below, or from its
   too small to read.
 - Keep edge labels to a few words: a long one wraps and widens the diagram.
 
-**Trim a sequence diagram** to the path its slide claims: at most about 10 messages, the
-`alt` branches the slide is about, the participant names unchanged.
+**Trim a sequence diagram** to the path its slide claims: at most about 8 messages, the
+`alt` branches the slide is about, the participant names unchanged. More than that prints too
+small to read.
+
+**Start a bar chart's value axis at 0** (**checked**): `y-axis "ms" 0 --> 60`, up to the
+largest value shown. With no range, Mermaid starts the axis at the smallest bar and draws that
+bar with no height, so 40 beside 60 looks like nothing beside everything.
 
 **Syntax that breaks.** A `;` in a sequence message ends the statement: write a comma. A
 `:` in a timeline separates a period from its events, so a clock time can't be a period:
@@ -171,9 +185,9 @@ write offsets (`t + 90 s`). Quote any label that holds `()`, `[]`, `{}` or `#`.
 explanation goes to the notes, or to a bullet slide next to it.
 
 **Render and look.** The renderer reports a diagram that doesn't parse (an error), one that
-printed as source because Mermaid didn't load (a warning), and one drawn below 0.6 of its
-size, whose text is then too small to read (a warning: cut nodes or shorten labels). Then
-look at the page: a diagram that parses can still cross its own lines or bury its point.
+printed as source because Mermaid didn't load (a warning), and one whose smallest text prints
+below 10 pt, too small to read beside a 25 pt body (a warning: cut nodes or messages, or
+shorten labels). Then look at the page: a diagram that parses can still cross its own lines or bury its point.
 
 ## Pictures, tables and code
 

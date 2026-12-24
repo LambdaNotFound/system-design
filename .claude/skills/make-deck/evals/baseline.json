@@ -1,7 +1,7 @@
 {
   "cases": {
     "concept-note-becomes-deck": {
-      "cost_usd": 1.38,
+      "cost_usd": 1.42,
       "graders": {
         "01-source-is-the-note": 1.0,
         "02-closes-on-the-questions": 1.0,
@@ -42,13 +42,13 @@
         },
         "max_words": {
           "max": 45.0,
-          "mean": 44.333,
-          "min": 43.0
+          "mean": 45.0,
+          "min": 45.0
         },
         "mean_words": {
-          "max": 24.2,
-          "mean": 23.233,
-          "min": 21.5
+          "max": 28.5,
+          "mean": 27.233,
+          "min": 26.5
         },
         "notes_cite_share": {
           "max": 1.0,
@@ -79,7 +79,7 @@
       "runs": 3
     },
     "interview-deck-follows-interview-order": {
-      "cost_usd": 1.55,
+      "cost_usd": 1.82,
       "graders": {
         "01-interview-order": 1.0,
         "02-ends-on-scale": 1.0,
@@ -109,12 +109,12 @@
         },
         "diagram_kinds": {
           "max": 2.0,
-          "mean": 1.667,
-          "min": 1.0
+          "mean": 2.0,
+          "min": 2.0
         },
         "diagram_share": {
-          "max": 0.25,
-          "mean": 0.195,
+          "max": 0.167,
+          "mean": 0.167,
           "min": 0.167
         },
         "id_coverage": {
@@ -128,9 +128,9 @@
           "min": 44.0
         },
         "mean_words": {
-          "max": 21.1,
-          "mean": 18.667,
-          "min": 15.6
+          "max": 20.1,
+          "mean": 19.7,
+          "min": 19.2
         },
         "notes_cite_share": {
           "max": 1.0,
@@ -154,14 +154,14 @@
         },
         "render_warnings": {
           "max": 1.0,
-          "mean": 0.667,
+          "mean": 0.333,
           "min": 0.0
         }
       },
       "runs": 3
     },
     "rfc-becomes-checked-deck": {
-      "cost_usd": 1.98,
+      "cost_usd": 1.84,
       "graders": {
         "01-deck-has-the-format": 1.0,
         "02-titles-are-claims": 1.0,
@@ -207,14 +207,14 @@
           "min": 1.0
         },
         "max_words": {
-          "max": 45.0,
-          "mean": 44.667,
-          "min": 44.0
+          "max": 44.0,
+          "mean": 41.667,
+          "min": 40.0
         },
         "mean_words": {
-          "max": 27.3,
-          "mean": 22.433,
-          "min": 18.8
+          "max": 20.8,
+          "mean": 18.267,
+          "min": 13.7
         },
         "notes_cite_share": {
           "max": 1.0,
@@ -237,9 +237,9 @@
           "min": 0.0
         },
         "render_warnings": {
-          "max": 2.0,
-          "mean": 1.667,
-          "min": 1.0
+          "max": 1.0,
+          "mean": 0.333,
+          "min": 0.0
         }
       },
       "runs": 3
@@ -247,5 +247,5 @@
   },
   "model": "opus",
   "note": "the skill as it was on this date; bench.py compares against it",
-  "saved": "2026-12-16T18-22-53"
+  "saved": "2026-12-24T02-50-53"
 }
