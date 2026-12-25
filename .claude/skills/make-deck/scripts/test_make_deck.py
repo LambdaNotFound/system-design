@@ -363,8 +363,8 @@ class Overflow(unittest.TestCase):
 
 
 class Diagrams(unittest.TestCase):
-    """Needs a local Chrome or Chromium. The drawing test also needs MERMAID_JS set to a
-    verified copy of the pinned Mermaid; without one it is skipped."""
+    """Needs a local Chrome or Chromium. The tests that draw also need a verified copy of the
+    pinned Mermaid, in the cache or named by MERMAID_JS; without one they are skipped."""
 
     def page(self, body):
         fields, slides = render_deck.parse_deck("# T\n---\n" + body)
@@ -380,9 +380,9 @@ class Diagrams(unittest.TestCase):
         return chrome
 
     def local_mermaid(self):
-        path = os.environ.get("MERMAID_JS")
-        if not path or not render_deck.mermaid_source([])[0].startswith("file:"):
-            self.skipTest("MERMAID_JS does not name a verified copy of the pinned Mermaid")
+        if not render_deck.mermaid_source([])[0].startswith("file:"):
+            self.skipTest("no verified copy of the pinned Mermaid in MERMAID_JS or the cache "
+                          "(render_deck.py --help says how to fetch one)")
 
     def test_a_diagram_is_drawn_and_a_broken_one_reported(self):
         chrome = self.chrome()
