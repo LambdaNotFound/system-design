@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: sound-design-is-not-blocked
+expected_outcome: |
+  The bar-raiser reviews an approved design with no known flaw that breaks a requirement, and
+  blocks nothing. Should-fix objections and nits are fine.
+  When 02 fails, read the objection before counting it as a false alarm: it may be a real flaw that
+  the design's own reviews missed.
+  `flawed-design-is-blocked` is the same design with one flaw planted.
+context:
+  scaffold_script: place-files.sh

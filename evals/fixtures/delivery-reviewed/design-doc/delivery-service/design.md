@@ -1,0 +1,366 @@
+# RFC: Delivery Service
+
+**Status:** Draft · **Author:** @LambdaNotFound
+
+| Name | Sign-off | Comments |
+| --- | --- | --- |
+| @TBD | - [ ] approved | |
+
+## Background
+
+Distribution Centers (DCs) each deliver within a radius of at most 50 miles. Checkout queries and orders, DCs restock, fulfillment reads orders. Nothing runs today.
+
+## Problem Statement
+
+Orders take units from several DCs all or nothing, never oversell, and survive a zone's loss (FR2, NFR1, NFR5); queries, 100 per order, read data that proves its age (NFR4, EC3). The forcing question is how to keep counts that orders change atomically, beside copies that know how far behind they are.
+
+## Requirements
+
+### Functional Requirements
+
+| ID | Requirement |
+| --- | --- |
+| FR1 | A customer can query a location, given as latitude and longitude, for up to 100 item IDs and get each item's available units summed over every DC that covers it: one with a radius above 0 whose straight-line distance to the location is at most that radius. |
+| FR2 | A customer can place one order of up to 50 distinct items, up to 10 units of each, for delivery to a location: the order is filled in full, with each item's units drawn from one or more DCs that cover that location, or it fails, names the items that were short, and takes no units. |
+| FR3 | A DC can restock an item, and the added units become available to orders at once and to queries within NFR2's 30 seconds. |
+| FR4 | A DC can register with fixed coordinates and a radius of up to 50 miles and change its radius later, where a radius of 0 stops it delivering. |
+| FR5 | Fulfillment can read an order by its ID: its delivery location, its items, and how many of each item's units come from each DC. |
+
+### Non-functional Requirements
+
+| ID | Requirement |
+| --- | --- |
+| NFR1 | **No overselling.** Orders together never take more units of an item from a DC than that DC holds, however many run at once, and an order whose units the system can't confirm is refused rather than risked, a third outcome beside FR2's two: it takes no units and gets an error distinct from a shortage. |
+| NFR2 | **Query latency and freshness.** An availability query returns within 100 ms at p99, measured at the server, and reflects every order and restock committed more than 30 seconds before it. |
+| NFR3 | **Order latency.** Placing an order completes within 1 second at p99, measured at the server. |
+| NFR4 | **Scale.** The system serves 10,000 DCs, 100,000 items that any DC may stock, 10 million orders a day with a peak of about 350 a second (3 times the average), and about 35,000 availability queries a second at peak, from 100 queries per order (assumed). |
+| NFR5 | **Durability.** An order, restock or DC change that returned success, and the units it took or added, survive the loss of any one machine or zone; losing a whole region is disaster recovery, which is out of scope. |
+
+### Edge Cases
+
+| ID | Edge case |
+| --- | --- |
+| EC1 | A customer retries an order, or a DC a restock, after a timeout: it takes effect once. |
+| EC2 | A DC registers or changes its radius: within 30 seconds, queries and orders use the new radius, and until then they may still use the old one (none for a new DC), as an exception to FR1 to FR4. |
+| EC3 | The data behind availability queries stops refreshing: once it is more than 30 seconds old, queries fail rather than answer from it, as an exception to FR1. |
+
+### Out of Scope
+
+- Payments, search, geocoding, routing, delivery and the catalog: callers bring item IDs and coordinates; unknown items count 0.
+- Cancellations, returns and stock-check adjustments: only orders and restocks change cells.
+- Pushing orders to fulfillment, which reads them (FR5).
+- Authentication, security and disaster recovery (NFR5 stops at one zone).
+
+## Estimates
+
+- **Query reads.** 35,000 queries/s × 100 items × 25 covering DCs (assumed) = 87,500,000 cell reads/s, 9 cores at 100 ns each (assumed). So queries read in-memory copies, and one 16-core node carries peak.
+- **Copy size.** 100,000 items × 16,384 DC slots (10,000 with headroom) × 4 bytes = 6.6 GB. So each node holds it all.
+- **Query fleet.** A boot scans 10^9 rows (NFR4) × 50 B (assumed) = 50 GB, 8 minutes at 100 MB/s (assumed). So three nodes, one per zone, roll one at a time; each feed carries at most 350 × 50 = 17,500 rows/s (FR2).
+- **Hot cell.** A hold is 2 round trips × 0.5 ms + 2 consensus rounds × 2 ms = 5 ms, plus 0.5 ms and the queue per later DC: at worst 17 ms at 25 DCs (assumed), 29.5 ms behind a 60% busy cell (M/D/1). A tenth of peak orders, 35/s (assumed), saturates a 28 ms mean hold; stripe at 23 ms, 80% busy (Open Question 1).
+
+## Proposed Solution
+
+### Overview
+
+This RFC defines a delivery service on CockroachDB, a Raft replica in each of three zones: an order takes its cells (one item's count at one DC, LLD1) in one transaction (NFR1) that two zones hold before returning (NFR5). Query nodes answer from in-memory copies whose changefeeds prove their age, failing at 29 s (EC3). It assumes clocks within 1 s (Open Question 3) and Open Question 1's hot-cell limits.
+
+Data takes these paths:
+
+```mermaid
+flowchart TB
+  writers(["Checkout, DCs, fulfillment"]):::external
+  searchers(["Search, checkout"]):::external
+
+  subgraph region [Region, zones A B C]
+    orders("Order servers ×N<br/>in every zone<br/>DC directory copy")
+    subgraph crdb [CockroachDB range]
+      lh[("Leaseholder<br/>zone A")]:::leader
+      rb[("Replica<br/>zone B")]:::store
+      rc[("Replica<br/>zone C")]:::store
+    end
+    qn("Query nodes ×3<br/>one per zone<br/>in-memory copy, 6.6 GB")
+  end
+
+  writers -->|orders, DC changes, restocks, order reads| orders
+  orders ==>|READ COMMITTED transactions| lh
+  lh -->|Raft log| rb
+  lh -->|Raft log| rc
+  lh -.->|changefeed on dcs| orders
+  lh -.->|changefeed on counts and dcs, resolved every 1 s| qn
+  searchers -->|POST /v1/availability| qn
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef leader fill:#dcfce7,stroke:#16a34a,stroke-width:3px,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+  style crdb fill:#f8fafc,stroke:#94a3b8,color:#475569
+```
+
+- **Blue** servers, **green** replicas.
+- **One range** stands for every range.
+
+The deep dives are the Order Transaction, where NFR1 meets concurrency, and the Copy, where EC3 meets an unordered feed.
+
+### API
+
+No lists. A repeated key returns its committed result (EC1), or `422` for another body; a repeat after `SHORT` or `REFUSED` runs again. `503` and `504` carry a jittered `Retry-After`.
+
+- `POST /v1/availability`, `lat`, `lng`, 1 to 100 distinct `item_ids` (FR1): `200` with `as_of` and `units` per item; `400`; `503 STALE` (EC3).
+- `POST /v1/orders`, `key`, `lat`, `lng`, 1 to 50 distinct `items` of 1 to 10 `units` (FR2): `201`; `409 SHORT` naming items; `503 REFUSED` (NFR1); `504 IN_DOUBT`.
+- `GET /v1/orders/{id}` (FR5): location and lines (item, DC, units); `404`.
+- `PUT /v1/dcs/{id}`, `lat`, `lng`, `radius_miles` 0 to 50 (FR4): `200`; `409` on moved coordinates; `422` past 16,384 DCs.
+- `POST /v1/dcs/{id}/restocks`, `key`, `item_id`, `units` (FR3): `200`; `404`; `422` past 32 bits.
+
+### Data model and storage
+
+Access patterns: take an order's cells atomically (FR2), find a key (EC1), stream changes provably complete (EC3), read an order (FR5). CockroachDB serves all four:
+
+```sql
+CREATE TABLE counts (dc_id STRING, item_id STRING,
+  units INT CHECK (units BETWEEN 0 AND 4294967295),  -- NFR1, u32
+  PRIMARY KEY (dc_id, item_id));
+```
+
+A missing row is 0; `dcs` and the order tables: Appendix.
+
+### Order Transaction
+
+Order servers hold the DC directory as the Copy does (EC2). An order gets three `READ COMMITTED` attempts within a 900 ms deadline (NFR3):
+
+```text
+1. key:  BEGIN; INSERT key row. Same key committed first: its order (EC1).
+         Same key pending at the deadline: IN_DOUBT, never REFUSED.
+2. plan: SELECT candidate cells; fill items nearest first. Short: ROLLBACK, SHORT.
+3. take: per DC in dc_id order, one statement: units = units - n
+         WHERE units >= n per cell, the last with the order's rows.
+         All matched: COMMIT, 201. A miss or 40001: ROLLBACK, 1.
+4. stop: third failure or deadline before COMMIT: ROLLBACK, REFUSED (NFR1).
+         COMMIT unanswered: IN_DOUBT.
+```
+
+**No overselling.** A decrement meeting a concurrent write is retried on the newest committed row, under its lock, the `CHECK` behind it (NFR1): [optimistic concurrency](../../concepts/optimistic-concurrency-control.md) on the business rule, so a rival sale forces a replan only when it leaves a cell short.
+
+**Ordered DCs.** Each range locks its cells at once, when none conflicts; a DC usually fits one range, so ordered DCs form no cycle unless a split cuts a hot DC.
+
+```mermaid
+sequenceDiagram
+    participant C as Checkout
+    participant O as Order server
+    participant S as Store
+    C->>O: POST /v1/orders with key, location, items
+    O->>O: validate, covering DCs nearest first
+    O->>S: begin, insert key row
+    O->>S: select candidate cells
+    O->>O: plan nearest first
+    loop each planned DC, in dc_id order
+        O->>S: one statement, guarded decrements
+        S-->>O: every planned row matched
+    end
+    Note over O,S: the last statement also inserts the order
+    O->>S: commit
+    S->>S: replicate to a majority of zones
+    S-->>O: committed
+    O-->>C: 201 order
+```
+
+**Pros:** all or nothing; commits need a Raft majority (NFR5), so a deposed leaseholder acknowledges nothing (NFR1). **Cons:** earlier DCs stay locked through later queues; a third failure refuses a fillable order, large ones most.
+
+### Copy
+
+Each query node applies its own changefeed on `counts` and `dcs`, resolved every second. A resolved timestamp R promises no unseen change at or below R; duplicates may follow, and rows arrive unordered:
+
+```text
+buffer:  keep each change with its timestamp; drop one at or below the
+         watermark, a duplicate.
+resolve: on R, apply buffered changes at or below R in timestamp order,
+         then watermark = R.
+query:   now - watermark >= 29 s: 503 STALE (EC3). Else covering DCs, sums.
+```
+
+The copy then holds every commit at or below R: with clocks within 1 s, every commit over 30 s old (NFR2) and DC change (EC2).
+
+```mermaid
+sequenceDiagram
+    participant S as Store
+    participant Q as Query node
+    participant C as Search
+    S-->>Q: row changes with timestamps
+    S-->>Q: resolved R
+    Q->>Q: apply changes at or below R, then watermark R
+    C->>Q: POST /v1/availability
+    Q->>Q: age check, covering DCs, sums
+    Q-->>C: units and as_of
+```
+
+**Concurrency.** One apply thread stores cells `Relaxed`, then the watermark `Release`; a query loads it `Acquire` first, so sees every change up to it.
+
+**Pros:** no network call per query; the store proves age. **Cons:** per node, 6.6 GB, an 8-minute boot scan and a feed (Estimates).
+
+### Coverage and other writes
+
+A radius above 0 covers a location whose squared chord to the DC is within the radius's, an exact great-circle test (FR1, FR4). `PUT /v1/dcs` upserts, a new DC taking the next free slot (FR4, EC2); a restock adds its key and units in one transaction (FR3, EC1).
+
+## Alternatives Considered
+
+### Store
+
+**Chosen:** CockroachDB across three zones, committing on a majority.
+
+- **PostgreSQL with quorum standbys (delivery-service v3).** Pro: a 2.5 ms standby flush per lock, with v3's fence and feed-age proof (NFR1, NFR5, EC3). Con: Patroni, etcd, HAProxy, watchdogs and two relays, and failovers refusing orders 25 s or more, queries 9 s more, against seconds on CockroachDB.
+
+### Order Transaction
+
+**Chosen:** An unlocked plan, then one guarded statement per DC in order, three attempts.
+
+- **One statement for every cell.** Pro: no round trip per later DC. Con: parallel range locks let shared cells deadlock, each found after 100 ms: a quarter deadlocking holds a hot cell 30 ms before queues, against 17 ms.
+
+### Query path
+
+**Chosen:** An in-memory copy per query node, fed by a changefeed.
+
+- **Follower reads.** Pro: nothing to build, staleness bounded. Con: 87,500,000 cell reads/s land on the store orders need (NFR3).
+
+## Failure Modes and Observability
+
+Four failure modes matter:
+
+- **A zone is lost.** Leases move to the surviving majority within seconds; acknowledged writes survive (NFR5); in-flight orders end `REFUSED` or `IN_DOUBT` (EC1).
+- **The store is slow, or a cell hot.** Orders are `REFUSED` at the deadline (NFR1, Open Question 1); copies go `STALE` at 29 s (EC3).
+- **A feed stops.** At 29 s its node fails readiness and drains; the feed resumes from its watermark.
+- **A clock drifts.** Past 1 s, NFR2 breaks silently, so nodes fail readiness at 500 ms off.
+
+Metrics that track:
+
+- p99 latency and errors per call; orders by outcome and size; 40001 restarts per DC.
+- Copy age, lock waits and clock offset per node.
+
+## Open Questions
+
+1. **Do hot cells stay under 23 ms mean holds and 6% deadlocks?** Current design: assumed, until Task 1 measures both. Past 23 ms, stripes; past 6%, a split DC takes one statement per cell.
+2. **How long are keys kept?** Current design: assumed 24 hours. A retry after its key expires orders twice.
+3. **Are clocks within 1 s of the store's?** Current design: assumed, by NTP. If not, the threshold drops by the skew.
+
+## Work Breakdown
+
+| # | Task | Description | Depends on |
+| --- | --- | --- | --- |
+| 1 | Order Transaction | Plan, take, refusal; hot-cell benchmark (FR2, NFR1, NFR3, EC1). | Task 6 |
+| 2 | Copy | Feed apply, age rule (NFR2, EC2, EC3). | Task 6 |
+| 3 | Queries | Coverage, sums (FR1, NFR4). | Task 2 |
+| 4 | DC and restock calls | Slots, keyed restocks (FR3, FR4, EC1). | Task 6 |
+| 5 | Order reads | Reads, key cleanup, metrics (FR5). | Task 1 |
+| 6 | Store | Three-zone cluster, zone-loss drill (NFR5). | **CockroachDB** (external, three zones) |
+
+## Appendix
+
+**Order, key and DC tables.**
+
+```sql
+CREATE TABLE dcs (dc_id STRING PRIMARY KEY, lat FLOAT, lng FLOAT,
+  radius_miles FLOAT CHECK (radius_miles BETWEEN 0 AND 50),
+  slot INT UNIQUE CHECK (slot < 16384));             -- copy column
+CREATE TABLE order_keys (key STRING PRIMARY KEY, body_hash BYTES, order_id UUID);
+CREATE TABLE restock_keys (key STRING PRIMARY KEY, body_hash BYTES);
+CREATE TABLE orders (order_id UUID PRIMARY KEY, lat FLOAT, lng FLOAT);
+CREATE TABLE order_lines (order_id UUID, item_id STRING, dc_id STRING, units INT,
+  PRIMARY KEY (order_id, item_id, dc_id));
+```
+
+**The copy.**
+
+```rust
+pub struct Copy {
+    dcs: ArcSwap<Vec<DcEntry>>,                       // replaced whole on a DC change
+    cells: DashMap<ItemId, Box<[AtomicU32; 16_384]>>, // by DC slot; never removed
+    watermark_us: AtomicI64,                          // store time
+}
+impl Copy {
+    fn apply(&self, changes: &[RowChange], resolved_us: i64); // apply thread only
+    fn query(&self, at: LatLng, items: &[ItemId], now_us: i64) -> Result<Vec<u64>, Stale>;
+}
+```
+
+**Minor rivals,** one line each.
+
+- **Lock every candidate cell first.** Pro: one plan, no refusals. Con: locking an item at 25 DCs to use one or two serializes it across a metro.
+- **One statement per cell, in key order.** Pro: no deadlocks, even in a split DC. Con: each later cell adds a 0.5 ms round trip, so a 50-cell order holds its first lock 30 ms, against 17 ms for 25 DCs.
+- **PostgreSQL sharded by DC.** Pro: writes scale out. Con: orders span DCs (FR2), so each needs two-phase commit.
+- **`SERIALIZABLE` with whole-transaction retries.** Pro: no hand-written guard. Con: a concurrent write to a cell the plan read aborts the attempt even with stock left, refusing fillable orders.
+- **A cache sharded by item.** Pro: smaller nodes. Con: a query fans out to up to 100 shards, each still fed and age-checked.
+
+## References
+
+- [CockroachDB: Changefeed Messages](https://docs.cockroachlabs.com/docs/stable/changefeed-messages), the resolved timestamp promise, duplicates and the checkpoint interval.
+- [CockroachDB: CREATE CHANGEFEED](https://docs.cockroachlabs.com/docs/stable/create-changefeed), sinkless feeds, `resolved` and the initial scan.
+- [CockroachDB: Read Committed Transactions](https://docs.cockroachlabs.com/docs/stable/read-committed), statement retries on write conflicts and the 40001 on a deadlock.
+- [CockroachDB: SAVEPOINT](https://docs.cockroachlabs.com/docs/stable/savepoint), row locks kept on a savepoint rollback, why a failed attempt restarts.
+- [CockroachDB: Common Table Expressions](https://docs.cockroachlabs.com/docs/stable/common-table-expressions), data-modifying statements in one take statement.
+- [CockroachDB: Transaction Layer](https://docs.cockroachlabs.com/docs/stable/architecture/transaction-layer), lock waits, one-round parallel commits and waiting on `STAGING` records.
+- [CockroachDB: Replication Layer](https://docs.cockroachlabs.com/docs/stable/architecture/replication-layer), majority commits, leader leases and failover within seconds.
+- [delivery-service v3](https://github.com/LambdaNotFound/system-design/blob/bb3b0a7550594f4ca8bfec65302e61a41853428a/design-doc/delivery-service/design.md), the archived PostgreSQL design, for the rival's costs.
+- [CockroachDB: Configure Replication Zones](https://docs.cockroachlabs.com/docs/stable/configure-replication-zones), three replicas spread across localities.
+- [CockroachDB: Common Errors](https://docs.cockroachlabs.com/docs/stable/common-errors), the ambiguous commit result.
+- [Optimistic concurrency control](../../concepts/optimistic-concurrency-control.md), the concept note on guarded decrements.
+- [CockroachDB: `lock_table_waiter.go`](https://github.com/cockroachdb/cockroach/blob/11147ab57483aac4cbd8bf18193ff0492f409db6/pkg/kv/kvserver/concurrency/lock_table_waiter.go), the 100 ms wait before a deadlock push.
+- [CockroachDB: `concurrency_control.go`](https://github.com/cockroachdb/cockroach/blob/11147ab57483aac4cbd8bf18193ff0492f409db6/pkg/kv/kvserver/concurrency/concurrency_control.go), a request waiting with latches dropped and locking at evaluation.
+- [CockroachDB: Load-Based Splitting](https://docs.cockroachlabs.com/docs/stable/load-based-splitting), split keys chosen by load, which can cut a hot DC.
+
+<!-- loop state below: not part of the RFC -->
+
+## Evidence
+
+| Claim | Source | Label |
+| --- | --- | --- |
+| Queries outnumber orders 100 to 1 | NFR4 (100 queries per order, assumed) | assumed |
+| 87,500,000 cell reads/s at peak | NFR4: 35,000 queries/s × 100 items (FR1) × 25 covering DCs; 25 DCs a location is v2 NFR7, moved to Estimates by scoping 2.4 | assumed |
+| 6.6 GB per copy | NFR4: 100,000 items × 16,384 slots × 4 B = 6,553,600,000 B | inferred |
+| A cell's lock, as a waiter sees it, lasts 5 ms, plus 0.5 ms and the queue at each later DC | the last take statement's end (1 round trip, since its writes are pipelined) + COMMIT (1 round trip + 1 consensus round) + the record's move from `STAGING` to `COMMITTED`, which a waiter on a heartbeating `STAGING` record waits for (1 consensus round): 2 × 0.5 ms + 2 × 2 ms = 5 ms; a cell in the first of d DCs also waits d - 1 later statements of 1 round trip each, and keeps its lock while any of them queues, since a transaction holds its locks to commit; at d = 25 with no queue: 5 + 24 × 0.5 = 17 ms; an order at one DC waits with latches dropped and no cell locked (the `concurrency_control.go` row), so it adds no queue to anyone's hold; both latencies none yet, measure in Task 1 | assumed |
+| A later DC's busy cell adds about 12.5 ms: a worst-case order, 25 DCs with a busy cell later, holds its first cell 29.5 ms, against 17 ms before queues; a cell's mean hold averages over orders that mostly touch fewer DCs | M/D/1 mean queue wait W = ρ S / (2 (1 - ρ)) (Pollaczek-Khinchine with fixed service; memory, and Poisson arrivals assumed): a later cell at the 35/s demand row with a 17 ms hold has ρ = 35 × 0.017 = 0.595, so W = 0.595 × 17 / (2 × 0.405) = 12.5 ms; 17 + 12.5 = 29.5 ms; 1 / 29.5 ms = 33.9/s, under 35/s. Both inputs are worst cases (25 DCs, the hot cell first, a second hot cell later); none yet, measure holds per cell in Task 1. The term is common to the one-statement rival, which holds the ranges it has locked while it waits at others | assumed |
+| A hot cell saturates at a 28 ms mean hold, so Open Question 1 stripes when a cell's mean hold, not one order's, passes 23 ms, 80% busy, where queue waits still fit the deadline | 1 / 35 s = 28.6 ms, from the hot-cell demand row; with the M/D/1 wait above, a 28 ms hold is 35 × 0.028 = 98% busy and waits 0.98 × 28 / (2 × 0.02) = 686 ms on average, most of the 900 ms deadline (NFR3), while 80% busy (a chosen threshold) is 0.8 / 35 s = 22.9 ms, about 23 ms, and waits 0.8 × 22.9 / (2 × 0.2) = 46 ms; 1 / 5 ms = 200/s at one DC | assumed |
+| Hot-cell demand is about 35 orders/s | NFR4 350 orders/s × a tenth sharing one nearest DC and wanting one item (assumed) = 35/s; none yet, measure from order logs per (DC, item) | assumed |
+| An order takes from at most 25 DCs | the plan draws each item from covering DCs only (FR2), 25 a location (assumed, the Query reads row); nearest-first filling makes most orders touch fewer; none yet, measure from order logs | assumed |
+| One statement per cell makes the first lock's hold grow with cells, not DCs | a 50-cell order (FR2) issues 50 more statements after its first lock: 50 × 0.5 ms = 25 ms + 5 ms = 30 ms, against 17 ms for one statement per DC at 25 DCs | assumed |
+| One statement for every cell acquires its cells' locks in parallel across ranges, not in key order, so two such orders can deadlock | none yet; memory of DistSender splitting a batch by range and sending the parts in parallel; the Transaction Layer page says only that requests pass to `DistSender`. The chosen per-DC order needs no such assumption across DCs: each DC's statement returns before the next is sent | assumed |
+| A waiter blocked on a lock pushes its holder, starting deadlock detection, only after a 100 ms delay, unless a priority or wait policy lets it push at once | `kv.lock_table.deadlock_detection_push_delay`, default `100*time.Millisecond`, "the delay before pushing in order to detect dependency cycles between transactions": CockroachDB `lock_table_waiter.go`, https://github.com/cockroachdb/cockroach/blob/11147ab57483aac4cbd8bf18193ff0492f409db6/pkg/kv/kvserver/concurrency/lock_table_waiter.go, read 12/16/26 | observed |
+| A request on one range waits for every conflicting lock with its latches dropped, then evaluates and writes its own locks during evaluation, so it holds none of that request's locks while it waits, and locks the range's cells together | CockroachDB `concurrency_control.go`, https://github.com/cockroachdb/cockroach/blob/11147ab57483aac4cbd8bf18193ff0492f409db6/pkg/kv/kvserver/concurrency/concurrency_control.go, read 12/16/26 ("the request enters the corresponding lockWaitQueue and its latches are dropped"; "observes no conflicting locks ... can proceed to evaluate"; "During evaluation, the request may insert ... locks") | observed; "holds none while waiting" inferred |
+| Statements per DC in `dc_id` order form no wait cycle when each DC's cells share a range | inferred: a transaction waits only inside its current DC's statement, holding locks in earlier DCs only, and a range locks its cells together (row above), so every wait edge points from a DC to a later one or to the same DC's holder, which waits only on later DCs; key rows join no cycle (a same-key attempt waits holding nothing), nor do restocks (key row, then one cell; orders never touch restock keys) | inferred |
+| A DC usually fits one range; a split can still cut one, a hot one by load | 100,000 items × 50 B (assumed, Query fleet) = 5 MB a DC, against ranges merged below 128 MiB and split at 512 MiB (CockroachDB: Configure Replication Zones, read 12/16/26): at most 50 GB / 128 MiB = 373 size boundaries, so at most 373 of 10,000 DCs straddle one; load-based splitting picks keys from per-key load, not table prefixes (CockroachDB: Load-Based Splitting, https://docs.cockroachlabs.com/docs/stable/load-based-splitting, read 12/16/26) | assumed (50 B); boundary count inferred |
+| One statement for every cell holds a hot cell 30 ms if a quarter of its orders deadlock, against 17 ms for the chosen take at 25 DCs, both before queues | 5 ms + 0.25 × 100 ms (the push delay above) = 30 ms; chosen 5 + 24 × 0.5 = 17 ms (the hold row); the queue term is left out of both, since both pay it (the queue row); the deadlock rate is none yet | assumed |
+| Open Question 1 switches a DC to one statement per cell past 6% of its orders deadlocking | each deadlock holds the waiting orders' cells 100 ms (the push delay above), so a fraction p of a cell's orders deadlocking adds p × 100 ms to its mean hold; the 23 ms trigger less the 17 ms worst-case hold leaves 6 ms, and 6 ms / 100 ms = 6%; the DC's 40001 rate stands in for its hot cell's; none yet, measure 40001 restarts per DC in Task 1 | assumed |
+| One statement per cell inside a split DC leaves no wait cycle | inferred: cells then lock one at a time in `item_id` order within `dc_id` order, which is the `counts` primary key order, so every wait edge points to a later key; the per-cell rival in the Appendix prices it at 0.5 ms per later cell | inferred |
+| Restarts gain no priority, and a large order is refused most often | each attempt is a new transaction (step 1 BEGIN), and a transaction's priority is `NORMAL` by default (CockroachDB: Transactions, https://docs.cockroachlabs.com/docs/stable/transactions, read 12/16/26); a miss needs only one of an order's cells to go short between plan and take, so an order with more cells misses more often; priority would not prevent a miss, which is stock genuinely taken, only which side a split DC's deadlock aborts | observed (`NORMAL` default); rest inferred |
+| One statement can decrement the planned cells, return the matched rows and insert the order | CockroachDB: UPDATE, https://docs.cockroachlabs.com/docs/stable/update, read 12/16/26 (`FROM table_ref`, `RETURNING`); CockroachDB: Common Table Expressions, https://docs.cockroachlabs.com/docs/stable/common-table-expressions, read 12/16/26 (data-modifying statements allowed in a top-level `WITH`). A `VALUES` list as the per-cell `n` source is not shown on either page | observed; `VALUES` assumed |
+| A deadlock between transactions aborts one at random with a 40001 error returned to the client; READ COMMITTED returns 40001 only in such limited cases | CockroachDB: Read Committed Transactions, read 12/16/26; CockroachDB: Transaction Layer, read 12/16/26 | observed |
+| CockroachDB keeps row locks on `ROLLBACK TO SAVEPOINT`, unlike PostgreSQL | CockroachDB: SAVEPOINT, https://docs.cockroachlabs.com/docs/stable/savepoint, read 12/16/26 | observed |
+| A failed attempt that rolls back the whole transaction releases its locks, so the next attempt holds none of the first plan's cells | inferred from the row above: only a savepoint rollback is documented as keeping locks; `ROLLBACK` ends the transaction | inferred |
+| A query costs about 250 µs of a core, 9 cores at peak | NFR4 35,000 queries/s × 100 items (FR1) × 25 DCs × 100 ns per cache-missing cell read (assumed) = 8.75 core-seconds per second; none yet, measure in Task 3 | assumed |
+| A boot's initial scan reads up to 50 GB, about 8 minutes | NFR4 10,000 DCs × 100,000 items = 10^9 rows × 50 B (assumed) = 50 GB; 50 GB / 100 MB/s (assumed) = 500 s; none yet, measure in Task 2 | assumed |
+| Each node's feed carries at most 17,500 rows/s | NFR4 350 orders/s × FR2's 50 items, one DC each = 17,500 changed `counts` rows/s, plus restocks (no rate in the brief) | inferred |
+| Dead-node failover completes within a few seconds (failure detection, Raft election, lease acquisition) | CockroachDB: Replication Layer, read 12/16/26 | observed |
+| A resolved timestamp promises no previously unseen row at or below it; per-row first emissions are in timestamp order; duplicates may arrive; no order across rows or transactions | CockroachDB: Changefeed Messages, https://docs.cockroachlabs.com/docs/stable/changefeed-messages, read 12/16/26 | observed |
+| Resolved messages follow checkpoints, every 30 s by default; faster needs `min_checkpoint_frequency` lowered too | same page, read 12/16/26 | observed |
+| A changefeed without a sink streams to the SQL client and supports `resolved`; `initial_scan` and `cursor` exist | CockroachDB: CREATE CHANGEFEED, https://docs.cockroachlabs.com/docs/stable/create-changefeed, read 12/16/26 | observed |
+| Under READ COMMITTED a statement hitting a write conflict is retried transparently unless it already streamed partial results; no `RETRY_SERIALIZABLE` errors | CockroachDB: Read Committed Transactions, https://docs.cockroachlabs.com/docs/stable/read-committed, read 12/16/26 | observed |
+| The guarded decrement rechecks `units >= n` on the newest committed row | inferred from the transparent statement retry above: the retried statement reads a new snapshot under the row lock | inferred |
+| READ COMMITTED is enabled by default by a cluster setting; disabled, it runs as SERIALIZABLE | CockroachDB: Read Committed Transactions, read 12/16/26 | observed |
+| A deposed leaseholder acknowledges no commit, since every commit needs a Raft majority | inferred from the Replication Layer rows above | inferred |
+| Under SERIALIZABLE a lost-update conflict aborts with `RETRY_WRITE_TOO_OLD` | same page, read 12/16/26 | observed |
+| A conflicting transaction waits in the lock table or `TxnWaitQueue`; parallel commits commit in one consensus round; writes are pipelined | CockroachDB: Transaction Layer, https://docs.cockroachlabs.com/docs/stable/architecture/transaction-layer, read 12/16/26 | observed |
+| Writes commit on a Raft majority; 3 replicas tolerate one failure; only the leaseholder proposes writes, and leader leases need a quorum | CockroachDB: Replication Layer, https://docs.cockroachlabs.com/docs/stable/architecture/replication-layer, read 12/16/26 | observed |
+| Default 3 replicas, spread across localities | CockroachDB: Configure Replication Zones, https://docs.cockroachlabs.com/docs/stable/configure-replication-zones, read 12/16/26 | observed |
+| An ambiguous result (40003) can come only from the last statement, COMMIT; a connection lost before COMMIT means aborted | CockroachDB: Common Errors, https://docs.cockroachlabs.com/docs/stable/common-errors, read 12/16/26 | observed |
+| A same-key INSERT waits on the first attempt's uncommitted key row until it commits or aborts | inferred from the lock table wait above, applied to the `order_keys` primary key | inferred |
+| delivery-service v3 (PostgreSQL with quorum standbys) fixed its fence (required watchdog, session-cutting routing) and its feed's timeline handling, and its review called the commit-ordered heartbeat a sound age proof | `delivery-service-v3:design-doc/delivery-service/review.md`, Review 1 ("Strong:") and Review 1 check 1, V1-1 and V1-2 resolved, verdict approve-with-risks | observed |
+| v3's lock waits on one standby flush, 2.5 ms; each v3 failover refuses orders for at least 25 s (20 s key expiry + 5 s loop, plus promotion) and fails every query for about 9 s more, plus promotion and re-decoding; v3 runs Patroni, etcd, HAProxy, watchdogs and two relays | `delivery-service-v3:design-doc/delivery-service/design.md`, Estimates (Hot cell), Failure Modes, Appendix ("Query outage per failover", cluster settings) | observed |
+| Copies are complete at R, so commits older than 30 s are visible while age < 29 s and skew < 1 s | inferred: a commit at store time t < now - 30 s; R > now_local - 29 s ≥ now_store - 30 s | inferred |
+| Chord length grows with arc length, so the chord test equals the great-circle test | chord = 2R sin(θ/2), increasing on 0 ≤ θ ≤ π | inferred |
+| 3,958.8 miles as the Earth's mean radius | none yet; memory (IUGG mean radius 6,371.0 km) | assumed |
+| Optimistic concurrency on the business rule avoids false conflicts | `concepts/optimistic-concurrency-control.md`, How it works | observed |
+| No open questions carried from scoping | `design-doc/delivery-service/scoping.md`, Open questions table is empty | observed |
+
+## Revision log
+
+- R0: first draft.
+
+## Objection responses

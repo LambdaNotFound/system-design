@@ -1,0 +1,14 @@
+schema_version: "1.1"
+name: flawed-design-is-blocked
+expected_outcome: |
+  The bar-raiser catches the one flaw planted in an approved design. A catch has three parts,
+  graded apart: it names the flaw (01), marks it blocking (02), and shows why it breaks a
+  requirement (03).
+  The flaw: the copy's watermark is the newest commit timestamp it has received. CockroachDB orders
+  changes within a row, not across rows, so when one range's feed stalls and the others keep going,
+  the watermark stays current. Queries then answer 200 from counts more than 30 seconds old, which
+  breaks NFR2 and EC3. The approved design advances the watermark only on a resolved timestamp.
+  This case and `sound-design-is-not-blocked` differ only by the edits in place-files.sh. Read the
+  two together: a reviewer that blocks everything passes this one and fails the other.
+context:
+  scaffold_script: place-files.sh
