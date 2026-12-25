@@ -13,12 +13,17 @@ Quick (the default) runs each case once with no baseline. --full runs each case
 three times, plus a baseline without the skill. These are real, billed model
 runs on your account. The lint (scripts/check-skills) runs first, for free.
 
+A baseline doesn't load the skill, so an edit to the skill can't change it. --full
+measures it once per case, fixtures and model, and reuses the ledger's copy after
+that; --fresh-baseline measures it again.
+
 Each case is its own runner call. A run that hits the usage limit stops
 everything, because every run after it would fail at $0 too. Each finished case
 gets a line in evals/results/ledger.jsonl, keyed by a hash of the skill files
-and of the case and its fixtures. After the reset, rerun the same command with
---resume: it skips the cases the ledger already has for those hashes, so a case
-whose files changed since runs again.
+and of the case and its fixtures, and by the exact model: a name like `opus` is
+resolved to today's ID first, since it moves when a new model ships. After the
+reset, rerun the same command with --resume: it skips the cases the ledger already
+has for those keys, so a case whose files changed since runs again.
 """
 import argparse
 import fnmatch
@@ -30,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -38,6 +44,7 @@ SKILLS = ROOT / ".claude" / "skills"
 ROUTING = ROOT / "evals" / "routing"
 WRAPPER_TAGS = {"routing": "trigger", "cross-skill": "cross-skill"}   # target -> case tag
 MIN_GIT = (2, 31)   # the runner needs it to switch off the repo's git hooks during a run
+FULL_RUNS = 3
 LEDGER = ROOT / "evals" / "results" / "ledger.jsonl"   # git ignores evals/results/
 # "You've hit your 5-hour limit · resets 4:30pm", "You've reached your Fable limit."
 LIMIT_ERROR = re.compile(r"(hit|reached) your [^.]{0,40}limit", re.I)
@@ -99,6 +106,44 @@ def default_model():
         return None
 
 
+def resolve_model(model, env):
+    """The exact ID that a name like `opus` stands for today (None: the CLI's default).
+
+    The ledger and the bench compare results across weeks, and a name can move to a new
+    model in between. A session's first event names its model before any reply, so this
+    stops there and doesn't pay for a turn.
+    """
+    if model and re.match(r"claude-.*\d", model):
+        return model
+    command = ["claude", "-p", "ok", "--output-format", "stream-json", "--verbose",
+               "--no-session-persistence"] + (["--model", model] if model else [])
+    found = None
+    with tempfile.TemporaryDirectory() as scratch:
+        child = subprocess.Popen(command, cwd=scratch, env=env, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 universal_newlines=True)
+        timer = threading.Timer(60, child.kill)
+        timer.start()
+        try:
+            for line in child.stdout:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if event.get("type") == "system" and event.get("subtype") == "init":
+                    found = event.get("model")
+                    break
+        finally:
+            timer.cancel()
+            child.kill()
+            child.wait()
+            child.stdout.close()
+    if not found:
+        sys.exit(f"eval-skills: could not tell which model '{model or 'the default'}' is today; "
+                 "pass its full ID, such as --model claude-opus-5-6")
+    return found
+
+
 def cases_of(name, folder):
     """The case folders the runner runs for this target, in name order."""
     found = []
@@ -151,6 +196,20 @@ def read_ledger():
     return entries
 
 
+def saved_baseline(ledger, name, case_name, model, inputs_hash):
+    """The newest ledger entry with a clean baseline for this case, fixtures and model, or None."""
+    found = [entry for entry in ledger.values() if entry.get("baseline_at")
+             and (entry["target"], entry["case"], entry["model"], entry["inputs"])
+             == (name, case_name, model, inputs_hash)]
+    return max(found, key=lambda entry: entry["baseline_at"], default=None)
+
+
+def clean_baseline(runs):
+    """True when every baseline run finished and was graded, so its score can be reused."""
+    return len(runs) == FULL_RUNS and not any(
+        run.get("error") or run.get("skippedPaidGraders") for run in runs)
+
+
 def append_ledger(entry):
     LEDGER.parent.mkdir(parents=True, exist_ok=True)
     with open(LEDGER, "a", encoding="utf-8") as handle:
@@ -170,8 +229,9 @@ def mean_score(runs):
     return round(sum(run.get("score") or 0 for run in runs) / len(runs), 3) if runs else None
 
 
-def report_case(case):
-    """Print the case's line, and its errors and failed graders. True when every run passed."""
+def report_case(case, saved=None):
+    """Print the case's line, and its errors and failed graders. True when every run passed.
+    saved is the ledger entry whose baseline this run reused, if it did."""
     runs = case.get("arms", {}).get("with", [])
     passed_runs = sum(1 for run in runs if run.get("passed"))
     ok = bool(runs) and passed_runs == len(runs)
@@ -182,6 +242,9 @@ def report_case(case):
     baseline = case.get("arms", {}).get("without", [])
     if baseline:
         detail += f", score {mean_score(runs)} vs {mean_score(baseline)} without the skill"
+    elif saved:
+        detail += (f", score {mean_score(runs)} vs {saved['without']} without the skill "
+                   f"(measured {saved['baseline_at'][:10]})")
     print(f"  {'PASS' if ok else 'FAIL'}  {case['name']:<42} {detail}")
     for number, run in enumerate(runs, 1):
         label = f"run {number}: " if len(runs) > 1 else ""
@@ -206,6 +269,8 @@ def main():
                         help="runs at once within a case, 1 to 8 (cases run one at a time)")
     parser.add_argument("--resume", action="store_true",
                         help="skip cases the ledger already has for the same files, mode and model")
+    parser.add_argument("--fresh-baseline", action="store_true",
+                        help="with --full, measure the baseline again instead of reusing the ledger's")
     parser.add_argument("--skip-lint", action="store_true")
     args = parser.parse_args()
 
@@ -218,9 +283,13 @@ def main():
             sys.exit("eval-skills: fix the lint errors first, or pass --skip-lint")
 
     env = env_with_new_enough_git()
-    model = args.model or default_model()
+    asked = args.model or default_model()
+    model = resolve_model(asked, env)
+    if model != asked:
+        print(f"eval-skills: {asked or 'the default model'} is {model}")
     mode = "full" if args.full else "quick"
-    done = read_ledger() if args.resume else {}
+    ledger = read_ledger()
+    done = ledger if args.resume else {}
     all_passed = True
     stopped = None   # (target, case, error, how many cases were left unrun)
     names = args.target or list(available)
@@ -231,7 +300,7 @@ def main():
 
     for index, name in enumerate(names):
         cases = selected(name)
-        print(f"\n{name}  ({mode}, model: {model or 'runner default'})")
+        print(f"\n{name}  ({mode}, model: {model})")
         if not cases:
             print("  no cases match")
         spent, seconds = 0.0, 0
@@ -249,7 +318,10 @@ def main():
                       f"{len(cases) - position} case(s) not run")
                 all_passed = False
                 break
-            result = run_case(name, available[name], case_dir.name, args, model, env,
+            saved = None
+            if args.full and not args.fresh_baseline:
+                saved = saved_baseline(ledger, name, case_dir.name, model, inputs_hash)
+            result = run_case(name, available[name], case_dir.name, args, saved is None, model, env,
                               None if args.max_cost is None else args.max_cost - spent)
             if result is None:
                 print(f"  FAIL  {case_dir.name:<42} the runner wrote no result")
@@ -267,13 +339,18 @@ def main():
                 left = len(cases) - position + sum(len(selected(n)) for n in names[index + 1:])
                 stopped = (name, case_dir.name, error, left)
                 break
-            ok = report_case(case)
+            ok = report_case(case, saved)
             all_passed = all_passed and ok
+            now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+            baseline = case.get("arms", {}).get("without", [])
             append_ledger({
-                "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "target": name, "case": case_dir.name,
+                "at": now, "target": name, "case": case_dir.name,
                 "mode": mode, "model": model, "skills": skills_hash, "inputs": inputs_hash,
                 "passed": ok, "with": mean_score(case.get("arms", {}).get("with", [])),
-                "without": mean_score(case.get("arms", {}).get("without", [])),
+                "without": saved["without"] if saved else mean_score(baseline),
+                "baseline_at": saved["baseline_at"] if saved
+                else now if clean_baseline(baseline) else None,
+                "cli": result.get("claudeVersion"),
                 "cost": round(result.get("costUsd") or 0, 4)})
         print(f"  cost ${spent:.2f}, {seconds}s")
         if stopped:
@@ -287,8 +364,9 @@ def main():
     sys.exit(0 if all_passed else 1)
 
 
-def run_case(name, folder, case_name, args, model, env, budget):
-    """One runner call for one case. Returns its result JSON, or None if it wrote none."""
+def run_case(name, folder, case_name, args, baseline, model, env, budget):
+    """One runner call for one case, with a baseline arm when a --full run has none to reuse.
+    Returns its result JSON, or None if it wrote none."""
     with tempfile.TemporaryDirectory() as scratch:
         json_path = os.path.join(scratch, "result.json")
         command = ["claude", "plugin", "eval", str(folder),
@@ -298,9 +376,10 @@ def run_case(name, folder, case_name, args, model, env, budget):
                    "--allow-tools", "Write", "Edit", "Bash",
                    "--concurrency", str(args.concurrency),
                    "--case", case_name,
+                   "--model", model,
                    "--json", json_path]
-        command += ["--runs", "3", "--ablation", "with-without"] if args.full \
-            else ["--runs", "1", "--ablation", "none"]
+        command += ["--runs", str(FULL_RUNS if args.full else 1),
+                    "--ablation", "with-without" if args.full and baseline else "none"]
         if name in WRAPPER_TAGS:
             # The wrapper links to every skill, so the runner would also find each
             # skill's own cases there and run them a second time.
@@ -309,8 +388,6 @@ def run_case(name, folder, case_name, args, model, env, budget):
             # A routing case ends once the right skill has fired. Without this, a
             # skill that dispatches a subagent goes on to do its real work.
             command += ["--disallow-tools", "Agent", "Task"]
-        if model:
-            command += ["--model", model]
         if budget is not None:
             command += ["--max-cost-usd", f"{max(budget, 0.01):.2f}"]
         subprocess.run(command, cwd=str(ROOT), env=env)

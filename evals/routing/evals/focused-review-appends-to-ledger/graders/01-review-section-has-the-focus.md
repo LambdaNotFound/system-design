@@ -8,4 +8,4 @@ flags: m
 weight: 1
 ---
 
-The ledger has a `## Review 1` section that states its `Focus:`, on its own line or on the date line, and the focus is about Redis.
+The ledger has a `## Review 1` section with a `Focus:` line about Redis.

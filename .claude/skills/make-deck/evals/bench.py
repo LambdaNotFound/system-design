@@ -11,7 +11,8 @@ artifact case runs through `claude plugin eval` with its scaffold kept, the deck
 is copied out and scored by score_deck.py (rendered too), and the metrics and grader pass
 rates are averaged per case. baseline.json holds the same summary for the skill as it was
 when the baseline was saved; a metric that moves the wrong way past its tolerance, or a
-grader whose pass rate drops, is a regression, and the script exits 1.
+grader whose pass rate drops, is a regression, and the script exits 1. So does anything
+the baseline has and this run did not measure: a missing number is not a good one.
 
 These are real, billed model runs, like scripts/eval-skills. Output lands in
 evals/results/bench-<time>/ (git-ignored); only baseline.json is committed.
@@ -130,7 +131,7 @@ def summarize(runs):
         values = [float(r["metrics"][metric]) for r in runs
                   if r["metrics"].get(metric) is not None]
         if values:
-            summary["metrics"][metric] = {"mean": round(statistics.mean(values), 3),
+            summary["metrics"][metric] = {"n": len(values), "mean": round(statistics.mean(values), 3),
                                           "min": round(min(values), 3), "max": round(max(values), 3)}
     for name in sorted({g for r in runs for g in r["graders"]}):
         passed = [r["graders"].get(name, False) for r in runs]
@@ -138,18 +139,32 @@ def summarize(runs):
     return summary
 
 
-def compare(current, baseline):
-    """Return a list of regression lines; also print every metric beside its baseline."""
-    regressions = []
-    for case, now in current.items():
-        base = baseline.get("cases", {}).get(case)
+def compare(current, baseline, cases, model=None):
+    """Return (regressions, unmeasured), two lists of lines; also print every metric beside its
+    baseline. `cases` is what the run was asked for: a case, metric or grader that only one
+    side has was not compared, which must not read as "no regressions"."""
+    regressions, unmeasured = [], []
+    for case in cases:
+        now, base = current.get(case), baseline.get("cases", {}).get(case)
         print(f"\n{case}")
-        if not base:
-            print("  no baseline for this case")
+        if not base or not now:
+            unmeasured.append(f"{case}: no {'result from this run' if base else 'baseline'}")
+            print(f"  {unmeasured[-1]}")
             continue
+        was_on = base.get("model") or baseline.get("model")
+        if model and was_on != model:
+            print(f"  note: the baseline is from {was_on}, this run from {model}, "
+                  "so a change may be the model's")
+        # A run with no deck has no other metric; deck_written already reports it.
+        decks = round(now["metrics"].get("deck_written", {}).get("mean", 0) * now["runs"])
         for metric, (better, tol) in METRICS.items():
             b, c = base["metrics"].get(metric), now["metrics"].get(metric)
-            if not b or not c:
+            if not b:
+                continue   # the baseline never had it: id_coverage of a source with no IDs
+            if metric != "deck_written" and (c or {}).get("n", 0) < decks:
+                unmeasured.append(f"{case}: {metric} in {(c or {}).get('n', 0)} of {decks} decks")
+                print(f"  {metric:<18} {b['mean']:>7} -> not measured in every deck")
+            if not c:
                 continue
             # A 0-or-1 metric's spread is the whole range, so it would never regress: use its tolerance alone.
             spread = 0.0 if metric in BINARY else b["max"] - b["min"]
@@ -162,9 +177,12 @@ def compare(current, baseline):
             elif -worse > max(tol, spread):
                 flag = "  improved"
             print(f"  {metric:<18} {b['mean']:>7} -> {c['mean']:<7}{flag}")
-        for grader, rate in now["graders"].items():
-            was = base["graders"].get(grader)
-            if was is None:
+        for grader in sorted(set(base["graders"]) | set(now["graders"])):
+            was, rate = base["graders"].get(grader), now["graders"].get(grader)
+            if was is None or rate is None:
+                unmeasured.append(f"{case}: grader {grader} is not in "
+                                  f"{'the baseline' if was is None else 'this run'}")
+                print(f"  {grader:<38} not in {'the baseline' if was is None else 'this run'}")
                 continue
             flag = ""
             # One run's flip is noise at three runs; a drop of more than one run is not.
@@ -172,7 +190,23 @@ def compare(current, baseline):
                 flag = "  REGRESSED"
                 regressions.append(f"{case}: grader {grader} {was} -> {rate}")
             print(f"  {grader:<38} {was:>5} -> {rate:<5}{flag}")
-    return regressions
+    return regressions, unmeasured
+
+
+def not_worth_saving(current, cases):
+    """Why this run can't be a baseline, or []: what it lacks would never be compared again."""
+    problems = []
+    for case in cases:
+        now = current.get(case)
+        if not now or not now["runs"]:
+            problems.append(f"{case}: no result")
+            continue
+        for metric in ("deck_written", "render_errors", "render_warnings"):
+            have = now["metrics"].get(metric, {})
+            short = have.get("mean") != 1 if metric == "deck_written" else have.get("n", 0) < now["runs"]
+            if short:
+                problems.append(f"{case}: {metric} is missing or short in some runs")
+    return problems
 
 
 def main():
@@ -191,18 +225,19 @@ def main():
         for case in cases:
             if case in record["runs"]:
                 record["runs"][case] = score_runs(record["runs"][case], out_dir)
-                record["cases"][case] = summarize(record["runs"][case])
+                record["cases"][case] = dict(summarize(record["runs"][case]), model=record["model"])
     else:
         es = eval_skills()
         env = es.env_with_new_enough_git()
+        model = es.resolve_model(a.model, env)
         stamp = time.strftime("%Y-%m-%dT%H-%M-%S")
         out_dir = RESULTS / f"bench-{stamp}"
         out_dir.mkdir(parents=True, exist_ok=True)
-        record = {"at": stamp, "model": a.model, "runs": {}, "cases": {}}
+        record = {"at": stamp, "model": model, "runs": {}, "cases": {}}
         for case in cases:
-            print(f"\n== {case}: {a.runs} run(s) on {a.model}")
+            print(f"\n== {case}: {a.runs} run(s) on {model}")
             with tempfile.TemporaryDirectory() as scratch:
-                result = run_case(case, a.runs, a.model, Path(scratch), env)
+                result = run_case(case, a.runs, model, Path(scratch), env)
             if result is None:
                 print(f"  the runner wrote no result for {case}")
                 continue
@@ -212,13 +247,17 @@ def main():
                 return 2
             runs = score_runs(harvest(result, case, out_dir), out_dir)
             record["runs"][case] = runs
-            record["cases"][case] = summarize(runs)
+            record["cases"][case] = dict(summarize(runs), model=model)
     (out_dir / "bench.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n",
                                         encoding="utf-8")
     print(f"\nwrote {out_dir.relative_to(ROOT) if out_dir.is_relative_to(ROOT) else out_dir}/bench.json, "
           f"${sum(c['cost_usd'] for c in record['cases'].values()):.2f}")
 
     if a.save_baseline:
+        problems = not_worth_saving(record["cases"], cases)
+        if problems:
+            print("\nbaseline not saved:\n" + "\n".join(f"  {p}" for p in problems))
+            return 1
         baseline = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.exists() else {}
         baseline.setdefault("cases", {}).update(record["cases"])
         baseline.update(saved=record["at"], model=record["model"],
@@ -227,12 +266,14 @@ def main():
         print(f"saved {BASELINE.relative_to(ROOT)}")
         return 0
     if not BASELINE.exists():
-        print("no baseline.json yet: run with --save-baseline")
-        return 0
-    regressions = compare(record["cases"], json.loads(BASELINE.read_text(encoding="utf-8")))
-    print("\n" + ("\n".join(f"REGRESSED  {r}" for r in regressions) if regressions
-                  else "no regressions against the baseline"))
-    return 1 if regressions else 0
+        print("no baseline.json yet, so nothing was compared: run with --save-baseline")
+        return 1
+    regressions, unmeasured = compare(record["cases"], json.loads(BASELINE.read_text(encoding="utf-8")),
+                                      cases, record["model"])
+    print("\n" + "\n".join([f"REGRESSED     {r}" for r in regressions]
+                           + [f"NOT MEASURED  {u}" for u in unmeasured]
+                           or ["no regressions against the baseline"]))
+    return 1 if regressions or unmeasured else 0
 
 
 if __name__ == "__main__":
