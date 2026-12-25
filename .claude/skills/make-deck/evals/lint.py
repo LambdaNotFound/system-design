@@ -5,6 +5,7 @@
 - the deck-spec example slide passes the check script against a source that holds its numbers;
 - SKILL.md ends with the 'Hand it over' section, which its cut-short check relies on;
 - the bench scorer (evals/score_deck.py) gives known metrics for a known deck.
+- the bench's own tests pass (evals/test_bench.py).
 """
 import re
 import subprocess
@@ -19,6 +20,11 @@ tests = subprocess.run([sys.executable, "-B", str(scripts / "test_make_deck.py")
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
 if tests.returncode != 0:
     problems.append("scripts/test_make_deck.py failed: " + (tests.stdout.strip().splitlines() or ["no output"])[-1])
+
+bench_tests = subprocess.run([sys.executable, "-B", str(skill / "evals" / "test_bench.py")],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+if bench_tests.returncode != 0:
+    problems.append("evals/test_bench.py failed: " + (bench_tests.stdout.strip().splitlines() or ["no output"])[-1])
 
 spec = (skill / "references" / "deck-spec.md").read_text(encoding="utf-8")
 if "## The format" not in spec or "## Slide rules" not in spec:
