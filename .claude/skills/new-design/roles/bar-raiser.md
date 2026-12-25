@@ -178,6 +178,12 @@ When the document's line 1 starts with `# RFC:`, the RFC spec joins
 the requirements. Read it, and review against it. A document from
 elsewhere that is not an RFC skips this section.
 
+- **The two scripts.** Run the prompt's `RFC check:` and
+  `Diagram check:` on the design before you read it against the spec.
+  Every error they print is content the published page loses, so it is
+  blocking, however right the sentence reads: raise them all as one
+  objection that quotes them. A warning is yours to weigh. Exit 2 from
+  the second means nothing could be drawn here: list it as unchecked.
 - **Contract check.** The sections the spec requires are present, in
   its order, and so is any optional one this problem leans on. A
   missing section that doesn't apply is fine; a missing one that is
@@ -340,7 +346,8 @@ only the sections the task names, for whether the technical meaning
 still holds. A correction that answers an objection from the approving
 round's `Unaddressed` list carries that objection's ID: check that it
 resolves the objection, that it stays inside the sentences the
-objection names, and that the word budget still holds. Append
+objection names, that the word budget still holds, and that neither
+script of The RFC contract reports an error. Append
 `## Editorial check <k>`, with objections numbered
 `E<k>-<m>`. Check 2 and later follow the author's `E<k>:` response.
 
@@ -352,8 +359,8 @@ then review what the author's `A<n>.<p>:` entries name:
 - Nothing outside the named sections changed:
   `diff <dir>/design.pre-A<n>.md <dir>/design.md` shows every edit
   since the amendment.
-- The contract still holds: word budget, no dashes, no `path:line`
-  above the marker.
+- The contract still holds: neither script reports an error, word
+  budget, no dashes, no `path:line` above the marker.
 
 Append `## Amendment A<n> check <p>`, with objections numbered
 `A<n>.<p>-<m>`.

@@ -22,6 +22,7 @@ Files that go with this skill. If one is missing, stop and tell the user where i
 
 - `${CLAUDE_SKILL_DIR}/waiting.md`: what to do when the loop waits for the user. Read it when it does, the design checkpoint included.
 - `${CLAUDE_SKILL_DIR}/amending.md`: an amendment after approval. Read it when one comes.
+- `${CLAUDE_SKILL_DIR}/checks.md`, with its two scripts in `scripts/`: the checks every export passes.
 - `${CLAUDE_SKILL_DIR}/roles/investigator.md`, `roles/bar-raiser.md` and `roles/auditor.md`: each role's instructions. The subagents read them; you don't need to.
 - `${CLAUDE_SKILL_DIR}/rfc-spec.md`: the RFC contract, with `rfc-exemplar.md` beside it.
 - `${CLAUDE_SKILL_DIR}/../scope-problem/requirement-spec.md`: the requirement doc contract.
@@ -36,7 +37,7 @@ Files that go with this skill. If one is missing, stop and tell the user where i
 | `requirement.md` | `/scope-problem`; after sign-off, you append amendments on the user's instruction | the requirements, read in place and never copied |
 | `design.md` | investigator | the RFC, then the loop state below its marker |
 | `review.md` | bar-raiser | the append-only ledger: rounds, checks, and `/review-design` reviews |
-| `loop.md` | you | the append-only log of user decisions, checkpoint answers included, and failed audits |
+| `loop.md` | you; `/review-design` for its fixes | the append-only log of user decisions, checkpoint answers included, and failed audits |
 | `design.rewritten.md` | auditor | the editorial draft, deleted at close |
 | `design.pre-editorial.md` | you | `design.md` as approved, kept from the adoption until the loop closes |
 | `design.pre-A<n>.md` | you | `design.md` as it stood before amendment `A<n>`, deleted when it closes |
@@ -49,7 +50,7 @@ Dates are `MM/DD/YY` (`date +%m/%d/%y`).
 
 ## Dispatch
 
-Send each role to a fresh `general-purpose` subagent. Never use a fork, or any agent that sees this conversation: the bar-raiser's derivation must not be anchored by it, and the files must carry everything. Do not substitute a named agent the session defines: its own instructions may write to other paths. Where the Agent tool offers a reasoning effort, run every role at `high`. Go higher only when the user names a level: `xhigh` and `max` lengthen every run, and pay off only where a gain has been measured.
+Send each role to a fresh `general-purpose` subagent. Never use a fork, or any agent that sees this conversation: the bar-raiser's derivation must not be anchored by it, and the files must carry everything. Do not substitute a named agent the session defines: its own instructions may write to other paths. Where the Agent tool offers a reasoning effort, run every role at `high`. Go higher only when the user names a level.
 
 Fill every `<field>` with an absolute path or a value, and send:
 
@@ -65,11 +66,13 @@ Reopened by: <objection IDs or an amendment, or none>
 Rubric: <path of rubric.md>
 RFC exemplar: <path of rfc-exemplar.md>
 Requirement spec: <path of requirement-spec.md>
+RFC check: <path of check_rfc.py>
+Diagram check: <path of check_diagrams.py>
 ```
 
 The auditor gets the lines down to `RFC spec:` only.
 
-The tasks are `round 0`, `revise for checkpoint <k>`, `respond to round <N>`, `review round <N>`, `audit design.md`, `adopt the editorial pass`, `editorial check <k>: <sections and corrections>`, `respond to editorial check <k>`, `amendment A<n> pass <p>`, `amendment A<n> check <p>`, and `embed the diagram: <path>`.
+The tasks are `round 0`, `revise for checkpoint <k>`, `respond to round <N>`, `review round <N>`, `audit design.md`, `adopt the editorial pass`, `editorial check <k>: <sections and corrections>`, `respond to editorial check <k>`, `amendment A<n> pass <p>`, `amendment A<n> check <p>`, `embed the diagram: <path>`, and `fix the shape: <errors>`.
 
 Relay only slugs, round numbers, verdicts, and tasks. The substance travels through the files: a paraphrased objection drifts. The one exception is the editorial check, which carries the sections that changed.
 
@@ -93,7 +96,7 @@ Relay only slugs, round numbers, verdicts, and tasks. The substance travels thro
    - `approve` or `approve-with-risks`: step 4. No further round runs for what an `approve-with-risks` round leaves open. Its residual risks travel with the deliverable. The objections on its `Unaddressed` list get one answer from the investigator, in step 4's adoption pass.
    - `revise`: step 3.
    - `reject-approach`: step 3, and the investigator restarts the design core instead of patching it. It costs a round.
-   - `escalate`: the loop waits for the user. Do not loop around an irreconcilable core.
+   - `escalate`: the loop waits for the user.
 3. **Respond and revise.** Dispatch the investigator with `respond to round N`. It answers every objection by ID (accepted, rebutted, or deferred), revises `design.md` in place, and logs `R<N>:`. If that entry reads `changes confirmed`, the design checkpoint comes first. Then step 2 as round N+1.
 4. **Editorial pass, after approval only.** Dispatch the auditor with `audit design.md`. It writes `design.rewritten.md` and returns a claim-inventory report.
    - Clean inventory: copy `design.md` to `design.pre-editorial.md`, then dispatch the investigator with `adopt the editorial pass`. It takes the rewrite's text by command, and where the approving round left an `Unaddressed` list it answers each objection on it, logging every edit as a correction. Then verify the adoption yourself, because the inventory was run on the rewrite and not on what was adopted:
@@ -106,17 +109,17 @@ Relay only slugs, round numbers, verdicts, and tasks. The substance travels thro
    - Failed rewrite (a lost claim, a changed section): keep `design.md` as approved, append `audit | <date> | failed | <reason>` to `loop.md`, and close. Tell the user the audit failed and why. Run the auditor again only on the user's word. With no adoption pass, the round's `Unaddressed` objections stay open: report them at Close.
 
    Delete `design.rewritten.md` and `design.pre-editorial.md` when the loop closes.
-5. **The round budget is a deadline, not a target.** It is 5 rounds, or the highest `rounds through <M>` in `loop.md` when that is more. The bar-raiser lands approve, approve-with-risks, or escalate by the last round. A `revise` or `reject-approach` there is out of contract: treat it as `escalate`, and put the round's open blocking objections to the user. Converging in 2 rounds because round 1 was thorough is the success case.
+5. **The round budget is a deadline, not a target.** It is 5 rounds, or the highest `rounds through <M>` in `loop.md` when that is more. The bar-raiser lands approve, approve-with-risks, or escalate by the last round. A `revise` or `reject-approach` there is out of contract: treat it as `escalate`, and put the round's open blocking objections to the user.
 
 ## Loop rules
 
 - Never edit `design.md` or `review.md`. Change `requirement.md` only by appending a dated `## Amendment` section, on the user's instruction; its signed text is never rewritten. An amendment is revised material: it allows new blocking objections without a moving-goalposts penalty.
 - No agent plays another's role. The auditor touches prose only: technical verdicts never route through it, and its pass never reopens the review.
-- The editorial pass runs once per approved design, at the end. Prose churn between rounds breaks the bar-raiser's spot-checks for no quality gain.
+- The editorial pass runs once per approved design, at the end.
 - **Brief corrections.** The agents call the requirement doc the brief. When one reports that it asserts something a source contradicts, put that to the user with the evidence and offer the `## Amendment` that fixes it, at the next stop or at the end. A factual correction does not pause or reopen the design. Never amend on your own. One the user accepts after approval runs as Amending after approval.
-- **Commits.** Commit after every stage, without asking (the user's standing instruction, in CLAUDE.md): each dispatch that changed `<dir>`, each line you add to `loop.md` or `requirement.md`, and Close. Stage `<dir>` and a changed root `README.md` by path, never `git add -A` (other sessions share the tree), name the stage in the message (`<slug>: round 2 review`), and never push unless asked. Outside a git repository, or when a commit fails, say so once and carry on. The agents never commit.
-- A round with no visible change (no revision-log entry, no new review section) means the loop is stuck: stop and tell the user which role stalled, and on what.
-- Keep the user posted between dispatches, one line each: which pass finished, its verdict, and what runs next. The full report comes at the end, or when the loop waits for them, or on a stall: the verdict, the file paths, and the residual risks. The objections stay in the files until then.
+- **Commits.** Commit after every stage, without asking (the user's standing instruction): each dispatch that changed `<dir>`, each line you add to `loop.md` or `requirement.md`, and Close. Stage `<dir>` and a changed root `README.md` by path, never `git add -A` (other sessions share the tree), name the stage in the message (`<slug>: round 2 review`), and never push unless asked. Outside a git repository, or when a commit fails, say so once and carry on. The agents never commit.
+- A round with no revision-log entry or new review section means the loop is stuck: stop and tell the user which role stalled, and on what.
+- Keep the user posted between dispatches, one line each: which pass finished, its verdict, and what runs next. The full report comes at the end, or when the loop waits for them, or on a stall: the verdict, the file paths, and the residual risks.
 
 ## When the loop waits for the user
 
@@ -144,12 +147,12 @@ Once a round approves, an amendment the user makes gets a scoped edit, not a reo
     - `design.pre-editorial.md` exists: the audit was clean and the adoption was cut off. Dispatch the investigator with `adopt the editorial pass` again.
     - otherwise delete any `design.rewritten.md`, because the report that says whether it is clean was lost with the session, and dispatch the auditor.
 11. That `editorial:` entry exists, `design.rewritten.md` is still there, and `review.md` has no `## Editorial check`: run the adoption diff from step 4 of the loop, and dispatch the bar-raiser with `editorial check 1` if anything differs or the entry reads `adopted with corrections`.
-12. The loop is closed, `design.md` still has a line starting `*Diagram:` above the marker, and `diagrams/architecture.md` or the user's `diagrams/architecture.excalidraw.svg` exists (the first wins unless the user says otherwise). Render it and look (CLAUDE.md says how), and review it against the design. When it matches, or the user says to embed it anyway, dispatch the investigator with `embed the diagram: <its path>`, then run Close. If it cannot be rendered here, say so and stop.
+12. The loop is closed, `design.md` still has a line starting `*Diagram:` above the marker, and `diagrams/architecture.md` or the user's `diagrams/architecture.excalidraw.svg` exists (the first wins unless the user says otherwise). Draw it with `check_diagrams.py`, look at the picture, and review it against the design. When it matches, or the user says to embed it anyway, dispatch the investigator with `embed the diagram: <its path>`, then run Close. If it cannot be rendered here, say so and stop.
 13. Otherwise the loop is closed. Delete a leftover `design.rewritten.md` or `design.pre-editorial.md`, and the snapshot of any amendment whose last check approved, then run Close.
 
 ## Close
 
-The deliverable is the approved, audited `design.md`, the full `review.md` as its audit trail, and the exported RFC. Export the publishable part, line 1 down to the loop-state marker:
+The deliverable is the approved, audited `design.md`, the full `review.md` as its audit trail, and the exported RFC. First run the two checks on `design.md` and repair what they find ([checks.md](checks.md)). Then export the publishable part, line 1 down to the loop-state marker:
 
 ```sh
 awk '/^<!-- loop state below: not part of the RFC -->$/{exit} {print}' <dir>/design.md > <dir>/rfc.md
@@ -157,6 +160,6 @@ awk '/^<!-- loop state below: not part of the RFC -->$/{exit} {print}' <dir>/des
 
 Then, in the root `README.md` Designs table, set the system's row to `Reviewed` and point its link at `design-doc/<slug>/rfc.md`. A row that is already further along keeps its status.
 
-Last, if `rfc.md` carries a `*Diagram:` line and `<dir>/diagrams/` has no `architecture.md` or `architecture.excalidraw.svg`, invoke the `draw-diagram` skill with `<slug> format: mermaid out: <dir>/diagrams/architecture.md`, then go on as state 12 says, redrawing until it shows the brief, no line through a box or label. Never write an `.svg`: only the user exports one. An amendment's Close redraws nothing; say so if it changed what the diagram shows.
+Last, if `rfc.md` carries a `*Diagram:` line and `<dir>/diagrams/` has no `architecture.md` or `architecture.excalidraw.svg`, invoke the `draw-diagram` skill with `<slug> format: mermaid out: <dir>/diagrams/architecture.md`, then go on as state 12 says, redrawing until it shows the brief, no line through a box or label. Never write an `.svg`. An amendment's Close redraws nothing; say so if it changed what the diagram shows.
 
 Report the verdict, the paths of `rfc.md`, `design.md` and `review.md`, the residual risks with their triggers, the open `Unaddressed` objections by ID, and any open brief correction. Say whether the diagram was embedded, or why not. Name the next steps: `/review-design <slug>` for a deep dive on any area, and `/implement-design <slug>` to build the core mechanism. Commit, as Loop rules say.

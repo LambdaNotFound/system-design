@@ -387,8 +387,9 @@ def check(path, requirements=None):
                               "'**<Name>.** Pro: <...>. Con: <...>.', so the site shows no options")
             for t in items:
                 if t.startswith("**") and not ALTERNATIVE.match(t):
-                    warnings.append(f"line {g.line}: in '{name}', the bullet '{t[:50]}...' has no "
-                                    "'Pro:' then 'Con:', so the site shows it as a note, not an option")
+                    errors.append(f"line {g.line}: in '{name}', the bullet '{t[:50]}...' is not "
+                                  "'**<Name>.** Pro: <...>. Con: <...>.' (`Pro:` comes right after the "
+                                  "bold name), so the site shows it as a note, not an option")
 
     # Failure Modes: the first list whose every item opens in bold.
     failure = find_chapter(chapters, r"^failure modes")

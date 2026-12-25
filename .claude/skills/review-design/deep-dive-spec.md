@@ -59,7 +59,7 @@ Reading: <one or two book chapters or guides, by title and chapter>.
 - **Length:** at most 1,200 words outside Mermaid blocks: `awk '/^```mermaid/{m=1} m{if(/^```[ \t]*$/)m=0; next} {n+=NF} END{print n}' <note>`.
 - **One date**, in the header line. The body describes the design as it is now, so no "decided on", no "has not run yet", and no history.
 - **No instructions to the fixer.** The fix pass gets its task from the lead, not from this note.
-- **Every Mermaid block renders.** Render each in headless Chrome with the pinned Mermaid, as CLAUDE.md describes, and look at it before you hand the note over.
+- **Every Mermaid block renders.** Run `/new-design`'s `scripts/check_diagrams.py` on the note, and look at each picture it names before you hand the note over.
 - No em or en dashes. Repository-relative links only.
 
 ## When it changes

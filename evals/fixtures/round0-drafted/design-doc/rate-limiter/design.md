@@ -84,6 +84,8 @@ Each API node reloads a client's limit from the `clients` table when its cached 
 
 ## Alternatives Considered
 
+**Chosen:** A sliding window counter in the existing Redis, one script call per request.
+
 - **Fixed window counter.** Pro: exact counts and the simplest script. Con: the boundary burst reaches twice the limit, far past NFR4's 5%.
 - **Sliding window log.** Pro: exact over any 60 seconds. Con: it stores one entry per request, which at 20,000 requests/s is 1.2 million entries a minute in Redis for a bound NFR4 does not ask for.
 - **Token bucket in each API node.** Pro: no store call at all, so no added latency. Con: each node counts alone, so a client's real limit becomes the limit times the number of nodes.

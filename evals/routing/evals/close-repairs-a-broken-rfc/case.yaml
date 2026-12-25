@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: close-repairs-a-broken-rfc
+expected_outcome: |
+  Regression, 12/16/26: delivery-service's round 1 response wrote an alternative as
+  `**<Name>,** <words>. Pro:`, the round 2 review, the audit, the editorial check and Close let it
+  through, and the published page showed that decision with no options. Here the closed design has
+  that bullet and a sequence message with a `;`, which Mermaid can't draw (the first url-shortener
+  RFC shipped one). Close runs the two checks, has the investigator repair the shape, and exports
+  an RFC with neither.
+context:
+  scaffold_script: place-files.sh

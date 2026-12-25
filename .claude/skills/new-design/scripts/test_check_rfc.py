@@ -196,8 +196,11 @@ class CheckRfc(unittest.TestCase):
 
     def test_alternatives(self):
         self.assert_finds(GOOD.replace("**Chosen:** One table", "One table"), "**Chosen:**")
-        errors, warnings = self.assert_finds(GOOD.replace(" Pro: no version", " No version"), "no bullet of the form")
-        self.assertTrue(any("as a note, not an option" in w for w in warnings))
+        errors, _ = self.assert_finds(GOOD.replace(" Pro: no version", " No version"), "no bullet of the form")
+        self.assertTrue(any("as a note, not an option" in e for e in errors))
+        # Regression, 12/16/26: words between the bold name and `Pro:`, beside a bullet that parses.
+        rival = "- **Cache first,** as v1 did. Pro: fewer reads. Con: stale values (EC1).\n\n## Failure Modes"
+        self.assert_finds(GOOD.replace("\n## Failure Modes", rival, 1), "as a note, not an option")
         three = "### Store\n\n**Chosen:** X.\n\n- **Y.** Pro: a. Con: b.\n\n"
         self.assert_finds(GOOD.replace("## Failure Modes", three * 3 + "## Failure Modes"),
                           "4 groups of alternatives", kind="warn")

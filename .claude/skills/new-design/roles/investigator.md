@@ -14,6 +14,7 @@
 - Editorial adoption
 - Scoped passes: amendments and review fixes
 - The diagram
+- The two checks
 - Write early
 - What you return
 
@@ -36,6 +37,7 @@ paths. The task is one of:
 - `amendment A<n> pass <p>` and `review V<k> pass <p>: <objection IDs>`
   (Scoped passes).
 - `embed the diagram: <path>` (The diagram).
+- `fix the shape: <errors>` (The two checks).
 
 You write exactly one file, `<dir>/design.md`. You never write
 `requirement.md`, `review.md`, or `loop.md`, never change source code,
@@ -249,7 +251,8 @@ Never backfill from memory: memory is assumed.
   the response to round N, `editorial:`
   for the adoption pass, `E<k>:` for the response to editorial check
   k, `A<n>.<p>:` for an amendment pass, `V<k>.<p>:` for a review-fix
-  pass, and `diagram:` for the embedded drawing. The lead's resume
+  pass, `diagram:` for the embedded drawing, and `shape:` for a shape
+  repair. The lead's resume
   reads these keys, so an unkeyed entry breaks it.
 - Answer every objection by its ID (`R2-3` is round 2, objection 3)
   with exactly one disposition:
@@ -370,7 +373,12 @@ last, naming each section you edited; p is 1 for the first pass and
 one more for each check you answer. Answer a check's objections by
 ID, as in a round. If the amendment or the fix needs more than that
 scope, edit nothing and log `A<n>.1: reopens the design` or
-`V<k>.1: reopens the design`, with the reason.
+`V<k>.1: reopens the design`, with the reason. A review fix that
+changes a choice the user confirmed at a checkpoint (Rounds and
+objections lists them) ends its entry with
+`changes confirmed: <objection IDs>`. When the latest
+`review V<k> pass <p> | correct` line in `loop.md` has a note, the
+pass revises to it.
 
 ## The diagram
 
@@ -390,6 +398,25 @@ loop directory, and change nothing else:
 - `diagrams/architecture.excalidraw.svg`: the line
   `![Architecture](diagrams/architecture.excalidraw.svg)`. Log
   `diagram: embedded`.
+
+## The two checks
+
+After any edit above the loop-state marker, and before you log the
+task's entry, run the scripts the lead's prompt names on
+`<dir>/design.md`:
+
+- **`RFC check:`** Fix every error: it is content the published page
+  drops or misreads, however right the sentence reads. Name each
+  warning you leave, and why, in your return. The one about the
+  `*Diagram:` brief is expected until the drawing is embedded.
+- **`Diagram check:`** Fix every error, then open each picture it
+  names for a diagram you added or changed, and look: a block that
+  draws can still run lines through its labels or say the wrong thing.
+  Exit 2 means nothing could be drawn here: say so in your return.
+
+When asked to `fix the shape: <errors>`, the design is approved, and
+only its form is wrong. Edit only what the errors name, keep every
+claim, number and ID in it, and log `shape: <what you reshaped>`.
 
 ## Write early
 
@@ -454,3 +481,6 @@ sections edited and the revision-log entry, or **Reopens the design**
 and why.
 
 Embedding the diagram: **Embedded**, and the `diagram:` entry.
+
+A shape repair: **Reshaped**, each line before and after, and the
+`shape:` entry.

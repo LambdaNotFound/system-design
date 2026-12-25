@@ -244,6 +244,9 @@ The Design page of the practice site shows that line above the
 rejected options, and nothing else in the RFC names the winner in one
 place. Then each alternative is one bullet:
 `**<Name>.** Pro: <its real advantage>. Con: <the specific failure or cost that kills it>.`
+`Pro:` comes right after the bold name: the Design page shows a bullet
+with anything between them as a loose note, not as an option, so what
+else there is to say goes inside the name or after `Con:`.
 The con names a mechanism (a race, a missing dependency, a cost) and
 cites the requirement it breaks where one applies; "may not scale"
 names nothing. A design this RFC replaces gets a short paragraph
