@@ -58,6 +58,7 @@ One line per question, numbered in the order first asked. A question asked again
 | Question | one line, with no `\|` in it |
 | Last field | `-` while open, `complete` for a hit, otherwise what the answer lacked, in one clause |
 
+- **It lives only on this machine.** In a cloud session (`CLAUDE_CODE_REMOTE` is `true` in the environment), git-ignored files go when the container is replaced, and the record with them. Say so in one line with the first question. At the end, put the whole record in your reply in a fenced block, so the user can keep it and paste it back: a pasted record is written to `drills/<slug>.md` before anything else.
 - **Git must ignore it.** Before any write under `drills/`, read `.gitignore`. Without a line that reads `/drills/`, add one, creating the file if there is none, and tell the user.
 - Never commit the record, and never copy a line of it into a file that git tracks.
 - The record holds the question and what was missing. It never holds the user's answer.
@@ -121,7 +122,7 @@ Then go on in the session's order. The question count starts again with each ses
 After the last question, or when the user stops:
 
 - Give the count of hits, partials and misses, and the sections worth reading again.
-- Say that the next session starts with what was missed.
 - Say that the record is at `drills/<slug>.md` and that git ignores it.
+- Say that the next session starts with what was missed. In a cloud session that holds only for a record that comes back: give it in the reply, as The record says, and say to save it as `drills/<slug>.md` in a clone they keep, or to paste it next time.
 
 Change no doc and commit nothing.
