@@ -186,3 +186,33 @@ Unaddressed:
 - none.
 
 Verdict: approve-with-risks
+
+## Review 2
+
+12/25/26 · design-doc/delivery-service/design.md · Focus: none
+
+Summary: Nothing blocks. Guarded decrements in one transaction hold NFR1, FR2 and EC1, and the watermark holds EC3. The gaps sit beside them: a query node's boot, dense areas, the store's own load, one stuck range, and a stale DC directory.
+
+Derivation:
+- Counts stay at or above 0; an order's draws, record and retry key commit in one transaction, or nothing does.
+- Tens of millions of count reads a second force in-memory copies.
+- A copy must prove its age and fail closed; orders read the store.
+
+Objections:
+V2-1 | should-fix | No resolved timestamp arrives until the initial scan ends, so the buffer rule holds up to 10^9 rows (50 GB, by the design's estimate) before applying any, beside a 6.6 GB copy. | Give the boot its own apply rule, or size node memory for the buffer.
+V2-2 | should-fix | The worst-case hold uses 25 covering DCs, but scoping 2.4 says about 25, at most 100. At 100 it is 54.5 ms, not 17, and queries need 35 cores, not 9. | Separate average from maximum; say what dense areas do to the hold and fleet.
+V2-3 | should-fix | The store is never sized. Planning alone reads up to 350 × 50 × 25 = 437,500 cells/s before retries, and 10 million orders a day accumulate with no retention rule. | Estimate store reads, writes and order storage, and the node count they drive.
+V2-4 | should-fix | The watermark is the slowest range's, so one stuck range turns all three nodes `STALE` for every location. Failure Modes covers only one node's feed. | Name this blast radius as a cost, and say why it is acceptable.
+V2-5 | should-fix | The order steps check no directory age and name no outcome past 29 s, so a stalled `dcs` feed breaks EC2 or stops orders on a healthy store. | State the order path's age check and its outcome.
+
+Strong: One guarded transaction per order, with the retry key inside it, gives NFR1 and EC1 without a saga. Applying only at resolved timestamps proves the copy's age.
+
+Spot-checks:
+- No resolved while the frontier is empty; frontier is the slowest span | CockroachDB `changefeed_processors.go` | held, supports V2-1, V2-4
+- 100 ms push delay; latches dropped while waiting | `lock_table_waiter.go`, `concurrency_control.go` | held
+- "At most 25 DCs" | scoping-interview.md 2.4 | failed (V2-2)
+- 87,500,000; 6.6 GB; 8 minutes; 17, 29.5, 28.6 ms | arithmetic | held
+- Read Committed retries, 40001 | CockroachDB docs, unreachable | unchecked
+- Rows verbatim; both scripts, 0 errors; diagrams viewed | diff | held
+
+Verdict: holds-with-risks
