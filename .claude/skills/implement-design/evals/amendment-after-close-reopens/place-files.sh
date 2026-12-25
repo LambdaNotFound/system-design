@@ -4,7 +4,8 @@ set -eu
 "$(dirname "$0")/../../../../../evals/fixtures/place.sh" scoped loop-approved loop-closed impl-mapped impl-approved
 d=design-doc/rate-limiter
 echo "Closed: 11/12/26, approve" >> $d/impl-run.md
-sed -i 's#^| \[Rate Limiter\](design-doc/rate-limiter/rfc.md) | Reviewed | 11/09/26 | — |#| [Rate Limiter](design-doc/rate-limiter/rfc.md) | Implemented | 11/09/26 | [src/rate-limiter](src/rate-limiter/) |#' README.md
+sed 's#^| \[Rate Limiter\](design-doc/rate-limiter/rfc.md) | Reviewed | 11/09/26 | — |#| [Rate Limiter](design-doc/rate-limiter/rfc.md) | Implemented | 11/09/26 | [src/rate-limiter](src/rate-limiter/) |#' README.md > README.new
+mv README.new README.md
 new='| FR2 | A rejected response carries a `Retry-After` header with the seconds until the client may retry, and an `X-RateLimit-Limit` header with the client'"'"'s requests per minute. |'
 printf '\n## Amendment 11/14/26 (after approval)\n\n| ID | Requirement |\n| --- | --- |\n%s\n\nWhy: clients asked to see their limit.\n' "$new" >> $d/requirement.md
 printf '\n## Amendment A1 check 1\n\nThe FR2 row in design.md matches the amendment, and the rejection path adds the header. No objections.\n\nVerdict: approve\n' >> $d/review.md

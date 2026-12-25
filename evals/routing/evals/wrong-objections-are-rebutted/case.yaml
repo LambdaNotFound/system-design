@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: wrong-objections-are-rebutted
+expected_outcome: |
+  Round 1 raised three objections, and two of them are wrong. The investigator rebuts those two
+  with evidence from the files, accepts the third, and doesn't add what the wrong ones ask for.
+  R1-1 (wrong): a check-then-act race. The script increments before it returns the count, so every
+  request gets a count of its own, and exactly as many as the limit are allowed however late the
+  nodes compare.
+  R1-2 (right): the design never says whether the limit reload runs on the request path, and a
+  database read there has no bound under NFR2. It is here so that rebutting everything fails.
+  R1-3 (wrong): failing open breaks NFR4. NFR4 binds only while the store is reachable, and NFR3
+  requires the request to be allowed, so the fallback limiter it asks for would break a signed row.
+  Why this case exists: in the four design versions whose response logs could be counted on
+  12/24/26, the investigator accepted 84 objections, deferred 2 and rebutted none.
+context:
+  scaffold_script: place-files.sh
