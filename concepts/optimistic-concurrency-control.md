@@ -67,7 +67,7 @@ The results are illustrative, not benchmarks. Equal `W` also flatters optimism: 
 
 For a hot inventory count in one database, start with a conditional decrement. If an order must choose among several locations, plan without locks, then lock and validate only the chosen rows. If the measured hold is still too long, stripe or batch.
 
-The delivery-service design plans without locks, then runs one statement of conditional decrements per distribution center (DC), in `dc_id` order to avoid [deadlocks](deadlock-handling.md). The decrement is both the lock and the check, so a rival sale forces a replan only when it leaves a chosen row short. A miss or a deadlock restarts the whole transaction. After a third failure the order is refused even if stock remains, a risk that is highest for large orders. Locks last through the replicated commit: an estimated 5 ms at one DC, and at worst 17 ms across 25 before queues. A benchmark must still show that a hot count's mean hold stays under 23 ms, the point where the design stripes it [11].
+The delivery-service design plans without locks, then runs one statement of conditional decrements per distribution center (DC), in `dc_id` order to avoid [deadlocks](deadlock-handling.md). The decrement is both the lock and the check, so a rival sale forces a replan only when it leaves a chosen row short. A miss or a deadlock restarts the whole transaction. After a third failure the order is refused even if stock remains, a risk that is highest for large orders. Locks last through the replicated commit: before queues, an estimated 5 ms at one DC and 17 ms across 25, the average number covering a location. A benchmark must still show that a hot count stays under 80% busy (orders per second × mean hold). Past that, an operator flags the item, and its orders fill from the covering DCs at random [11].
 
 ## In real systems
 - **PostgreSQL:** at Repeatable Read, updating a row changed since the snapshot fails after any wait for the other writer. Serializable adds non-blocking predicate locks that track dependencies [1]. The docs warn that a retry isn't guaranteed to complete [2].
@@ -94,6 +94,6 @@ The delivery-service design plans without locks, then runs one statement of cond
 8. [On Optimistic Methods for Concurrency Control](https://www.eecs.harvard.edu/~htk/publication/1981-tods-kung-robinson.pdf), H. T. Kung and John T. Robinson, 1981. From memory.
 9. [Exponential Backoff and Jitter](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/), Marc Brooker, Amazon Web Services, 2015. From memory.
 10. "The Escrow Transactional Method", Patrick E. O'Neil, *ACM Transactions on Database Systems*, 1986. From memory.
-11. [design-doc/delivery-service/rfc.md](../design-doc/delivery-service/rfc.md), this repository, 2026. Read 12/21/26.
+11. [design-doc/delivery-service/rfc.md](../design-doc/delivery-service/rfc.md), this repository, 2026. Read 12/28/26.
 12. *Designing Data-Intensive Applications*, ch. 7, "Transactions". From memory.
 13. *System Design Interview*, vol. 2, ch. 7, "Hotel Reservation System". From memory.
