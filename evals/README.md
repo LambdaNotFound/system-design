@@ -74,6 +74,7 @@ evals/
 │   ├── loop-reopened/        over loop-approved: an amendment reopened the design, and rounds 3 and 4 approved it again
 │   ├── loop-closed/          rfc.md exported and the README row at Reviewed
 │   ├── loop-review-unfinished/ a /review-design review cut off before its verdict
+│   ├── delivery-reviewed/    the real delivery-service design as approved after review 2, its loop history taken out
 │   ├── impl-mapped/          the implementation loop's plan written, not yet approved
 │   ├── impl-approved/        both of its stages approved and a small crate in src/, not yet closed
 │   ├── concept-noted/        one concept note with the user's annotations, written before any design used it
