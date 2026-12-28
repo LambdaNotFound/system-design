@@ -216,3 +216,54 @@ Spot-checks:
 - Rows verbatim; both scripts, 0 errors; diagrams viewed | diff | held
 
 Verdict: holds-with-risks
+
+## Review 2 check 1
+
+12/28/26 · design-doc/delivery-service/design.md · Focus: V2-1, V2-2, V2-3, V2-4, V2-5 (V2.1)
+
+Summary: All five close. A boot buffers 0.4 GB, not 50 GB; density, store size, the stuck range and a stale directory are answered. Two new gaps: the Store estimate leaves out the boot read, which rivals peak orders, and the hold lost its "at worst".
+
+Objections:
+V2.1-1 | should-fix | The Store estimate omits query-node boots. At its own 10 µs a cell, 10^9 rows in 500 s cost 20 cores: 43 with peak orders, past the 32 left after a zone's loss. | Price the boot read in Store, or bound its rate or timing.
+V2.1-2 | should-fix | Reopens V1.2-1: "at worst" is gone, so 29.5 ms at 25 DCs, now the average density, reads as a typical hold past the 23 ms trigger. The 37 DCs also exclude queues, unsaid. | Label the per-DC holds as one order's, and 37 DCs as before queues.
+
+Closed: V2-1, V2-2, V2-3, V2-4, V2-5, all resolved.
+
+Spot-checks:
+- `cursor` skips the initial scan | CREATE CHANGEFEED | held
+- Frontier is the minimum | `frontier.go` | held
+- Row expiry | Row-Level TTL | held
+- Density; retention | scoping 2.4, 2.5 | held
+- 54.5 ms; 37; 35 and 22.9 cores; 210 and 0.4 GB | arithmetic | held, but see V2.1-1
+- Diff in named sections; rows; 1,500 words, Appendix 294; 0 script errors | design.pre-V2.md, scripts | held
+
+Verdict: revise
+
+## Review 2 check 2
+
+12/28/26 · design-doc/delivery-service/design.md · Focus: V2.1-1, V2.1-2 (V2.2)
+
+Summary: Both close. A boot now reads at 25 MB/s, costing the store 5 cores, so peak orders and one boot take 28 of the 32 left after a zone's loss. The price, a 33-minute boot, is stated. The per-DC holds are labeled one worst-case order's, and the 37 DCs before queues.
+
+Objections: none.
+
+Closed: V2.1-1 resolved, V2.1-2 resolved.
+
+Spot-checks:
+- 2,000 s; 500,000 rows/s; 5, 27.9 and 37.9 cores; 1.75 GB | arithmetic | held
+- 37 DCs before queues, 12 with a 12.5 ms wait | arithmetic | held
+- Old versions kept 14,400 s by default, past the boot | CockroachDB zone variables, read 12/28/26 | held
+- `cursor` skips the initial scan | CREATE CHANGEFEED, read 12/28/26 | held
+- Edits only in named sections | diff against pass 1 | held
+- Rows verbatim; 1,500 words, Appendix 300; no dashes; both scripts, 0 errors | diff, awk, scripts | held
+
+Residual risks:
+- Queries fail `STALE` for 33 minutes | all three copies lost at once.
+- Store cores rest on assumed per-row costs, 87% busy at worst | Task 1 or 2 measures above 10 µs a cell, or two nodes boot after a zone's loss.
+- Hot-cell mean hold past 23 ms | Task 1 or order logs measure it.
+- Split hot DC deadlocks | 40001 restarts on one DC past 6%.
+
+Unaddressed:
+- none.
+
+Verdict: approve-with-risks

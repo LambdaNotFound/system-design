@@ -8,11 +8,11 @@
 
 ## Background
 
-Distribution Centers (DCs) each deliver within 50 miles. Checkout queries and orders, DCs restock, fulfillment reads orders. Nothing runs today.
+Checkout queries and orders from Distribution Centers (DCs), DCs restock, fulfillment reads orders. Nothing runs today.
 
 ## Problem Statement
 
-Orders span DCs all or nothing, never overselling (FR2, NFR1); queries read data that proves its age (NFR4, EC3). The forcing question is how to keep counts that orders change atomically beside copies that know their age.
+Orders span DCs all or nothing, never overselling (FR2, NFR1); queries read data that proves its age (EC3). The forcing question is how to keep counts that orders change atomically beside copies that know their age.
 
 ## Requirements
 
@@ -55,9 +55,9 @@ Orders span DCs all or nothing, never overselling (FR2, NFR1); queries read data
 
 - **Query reads.** 35,000 queries/s × 100 items × 25 covering DCs on average (assumed) = 87,500,000 cell reads/s, 9 cores at 100 ns each (assumed), or 35 at the maximum 100 everywhere (assumed). So queries read in-memory copies, one 48-core node carrying either.
 - **Copy size.** 100,000 items × 16,384 DC slots × 4 bytes = 6.6 GB. So each node holds it all.
-- **Query fleet.** A boot reads 10^9 rows (NFR4) × 50 B (assumed) = 50 GB, 8 minutes at 100 MB/s (assumed), then buffers 350 × 50 = 17,500 rows/s (FR2), 0.4 GB. So three nodes, one per zone, roll one at a time.
-- **Hot cell.** A hold is 2 round trips × 0.5 ms + 2 consensus rounds × 2 ms = 5 ms, plus 0.5 ms and the queue per later DC: 17 ms at 25 DCs, 29.5 ms behind a 60% busy cell (M/D/1), 54.5 ms at 100. A tenth of peak orders, 35/s (assumed), saturates a 28 ms mean hold; stripe at 23 ms, 80% busy, where orders average 37 DCs.
-- **Store.** Peak orders cost 23 cores at 100 DCs, and 30 days of orders 210 GB (assumed, Appendix). So three 16-core nodes, one per zone; two carry peak.
+- **Query fleet.** A boot reads 10^9 rows (NFR4) × 50 B (assumed) = 50 GB, 33 minutes paced at 25 MB/s (Store), buffering 350 × 50 = 17,500 rows/s (FR2), 1.75 GB. So three nodes, one per zone, roll one at a time.
+- **Hot cell.** A hold is 2 round trips × 0.5 ms + 2 consensus rounds × 2 ms = 5 ms, plus 0.5 ms and the queue per later DC. One worst-case order holds 17 ms over 25 DCs, 29.5 ms behind a 60% busy cell (M/D/1), 54.5 ms over 100. A tenth of peak orders, 35/s (assumed), saturates a 28 ms mean hold; stripe at 23 ms, 80% busy, where orders average 37 DCs before queues.
+- **Store.** Peak orders cost 23 cores at 100 DCs, a boot 5, and 30 days of orders 210 GB (assumed, Appendix). So three 16-core nodes; two carry peak and a boot.
 
 ## Proposed Solution
 
@@ -171,10 +171,10 @@ sequenceDiagram
 
 ### Copy
 
-Each query node applies its own changefeed, resolved every second. Rows arrive unordered and may repeat; a resolved timestamp R promises no unseen change at or below it:
+Each query node applies its own changefeed. Rows arrive unordered and may repeat; a resolved timestamp R promises no unseen change at or below it:
 
 ```text
-boot:    read dcs, then counts, as of one time S, straight into the copy;
+boot:    read dcs, then counts, paced, as of one time S, into the copy;
          watermark = S; feed from S.
 buffer:  keep each change above the watermark; drop the rest, duplicates.
 resolve: on R, apply changes up to R in timestamp order; watermark = R.
@@ -198,7 +198,7 @@ sequenceDiagram
 
 **Concurrency.** One apply thread stores the watermark last (`Release`); queries load it first (`Acquire`).
 
-**Pros:** no network call per query; the store proves age. **Cons:** per node, 6.6 GB, an 8-minute boot and a feed.
+**Pros:** no network call per query; the store proves age. **Cons:** per node, 6.6 GB, a 33-minute boot and a feed.
 
 ### Coverage and other writes
 
@@ -210,13 +210,13 @@ A radius above 0 covers a location whose squared chord to the DC is within the r
 
 **Chosen:** CockroachDB across three zones.
 
-- **PostgreSQL with quorum standbys (delivery-service v3).** Pro: a 2.5 ms standby flush per lock, with v3's fence and feed-age proof (NFR1, NFR5, EC3). Con: a failover stack and two relays to run, and failovers refusing orders 25 s or more, against seconds.
+- **PostgreSQL with quorum standbys (delivery-service v3).** Pro: a 2.5 ms standby flush per lock, with v3's fence and feed-age proof. Con: a failover stack and two relays to run, and failovers refusing orders 25 s or more, against seconds.
 
 ### Order Transaction
 
 **Chosen:** One guarded statement per DC, in order.
 
-- **One statement for every cell.** Pro: no round trip per later DC. Con: parallel range locks let shared cells deadlock, each found after 100 ms: a quarter deadlocking holds a hot cell 30 ms before queues, against 17 ms at 25 DCs.
+- **One statement for every cell.** Pro: no round trip per later DC. Con: parallel range locks let shared cells deadlock, each found after 100 ms: a quarter deadlocking holds a hot cell 30 ms before queues, against at most 17 ms at 25 DCs.
 
 ### Query path
 
@@ -274,6 +274,7 @@ CREATE TABLE order_lines (order_id UUID, item_id STRING, dc_id STRING, units INT
 
 - Plans: 350 orders/s × 50 items × 100 DCs = 1,750,000 cells/s; at 10 µs (assumed), 17.5 cores.
 - Writes: 350 × 102 rows × 3 replicas = 107,100/s; at 50 µs (assumed), 5.4 cores.
+- Boot: 500,000 rows/s × 10 µs = 5 cores.
 - Orders: 10 million/day × 7 rows × 100 B (assumed) × 30 days = 210 GB.
 
 **The copy.**
@@ -285,7 +286,7 @@ pub struct Copy {
     watermark_us: AtomicI64,                          // store time
 }
 impl Copy {
-    fn apply(&self, changes: &[RowChange], resolved_us: i64); // apply thread only
+    fn apply(&self, changes: &[RowChange], resolved_us: i64);
     fn query(&self, at: LatLng, items: &[ItemId], now_us: i64) -> Result<Vec<u64>, Stale>;
 }
 ```
@@ -331,7 +332,7 @@ impl Copy {
 | A hot cell saturates at a 28 ms mean hold, so Open Question 1 stripes when a cell's mean hold, not one order's, passes 23 ms, 80% busy, where queue waits still fit the deadline | 1 / 35 s = 28.6 ms, from the hot-cell demand row; with the M/D/1 wait above, a 28 ms hold is 35 × 0.028 = 98% busy and waits 0.98 × 28 / (2 × 0.02) = 686 ms on average, most of the 900 ms deadline (NFR3), while 80% busy (a chosen threshold) is 0.8 / 35 s = 22.9 ms, about 23 ms, and waits 0.8 × 22.9 / (2 × 0.2) = 46 ms; 1 / 5 ms = 200/s at one DC | assumed |
 | Hot-cell demand is about 35 orders/s | NFR4 350 orders/s × a tenth sharing one nearest DC and wanting one item (assumed) = 35/s; none yet, measure from order logs per (DC, item) | assumed |
 | An order takes from at most the covering DCs, 100 at most and about 25 on average | the plan draws each item from covering DCs only (FR2), counts from the covering row; nearest-first filling makes most orders touch fewer; none yet, measure from order logs | assumed |
-| A hot cell's mean hold reaches the 23 ms trigger when its orders average 37 DCs, before queues | 5 + 0.5 × (d - 1) = 23 gives d = 37; at the 25 average it can't happen without queues, in a dense area (up to 100 covering DCs) it can, only if the mean order there draws on 37; none yet, measure DCs per order in Task 1 | assumed |
+| A hot cell's mean hold reaches the 23 ms trigger when its orders average 37 DCs, before queues | 5 + 0.5 × (d - 1) = 23 gives d = 37; at the 25 average it can't happen without queues, in a dense area (up to 100 covering DCs) it can, only if the mean order there draws on 37; none yet, measure DCs per order in Task 1. Queues lower it: if every order also waited 12.5 ms at a busy later cell (the queue row), 5 + 0.5 × (d - 1) + 12.5 = 23 gives d = 12, so the trigger tests the measured mean hold, queues included, not a DC count | assumed |
 | One statement per cell makes the first lock's hold grow with cells, not DCs | a 50-cell order (FR2) issues 50 more statements after its first lock: 50 × 0.5 ms = 25 ms + 5 ms = 30 ms, against 17 ms for one statement per DC at 25 DCs | assumed |
 | One statement for every cell acquires its cells' locks in parallel across ranges, not in key order, so two such orders can deadlock | none yet; memory of DistSender splitting a batch by range and sending the parts in parallel; the Transaction Layer page says only that requests pass to `DistSender`. The chosen per-DC order needs no such assumption across DCs: each DC's statement returns before the next is sent | assumed |
 | A waiter blocked on a lock pushes its holder, starting deadlock detection, only after a 100 ms delay, unless a priority or wait policy lets it push at once | `kv.lock_table.deadlock_detection_push_delay`, default `100*time.Millisecond`, "the delay before pushing in order to detect dependency cycles between transactions": CockroachDB `lock_table_waiter.go`, https://github.com/cockroachdb/cockroach/blob/11147ab57483aac4cbd8bf18193ff0492f409db6/pkg/kv/kvserver/concurrency/lock_table_waiter.go, read 12/16/26 | observed |
@@ -347,17 +348,18 @@ impl Copy {
 | CockroachDB keeps row locks on `ROLLBACK TO SAVEPOINT`, unlike PostgreSQL | CockroachDB: SAVEPOINT, https://docs.cockroachlabs.com/docs/stable/savepoint, read 12/16/26 | observed |
 | A failed attempt that rolls back the whole transaction releases its locks, so the next attempt holds none of the first plan's cells | inferred from the row above: only a savepoint rollback is documented as keeping locks; `ROLLBACK` ends the transaction | inferred |
 | A query costs about 250 µs of a core at 25 DCs and 1 ms at 100: 9 cores at peak, 35 if every query hits a dense area; one 48-core node carries either, at 73% busy | NFR4 35,000 queries/s × 100 items (FR1) × 25 DCs × 100 ns per cache-missing cell read (assumed) = 8.75 core-seconds per second; × 100 DCs = 35; 35 / 48 = 73%; none yet, measure in Task 3 | assumed |
-| A boot reads up to 50 GB, about 8 minutes | NFR4 10,000 DCs × 100,000 items = 10^9 rows × 50 B (assumed) = 50 GB; 50 GB / 100 MB/s (assumed) = 500 s; none yet, measure in Task 2 | assumed |
+| A boot reads up to 50 GB, about 33 minutes at its 25 MB/s pace | NFR4 10,000 DCs × 100,000 items = 10^9 rows × 50 B (assumed) = 50 GB; 50 GB / 25 MB/s = 2,000 s. The pace is chosen, not measured: the query node limits its own read, to 500,000 rows/s, so that a boot fits the store's spare cores after a zone's loss (the Store rows); unpaced at 100 MB/s it would take 500 s and 20 cores | assumed |
+| A paced boot costs the store 5 cores, and peak orders plus a boot fit two nodes | 25 MB/s / 50 B = 500,000 rows/s × 10 µs, the plans' assumed cost a cell (a sequential scan may cost less) = 5 cores; 22.9 + 5 = 27.9 of 32 cores, 87%, with every order at 50 items and 100 DCs; at 25 DCs orders cost 4.4 + 5.4 = 9.8, so 14.8, 46%. With all three zones up, three boots at once take 22.9 + 15 = 37.9 of 48, 79%. Two boots after a zone's loss take 32.9 of 32 in the 100-DC case, with no query node left serving: a third fault on top of the zone, not sized for. None yet, measure rows/s per core in Task 2 | assumed |
 | Each node's feed carries at most 17,500 rows/s | NFR4 350 orders/s × FR2's 50 items, one DC each = 17,500 changed `counts` rows/s, plus restocks (no rate in the brief) | inferred |
-| The changes a boot buffers are at most about 0.4 GB, on top of the 6.6 GB copy | 17,500 rows/s (row above) × 500 s × 50 B (assumed) = 437.5 MB; restocks have no rate in the brief and add to it; none yet, measure in Task 2 | assumed |
+| The changes a boot buffers are at most about 1.75 GB, on top of the 6.6 GB copy | 17,500 rows/s (row above) × 2,000 s × 50 B (assumed) = 1.75 GB; restocks have no rate in the brief and add to it; none yet, measure in Task 2 | assumed |
 | A changefeed with an initial scan emits no resolved timestamp until its scan ends, so a node that buffers until R would hold every scanned row | CockroachDB `changefeed_processors.go`, https://github.com/cockroachdb/cockroach/blob/11147ab57483aac4cbd8bf18193ff0492f409db6/pkg/ccl/changefeedccl/changefeed_processors.go#L2294-L2297, read 12/25/26 (`maybeEmitResolved` returns when the new resolved timestamp is empty; an empty frontier is the initial scan) | observed; the 50 GB buffer inferred |
-| A feed opened with `cursor` = S does no initial scan and emits every change after S, so a read as of S plus that feed misses nothing | CockroachDB: CREATE CHANGEFEED, `cursor` row, and AS OF SYSTEM TIME, docs source at https://raw.githubusercontent.com/cockroachdb/docs/main/src/current/v26.1/create-changefeed.md and `as-of-system-time.md`, read 12/25/26; S must be inside the table's garbage-collection window, whose documented example is 14,400 s (`configure-replication-zones.md`, same source), against an 8-minute boot | observed; "misses nothing" inferred |
+| A feed opened with `cursor` = S does no initial scan and emits every change after S, so a read as of S plus that feed misses nothing | CockroachDB: CREATE CHANGEFEED, `cursor` row, and AS OF SYSTEM TIME, docs source at https://raw.githubusercontent.com/cockroachdb/docs/main/src/current/v26.1/create-changefeed.md and `as-of-system-time.md`, read 12/25/26; S must be inside the table's garbage-collection window, whose documented example is 14,400 s (`configure-replication-zones.md`, same source), against a 2,000 s boot | observed; "misses nothing" inferred |
 | Boot order `dcs` then `counts` gives every count row a slot | inferred: both are read as of one S, and a restock to an unregistered DC is `404`, so a `counts` row's DC is in `dcs` at S; a node stays `STALE` through the boot because its watermark, S, is minutes old until the feed catches up | inferred |
 | A feed's resolved timestamp is the minimum over every range it watches, so one stuck range holds back all three query nodes | CockroachDB `frontier.go`, https://github.com/cockroachdb/cockroach/blob/11147ab57483aac4cbd8bf18193ff0492f409db6/pkg/util/span/frontier.go#L70-L74, read 12/25/26 ("Frontier returns the minimum timestamp being tracked"); each node's feed watches all of `counts` and `dcs` | observed; the three nodes inferred |
 | Failing every query on one stuck range is allowed, and costs no order | EC3 requires failure past 30 s and no row sets a query availability target; orders read `counts` in the store and the directory from a `dcs`-only feed, so only orders on the stuck range fail, as they would without the copy; a feed per DC group would confine it, at that many more feeds a node | inferred |
 | `changefeed.lagging_ranges` counts the ranges behind in a feed | CockroachDB: Monitor and Debug Changefeeds, docs source `src/current/v26.1/monitor-and-debug-changefeeds.md`, read 12/25/26 | observed |
 | An order server's directory never ages past 20 s while the store answers, and an order past 29 s is `REFUSED` with nothing taken | inferred: the boot rule re-reads `dcs` as of a new S, 10,000 rows (NFR4), and restarts the feed from S, once per server per 20 s; the 29 s check meets EC2's 30 s with 1 s of skew, as the Copy's does; it follows the key step, so a repeat of a committed order still gets that order (EC1) | inferred |
-| Peak orders cost the store about 23 cores, 72% of two 16-core nodes | plans: NFR4 350/s × 50 items (FR2) × 100 DCs = 1,750,000 cells/s × 10 µs (assumed) = 17.5 cores, or 437,500 cells/s and 4.4 cores at 25 DCs, where three attempts an order make 13.1; writes: 350 × (50 counts + 50 lines + key + order = 102 rows) × 3 replicas = 107,100/s × 50 µs (assumed) = 5.4 cores; 22.9 / 32 = 72%. Every order retrying in dense areas passes it, and is `REFUSED` at the deadline. Feeds and boots are left out (3 × 17,500 rows/s, and 100 MB/s for 8 minutes); none yet, measure in Task 1 | assumed |
+| Peak orders cost the store about 23 cores, 72% of two 16-core nodes | plans: NFR4 350/s × 50 items (FR2) × 100 DCs = 1,750,000 cells/s × 10 µs (assumed) = 17.5 cores, or 437,500 cells/s and 4.4 cores at 25 DCs, where three attempts an order make 13.1; writes: 350 × (50 counts + 50 lines + key + order = 102 rows) × 3 replicas = 107,100/s × 50 µs (assumed) = 5.4 cores; 22.9 / 32 = 72%. Every order retrying in dense areas passes it, and is `REFUSED` at the deadline. A boot is priced in its own row; feeds are left out, 3 × 17,500 rows/s × 10 µs = 0.5 cores; none yet, measure in Task 1 | assumed |
 | 30 days of orders take 210 GB on each node, beside 50 GB of counts | NFR4 10 million a day × 7 rows (order, key and 5 lines; 5 items an order is v2 NFR8, assumed) × 100 B (assumed) × 30 days = 210 GB; three replicas on three nodes put one full copy on each | assumed |
 | Retention of orders and keys is the design's to choose | `design-doc/delivery-service/scoping-interview.md`, 2.5 ("key and order retention (NFR15, NFR16) ... are the design's to decide"); 30 days and 24 hours are v2 NFR16 and NFR15 | observed |
 | The store deletes expired rows itself | CockroachDB: Row-Level TTL, docs source `src/current/v26.1/row-level-ttl.md`, read 12/25/26; expiring lines after their order leaves no readable order with missing lines | observed; the order inferred |
@@ -393,6 +395,7 @@ impl Copy {
 - V1.2: V1.1-1 and V1.1-2 accepted: a cell's hold adds the queue at each later DC, held behind the earlier DCs' locks, 29.5 ms at 25 DCs behind a 60% busy cell (M/D/1), and a one-DC order adds none; striping fires at 23 ms (80% busy), below the 28 ms where a cell falls under its 35/s demand and queue waits near the deadline. Sections edited: Estimates (Hot cell), Overview (last sentence), Order Transaction (Cons), Alternatives (Order Transaction, the one-statement rival's Pro), Open Questions (1), Evidence (the hold row; new queue and trigger rows). 1,500 of 1,500 words; Appendix 288 of 300.
 - V1.3: V1.2-1, V1.2-2, V1-3 and V1-4 accepted, and the Store rival reshaped to the spec's bullet form (check_rfc.py: 0 errors, 0 warnings). 29.5 ms is labeled one worst-case order and the trigger a cell's mean hold; the one-statement rival is compared at 30 ms against 17 ms, both before queues; large-order refusals are a named cost, since restarts start at NORMAL priority; Metrics count 40001 restarts per DC and orders by size; Open Question 1 adds a 6% deadlock trigger, past which a split DC takes one statement per cell. Paid for by trimming the Store rival, the Overview's last sentence (its numbers now in Open Question 1), the Copy's Concurrency (the `AtomicU32` type and never-freed arrays, both in the Appendix sketch) and Cons, the Coverage chord sentence (the sphere radius and exactness reason, kept in Evidence), and a conjunction in Query fleet. Sections edited: Estimates (Query fleet, Hot cell), Overview (last sentence), Order Transaction (Cons), Copy (Concurrency, Cons), Coverage and other writes, Alternatives (Store, Order Transaction), Failure Modes (Metrics), Open Questions (1), Evidence (the queue, trigger and rival rows; new deadlock-trigger, per-cell and priority rows). 1,500 of 1,500 words; Appendix 288 of 300. changes confirmed: none (the per-cell take for a split DC is a contingency in Open Question 1, not today's flow)
 - V2.1: V2-1 to V2-5 accepted: a boot rule (read as of S, feed from S) that buffers 0.4 GB, not 50 GB; average and maximum density separated (17 and 54.5 ms holds, 9 and 35 cores, 48-core query nodes); a Store estimate (23 cores, 210 GB of orders in 30 days, three 16-core nodes) with order retention in Open Question 2; one stuck range named as a failure of every query; a directory age check in step 2 with `REFUSED` at 29 s and a re-read at 20 s. Sections edited for the fixes: Estimates (Query reads, Query fleet, Hot cell, new Store), Overview, Order Transaction (intro, step 2, sequence diagram), Copy (boot rule, Cons), Alternatives (Order Transaction, the rival's Con), Failure Modes (feed bullet, Metrics), Open Questions (2), Work Breakdown (Task 5), Appendix (tables lead-in, new Store load), References, Evidence. Paid for by dropping two Appendix rivals (PostgreSQL sharded by DC, whose write scaling the Store estimate shows isn't needed; a cache sharded by item, since 6.6 GB fits every node) and by trimming wording, with no mechanism changed: Background, Problem Statement (the 100 queries per order and NFR5, both in Requirements), Out of Scope (unknown items count 0, now in Data model), Estimates (Copy size, the headroom note), Overview (first and last sentences, roadmap), API ("No lists"), Data model (`CHECK` comment, closing lines), Order Transaction (step 1, "No overselling", "Ordered DCs"), Copy (intro, `buffer:` and `resolve:` lines, the 30 s sentence, Concurrency), Alternatives (three Chosen lines; the Store rival's part names and 9 s query outage, both kept in Evidence), Failure Modes (zone loss, slow store, clock), Open Questions (1, 3), Appendix (the other rivals). 1,500 of 1,500 words; Appendix 294 of 300. changes confirmed: V2-3, V2-5
+- V2.2: V2.1-1 and V2.1-2 accepted: a boot is paced at 25 MB/s and priced at 5 store cores, so peak orders and a boot fit the two nodes left after a zone's loss (28 of 32 cores), for a 33-minute boot that buffers 1.75 GB; the per-DC holds are labeled one worst-case order's, and the 37 DCs before queues. Sections edited for the fixes: Estimates (Query fleet, Hot cell, Store), Copy (`boot:` rule, Cons), Alternatives (Order Transaction, the rival's Con), Appendix (Store load), Evidence (the 37-DC, boot, buffer, cursor and store-load rows; a new paced-boot row). Paid for by trimming wording, with no mechanism changed: Background (the 50 miles, in FR4), Problem Statement (the NFR4 cite), Estimates (Store, "one per zone", in the Overview), Copy (intro, "resolved every second", in the architecture diagram), Alternatives (the Store rival's requirement IDs), Appendix (the `apply` comment, in Concurrency). 1,500 of 1,500 words; Appendix 300 of 300. changes confirmed: none
 
 ## Objection responses
 
@@ -433,3 +436,8 @@ impl Copy {
 - **V2-3 | accepted.** A Store estimate sizes it, its arithmetic in the Appendix: plans read at most 1,750,000 cells/s, every order holding 50 items in a 100-DC area (437,500 at 25 DCs, the objection's figure, where three attempts still fit under it), and orders write 107,100 replica rows/s, 23 cores together at assumed per-row costs. Orders kept 30 days take 210 GB. That drives three 16-core store nodes, one per zone, two carrying peak after a zone's loss. Retention was the design's to choose (scoping 2.5), so Open Question 2 now covers orders at an assumed 30 days as well as keys at 24 hours; an older order reads `404`, and the store's row expiry deletes it. The per-row costs are assumed, for Task 1 to measure. Sections: Estimates (Store), Open Questions (2), Work Breakdown (Task 5), Appendix (tables lead-in, Store load), References, Evidence.
 - **V2-4 | accepted.** The resolved timestamp is the minimum over every range a feed watches (`frontier.go`, read 12/25/26), so one stuck range fails every query at 29 s. Failure Modes now names that blast radius beside a single feed's stop, and accepts it: EC3 requires failing rather than answering from old data, no requirement sets a query availability target, and orders read counts from the store, not the copy. A feed per DC group would confine it, at many more feeds on the store; Evidence records that option. Metrics add the feed's count of lagging ranges, so the stuck range shows. Sections: Overview, Failure Modes (feed bullet, Metrics), Evidence.
 - **V2-5 | accepted.** Step 2 now checks the directory's age on every attempt: at 29 s it answers `REFUSED`, nothing taken. The check follows the key step, so a repeat of a committed order still gets that order (EC1). So that a stalled feed alone never stops orders on a healthy store, an order server runs the V2-1 boot rule on its directory again at 20 s old: 10,000 rows read as of a new S, once per server per 20 s. The 29 s refusal is reached only when that read fails too. Order servers use a feed on `dcs` alone, so a stuck `counts` range doesn't age the directory. Sections: Order Transaction (intro, step 2, sequence diagram), Failure Modes (Metrics), Evidence.
+
+### Review 2 (pass 2: V2.1-1, V2.1-2)
+
+- **V2.1-1 | accepted.** The objection holds: at the Store estimate's own 10 µs a cell, an unpaced boot reads 2,000,000 rows/s for 500 s, 20 cores, and 43 with peak orders is past the 32 that survive a zone's loss. The boot's rate is now bounded. The query node paces its own read at 25 MB/s, 500,000 rows/s, which costs 5 cores, so peak orders and a boot take 28 of 32 cores (87%) with every order in a 100-DC area, and 15 (46%) at the average 25. The 100 MB/s it replaces was an assumption nothing justified. Bounding the rate covers a crash at peak, which bounding the timing would not, and costs no hardware, where fitting the unpaced boot takes three 24-core nodes, two of them 89% busy. The cost is a longer boot, 33 minutes instead of 8, with 1.75 GB buffered instead of 0.4: the other query nodes carry peak meanwhile, and S stays well inside the store's garbage-collection window. If all three copies are lost at once, queries stay `STALE` for those 33 minutes: EC3 requires failing over answering from old data, and no requirement sets a query availability target. Sections: Estimates (Query fleet, Store), Copy (the `boot:` rule, Cons), Appendix (Store load), Evidence.
+- **V2.1-2 | accepted.** Pass 1 dropped "at worst" when 25 DCs turned from a maximum into the average. The Hot cell bullet now gives 17, 29.5 and 54.5 ms as the holds of "one worst-case order", beside the 28 ms mean hold that saturates a cell, and says the 37 DCs are "before queues". The one-statement rival is compared with "at most 17 ms at 25 DCs". Evidence adds what queues do to the 37: if every order also waited 12.5 ms at a busy later cell, 12 DCs would reach 23 ms, which is why Open Question 1 triggers on the measured mean hold, not on a DC count. Sections: Estimates (Hot cell), Alternatives (Order Transaction, the rival's Con), Evidence (the 37-DC row).
