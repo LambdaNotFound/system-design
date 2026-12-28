@@ -267,3 +267,81 @@ Unaddressed:
 - none.
 
 Verdict: approve-with-risks
+
+## Review 3
+
+12/28/26 · design-doc/delivery-service/design.md · Focus: the very-hot-item remedy, "stripes"; all three query nodes restarting together
+
+Summary: Nothing blocks. At the assumed 35 orders/s, a hot item needs no remedy. Well above that, the only one named, "stripes", is undefined, doesn't fit the schema or the copy, and has a trigger that can miss. If all three query nodes restart together, queries fail for about 33 minutes while orders continue. The requirements allow that, but the RFC never says it.
+
+Derivation:
+- Units, order and retry key commit in one zone-replicated transaction (NFR1, NFR5, EC1).
+- Orders for one item at one DC serialize; a split count must still find the last unit (FR2).
+- Query rate forces in-memory copies that prove their age (NFR2, NFR4, EC3).
+- Copies die with their process, so reload time is the outage when all restart.
+
+Objections:
+V3-1 | should-fix | "Stripes" is never defined: what splits, how an order draws, where restocks land. If an order draws from one part, a DC holding 5 and 5 fails a 10-unit order (FR2). | Define it through sell-out, or choose a remedy without a split, such as drawing from other covering DCs.
+V3-2 | should-fix | Stripes can't be switched on when the trigger fires. `counts` is keyed by DC and item, and the copy keeps one number for each, so one part's change overwrites another's (FR1). | Reserve room in both now, or state the migration and its cost.
+V3-3 | should-fix | The trigger watches only the hold, but saturation is order rate times hold. At a 17 ms hold a cell saturates at 59 orders/s, and the 23 ms trigger never fires. | Trigger on the cell's busy share, and measure its order rate.
+V3-4 | should-fix | Failure Modes omits query nodes crashing. Losing all three copies, as a bad release could, fails every query for 33 minutes; only the evidence notes below the RFC say so. | Add the mode, its duration, and why it is accepted.
+V3-5 | should-fix | Every restart rereads 50 GB from the store. The simpler recovery, a saved local copy plus the feed from its watermark, is never considered. | Adopt it, or give the reason against it.
+
+Strong: Orders never read the copies, so losing all three costs no orders; pacing the reload protects them.
+
+Spot-checks:
+- 17 ms, 59/s; 80% busy; 2,000 s; 37.9 of 48 cores | arithmetic | held
+- `cursor` skips the scan | CREATE CHANGEFEED, read 12/28/26 | held
+- No query availability target | requirement.md, scoping-interview.md | held
+- Rows; 1,500 words; 0 script errors | diff, scripts | held
+
+Verdict: holds-with-risks
+
+## Review 3 check 1
+
+12/28/26 · design-doc/delivery-service/design.md · Focus: V3-1, V3-2, V3-3, V3-4, V3-5 (V3.1)
+
+Summary: All five close. Drawing a hot item from other covering DCs keeps counts whole, so nothing migrates. A saved copy cuts restarts from 33 minutes to about one. Two gaps are new: the busy share fires early, and the trims removed an answer interviewers would want.
+
+Objections:
+V3.1-1 | should-fix | Evidence times a hold from the take statement's start, including the wait for that cell. At 35 orders/s and 17 ms it reads 103% busy (35/s × 29.5 ms), not 60%, so the trigger fires on a healthy cell. | Time the hold from the statement's reply.
+V3.1-2 | should-fix | The trims dropped the only reasons against `SERIALIZABLE`, the store's stricter isolation level, and against locking candidate cells first. | Restore one line for each.
+V3.1-3 | nit | The legend's "One range for all" reads as one range holding all data; Ordered DCs says about one per DC. | Say the drawn range stands for every range.
+
+Closed: V3-1, V3-2, V3-3, V3-4, V3-5, all resolved.
+
+Spot-checks:
+- Resumed feed skips versions at or before its start | `catchup_scan.go`, read 12/28/26 | held
+- 34 and 76 s; 47 and 59/s; 74% at 8 DCs | arithmetic | held
+- Save during apply converges | own replay walk | held
+- Diff in named sections; rows; 1,500 words, Appendix 299; 0 script errors | design.pre-V3.md, scripts | held
+
+Verdict: revise
+
+## Review 3 check 2
+
+12/28/26 · design-doc/delivery-service/design.md · Focus: V3.1-1, V3.1-2, V3.1-3 (V3.2)
+
+Summary: All three close. A cell's hold is now timed after its own wait ends, so a healthy hot cell reads 60% busy, not 103%, and the 80% trigger stays quiet. Both dropped rivals are back with real costs, and the legend reads correctly. The trims cut no mechanism.
+
+Objections: none.
+
+Closed: V3.1-1 resolved, V3.1-2 resolved, V3.1-3 resolved.
+
+Spot-checks:
+- 60% against 103%; 47 and 59/s; 34 and 76 s; 17, 29.5 and 54.5 ms | arithmetic | held
+- Timing shift cancels; a split DC reads low, and says so | own walk of the take | held
+- `SERIALIZABLE` aborts on a newer committed write | Transaction Retry Error Reference, read 12/28/26 | held
+- Locking reads wait for the holder to finish | SELECT FOR UPDATE, read 12/28/26 | held
+- Edits only in sections V3.1 and V3.2 name | design.pre-V3.md | held
+- Rows verbatim; 1,500 words, Appendix 296; no dashes; 0 script errors; architecture drawing viewed | scripts, diff | held
+
+Residual risks:
+- Orders `REFUSED` on a hot item | demand spikes before an operator flags it, or one DC holds it all.
+- Queries down 33 minutes | all copies crash and the saved ones are over 30 minutes old or corrupt.
+- Restart slower than a minute | Task 2 measures disk or catch-up below the assumed rates.
+
+Unaddressed:
+- none.
+
+Verdict: approve-with-risks
