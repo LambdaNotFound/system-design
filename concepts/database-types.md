@@ -6,7 +6,7 @@ A database type is a family of databases that share a data model: the shape they
 ## Why it matters
 Whatever the database can't do becomes application code. When Figma split its PostgreSQL tables across servers, it lost transactions between them, so one write could succeed while its partner failed, and the product code had to cope [1]. The choice is also slow to reverse: the first table took about nine months to split [1].
 
-Used in: [delivery-service](../design-doc/delivery-service/), [url-shortener](../design-doc/url-shortener/)
+Used in: [delivery-service](../design-doc/delivery-service/), [url-shortener v2](https://github.com/LambdaNotFound/system-design/blob/11c71137501525d8cb257c0ed65781e211e60a16/design-doc/url-shortener/rfc.md) (archived at tag `url-shortener-v2`)
 
 ## How it works
 Three design choices separate the types.
@@ -42,7 +42,7 @@ With one primary, as in PostgreSQL, a standby has to be promoted when the primar
 - **PostgreSQL** works. An earlier version of the design met the same requirements with one primary [13]. Its locks are shorter, 2.5 ms against 5 ms, but failover needs extra software and refuses orders for 25 s or more [11].
 - **CockroachDB** also works, and fails over within seconds with nothing added [11].
 
-The RFC weighs only the last two and picks CockroachDB, mainly to run fewer parts, since either could take the load. In url-shortener, size decides: 209 TB rules out a single primary [14].
+The RFC weighs only the last two and picks CockroachDB, mainly to run fewer parts, since either could take the load. In url-shortener v2, size decides: 209 TB rules out a single primary [14].
 
 ## Trade-offs and variants
 The number after a name is its place among all 442 systems in DB-Engines' December 2026 ranking [15]. The ranking counts web mentions, searches, job offers and similar signals [16], so it measures attention, not fit. DB-Engines files distributed SQL and most analytics databases under relational, so the choice of names in those two rows is this note's.
@@ -94,7 +94,7 @@ The first five can hold an application's main copy of its data, though Redis and
 11. [design-doc/delivery-service/rfc.md](../design-doc/delivery-service/rfc.md), this repository, 2026. Read 12/28/26.
 12. [Amazon DynamoDB Transactions: How it works](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis.html), Amazon Web Services, 2026. Read 12/28/26.
 13. `design-doc/delivery-service/design.md` at the tag `delivery-service-v3`, this repository, 2026. Read 12/28/26.
-14. [design-doc/url-shortener/rfc.md](../design-doc/url-shortener/rfc.md), this repository, 2026. Read 12/28/26.
+14. [design-doc/url-shortener/rfc.md at tag `url-shortener-v2`](https://github.com/LambdaNotFound/system-design/blob/11c71137501525d8cb257c0ed65781e211e60a16/design-doc/url-shortener/rfc.md), this repository, 2026. Read 12/28/26.
 15. [DB-Engines Ranking](https://db-engines.com/en/ranking), Redgate Software, December 2026. Read 12/28/26.
 16. [Method of calculating the scores of the DB-Engines Ranking](https://db-engines.com/en/ranking_definition), Redgate Software, 2026. Read 12/28/26.
 17. [Scaling PostgreSQL to power 800 million ChatGPT users](https://openai.com/index/scaling-postgresql/), Bohan Zhang, OpenAI, 2026. Read 12/28/26.
