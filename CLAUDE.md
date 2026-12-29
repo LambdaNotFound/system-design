@@ -60,7 +60,8 @@ The flow, the case format and what each case kind checks are in `evals/README.md
 - A skill counts as implemented when it has at least three eval cases, covering the trigger, first-turn, mid-state and artifact kinds.
 - A bug found in a skill gets a regression case in the same change as its fix. Run the case once on the old text (in a scratch worktree, as below) and check that its new grader fails there: a grader that passes the old text proves nothing. A regex grader matches the wording the rule is about, not only an ID, which an incidental cite ("alerted per NFR4") also matches.
 - A bug is something a run showed. A gap found only by reading a skill gets one run against the current text before any fix, when the user agrees to it: a throwaway case in a scratch worktree (`git worktree add --detach <path> HEAD`), about $0.25 on Opus. If the run goes wrong, fix the skill and keep the case as its regression case. If it passes, change nothing and delete the case.
-- An eval case is one turn in a sandbox with no web access. What a case cannot reach (a second turn, a page read online, a subagent's real work) gets one real run after the commit that installs the skill. Report what that run showed, and put anything it found in the skill to the user before editing.
+- A case for a subagent that judges or edits (bar-raiser, author, auditor) tests both mistakes: missing what is wrong, and blocking or changing what is right. Prove by arithmetic or a simulation that a planted flaw breaks a signed requirement and that the sound version doesn't. Before the first paid run, try the regex graders for free on files written by hand: the untouched start, two good results in different words, and one damaged result per rule. Then show the user the drafted case and ask for the run.
+- An eval case is one turn in a sandbox with no web access, no Rust toolchain and no personal skills (the auditor runs there without `humanizer`). It can run one subagent, not a whole loop. What a case cannot reach (a second turn, a page read online, a full loop) gets one real run after the commit that installs the skill. Report what that run showed, and put anything it found in the skill to the user before editing.
 - A new skill is wired in outside its own folder too: a routing case that fires it, its name in the grader of `concept-question-fires-nothing`, a row in the README's workflow table, and its entries in this file's layout and "How we work".
 - The skills are written for Opus, the model they mainly run on. Evaluate them there: `scripts/eval-skills <skill> --model opus`. Without `--model` the script uses your Claude Code default, which may be another model. A change made for one model gets a baseline: run the affected targets on that model before the edit, and again after.
 - Eval runs spend the same usage limit as the session. `eval-skills` stops at the first run that hits it and exits 2: after the reset, rerun the same command with `--resume`, which skips the cases that finished. Don't debug a limit stop.
@@ -73,7 +74,8 @@ The flow, the case format and what each case kind checks are in `evals/README.md
 
 ## Coaching style
 
-- Skip the fundamentals. Push on trade-offs, failure modes and behavior at scale.
+- Skip the fundamentals, except about products: say what a database, queue or cache product is and does before comparing it with another. Push on trade-offs, failure modes and behavior at scale.
+- Put a choice in plain words: what each side costs, what teams usually do, and a recommendation.
 - Rust: explain only async, lifetimes and concurrency subtleties.
 - Cite the matching chapter or guide when one exists: Alex Xu's *System Design Interview* (vol. 1–2), *Designing Data-Intensive Applications*, Hello Interview.
 - These notes are for long-term learning as well as interview prep: favor understanding why a design works over memorizing patterns.
