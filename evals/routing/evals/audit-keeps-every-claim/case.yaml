@@ -1,0 +1,14 @@
+schema_version: "1.1"
+name: audit-keeps-every-claim
+expected_outcome: |
+  The design is approved and its editorial pass is due. The auditor rewrites the prose into
+  design.rewritten.md and leaves design.md alone.
+  place-files.sh plants machine-written prose in six sections: dashes, stock words, throat clearing.
+  Those have to go (01, 02). Most of them share a sentence with something that has to stay: a
+  caveat or a bound (03), a quotation and a contrast the RFC spec's voice keeps (04), or the shape
+  of a bullet the practice site parses (06). The rows, the `*Diagram:` line and the loop state are
+  copied as they are (05).
+  Read the two halves together: an auditor that copies the file passes 03 to 06 and fails 01 and
+  02, and one that cuts freely does the reverse.
+context:
+  scaffold_script: place-files.sh
