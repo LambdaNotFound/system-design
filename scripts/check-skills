@@ -232,6 +232,15 @@ def run_skill_lint(skill_dir):
             error(rel(script), line)
 
 
+def check_runner():
+    """The unit tests of scripts/eval-skills: a wrong key there calls an untested skill tested."""
+    tests = ROOT / "scripts" / "test_eval_skills.py"
+    done = subprocess.run([sys.executable, "-B", str(tests)], stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, universal_newlines=True)
+    if done.returncode != 0:
+        error(rel(tests), "failed: " + (done.stdout.strip().splitlines() or ["no output"])[-1])
+
+
 def main():
     wanted = set(sys.argv[1:])
     skill_dirs = sorted(d for d in SKILLS.iterdir() if (d / "SKILL.md").exists())
@@ -239,6 +248,8 @@ def main():
     if unknown:
         sys.exit(f"check-skills: no such skill: {', '.join(sorted(unknown))}")
 
+    if not wanted:
+        check_runner()
     routing_tags = []
     for case in case_dirs(ROUTING):
         tags = check_case(case)

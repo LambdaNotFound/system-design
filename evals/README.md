@@ -5,8 +5,10 @@ Tests for the skills in `.claude/skills/`. They answer one question: does the sk
 ## Run them
 
 ```sh
-scripts/check-skills                         # lint: free, about a second
-scripts/eval-skills scope-problem            # one skill's cases, one run each
+scripts/check-skills                         # lint: free, about 20 seconds with Chrome
+scripts/eval-skills --status                 # what has no passing result now: free, runs nothing
+scripts/eval-skills --resume                 # run what is untested, one run each
+scripts/eval-skills scope-problem            # every case that tests this skill, one run each
 scripts/eval-skills routing                  # which skill fires
 scripts/eval-skills cross-skill              # cases that need every skill folder loaded
 scripts/eval-skills                          # everything
@@ -16,11 +18,23 @@ scripts/eval-skills scope-problem --full --resume   # after a usage-limit stop: 
 scripts/eval-skills scope-problem --full --fresh-baseline   # measure the baseline again
 ```
 
-`check-skills` runs on its own in the pre-commit hook whenever a commit touches a skill, a case or these scripts. An error blocks the commit; a warning doesn't.
+`check-skills` runs on its own in the pre-commit hook whenever a commit touches a skill, a case or these scripts. An error blocks the commit; a warning doesn't. The hook then names the cases that read a staged file and have no passing result for it. That is a warning too: it runs nothing, and it knows only the results saved on this machine.
 
 `eval-skills` makes real, billed model runs on your account through `claude plugin eval`. It prints what each target cost, and `--max-cost` sets a ceiling. On Opus in November 2026, a `--full` pass over the seven `/scope-problem` cases cost $10.50, between $0.92 and $2.35 a case, and took about 25 minutes. It needs Claude Code 2.1.269 or later and git 2.31 or later; if the git first on your PATH is older, the script looks for a newer one in the usual places. Reports land in `evals/results/` beside the cases and are not committed.
 
-Each case is its own runner call, so cases run one at a time; `-j` runs a case's runs at once. A run that hits the usage limit stops everything, because every run after it would fail at $0 too, and the script exits 2. Each finished case gets a line in `evals/results/ledger.jsonl`, keyed by a hash of the skill files and of the case with the whole `evals/fixtures/` folder, plus the mode and the exact model. A name like `opus` moves when a new model ships, so the script asks the CLI which ID it stands for today, runs on that ID and records it: a result from an older Opus never counts for the new one. After the reset, rerun the same command with `--resume`: it skips what the ledger already has, and reruns a case whose files changed since. An edit to any fixture stage changes every case's key, so `--resume` then reruns them all; to rerun one case, name it with `--case`.
+Each case is its own runner call, so cases run one at a time; `-j` runs a case's runs at once, and `--part 1/4` to `--part 4/4` split a pass over four terminals. A run that hits the usage limit stops everything, because every run after it would fail at $0 too, and the script exits 2. After the reset, rerun the same command with `--resume`: it skips what the ledger already has.
+
+**What counts as tested.** Each finished case gets a line in `evals/results/ledger.jsonl`, keyed by a hash of what decides its result: the skill files it reads, the case, the fixture stages its `place-files.sh` names, and the exact model. Change any of them and the case is untested again; change anything else and it isn't. The skill files a case reads are:
+
+- for a skill's own case, that skill's folder;
+- for a cross-skill case, the folders of the skills it is tagged with, and the sibling files they name (`../new-design/roles/bar-raiser.md`);
+- for a routing case, every skill's name and description, and the folder of the skill that should fire.
+
+So a skill's name runs more than its own cases: the wrapper cases tagged with it too, and any other wrapper case that reads one of its files and has no result for them. An edit to the bar-raiser's role in `/new-design` reruns the `/review-design` cases that send a bar-raiser. `scripts/eval-skills --status` lists what is untested or failing now, for free, counting a result on any model, and `--resume` without a target runs what is untested. The ledger stays on the machine that ran the cases, and git ignores it: a commit from a cloud session shows up here as untested.
+
+A name like `opus` moves when a new model ships, so the script asks the CLI which ID it stands for today, runs on that ID and records it: a result from an older Opus never counts for the new one.
+
+**What a failure tells you.** Under each failure, `before:` says what the case did last time. `REGRESSED` means it passed, and only the skill has changed since: look at the skill first. `already failing` is not news. `with the same files` means the case gives both answers, so run it again before you trust either. The failed run's working folder and trace are in `evals/results/failed/`.
 
 A baseline runs without the skill, so an edit to the skill can't change it. `--full` measures it once per case, fixtures and model, and after that reuses the score from the ledger and prints the date it was measured. A baseline with an error in any run isn't reused.
 
@@ -28,7 +42,7 @@ A baseline runs without the skill, so an edit to the skill can't change it. `--f
 
 1. Edit a skill.
 2. `scripts/check-skills`.
-3. `scripts/eval-skills <skill>` for a quick pass.
+3. `scripts/eval-skills <skill>` for a quick pass. Read `before:` under each failure.
 4. `scripts/eval-skills <skill> --full` before committing a change to what the skill does.
 5. When a case fails, decide which is wrong, the skill or the case, and fix that one.
 
@@ -133,11 +147,12 @@ To add a case, copy the nearest existing one and change the prompt, the stage an
 
 - **One prompt, no replies.** A case tests one turn. The skill asks its questions and the run ends, so a case cannot play out an interview.
 - **A run sees only the fixture.** It starts in a temporary folder holding what `place-files.sh` copied, not this repo. Anything the skill reads (`README.md`, `CLAUDE.md`) has to be in the stage.
+- **There is no Rust in the sandbox.** `cargo` is on the PATH, but the run has its own home with no toolchain in it. No grader may need a check to compile or pass.
 - **The runner picks its own model.** It doesn't read your Claude Code settings, so `eval-skills` passes your default model for it, as an exact ID.
 - **`/skill-name` prompts don't count as a Skill call.** A prompt that starts with the slash command loads the skill directly. Use the `tool_used: Skill` grader only in routing cases, where the prompt is plain language.
-- **Routing needs the wrapper.** The runner takes one skill folder at a time, so `routing/` exists to load all of them together. In its runs the skills are named `system-design-skills:<skill>`. Through the wrapper's link the runner can also see every skill's own cases, so `eval-skills` runs the wrapper by tag: `--tag trigger` for the routing target and `--tag cross-skill` for the cross-skill one. A case in `routing/evals/` must carry exactly one of the two, and a skill's own case neither. A cross-skill case also carries its skill's name and its kind, so the lint counts it toward that skill.
+- **Routing needs the wrapper.** The runner takes one skill folder at a time, so `routing/` exists to load all of them together. In its runs the skills are named `system-design-skills:<skill>`. Through the wrapper's link the runner can also see every skill's own cases, so `eval-skills` runs the wrapper by tag: `--tag trigger` for the routing target and `--tag cross-skill` for the cross-skill one. A case in `routing/evals/` must carry exactly one of the two, and a skill's own case neither. A cross-skill case also carries its kind and the name of every skill it runs, so the lint counts it toward them and `eval-skills` knows whose edits make it untested.
 - **A single-skill run cannot read another skill's folder.** The sandbox denies it. A case whose skill reads a sibling's files (`/review-design` reads the bar-raiser role from `/new-design`) only works as a cross-skill case.
-- **Subagents are available whether or not a case lists them.** The runner lists the subagent tool as `Task`, but a `tool_used: Task` grader counted 0 calls in a run that dispatched one, so check for a dispatch with an LLM grader on the trace. The tool is and it is on by default. A routing case whose skill dispatches one would go on to do the real work and run into its timeout, so `eval-skills` runs the routing target with `--disallow-tools Agent Task`.
+- **Subagents are available whether or not a case lists them.** The runner lists the subagent tool as `Task`, but a `tool_used: Task` grader counted 0 calls in a run that dispatched one, so check for a dispatch with an LLM grader on the trace. The tool is on by default. A routing case whose skill dispatches one would go on to do the real work and run into its timeout, so `eval-skills` runs the routing target with `--disallow-tools Agent Task`.
 - **A trace grader sees only part of a long run.** With `focus: trace`, the judge gets the first 12 and the last 12 messages, with the middle elided. A file written in the middle is invisible to it, so a grader about a file's content points at the file instead (`focus: {source: file, path: …}`), and one about the final reply uses `focus: last_message`. Don't use `focus: files` (the runner's diff of the working folder): in a run that changed `review.md` it showed `(no file changes)`, so a "nothing changed" grader on it passes whatever happened. Check the file's own content instead. Where the check is a plain yes or no about text (a row ID exists, a path is named), use a `type: regex` grader with `target`, `pattern` and optional `flags` and `match` (`contains`, `not_contains`, `count:N`): the small judge model flipped on such statements even when the file plainly met them. Keep `focus: trace` for short runs and for what only the trace shows, such as a commit.
-- **The trace survives in the result file.** The runner deletes its temp folders, but `aggregate-result.json` keeps each run's trace as the `evidence` of its trace-focused graders. Read it there when a run times out.
+- **The trace survives in the result file.** `eval-skills` keeps the trace and the working folder of a failed run in `evals/results/failed/`. For a run that passed, `aggregate-result.json` has the trace as the `evidence` of its trace-focused graders.
 - **The judge is a small model voting three times.** A statement that needs judgment can flip between runs. Prefer statements with a plain yes or no, and use `--full` when a result looks marginal.

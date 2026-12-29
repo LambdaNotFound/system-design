@@ -2,12 +2,19 @@
 """Run the eval cases for this repo's skills with `claude plugin eval`.
 
     scripts/eval-skills                     every target, quick
-    scripts/eval-skills scope-problem       one skill's cases
+    scripts/eval-skills scope-problem       every case that tests this skill
+    scripts/eval-skills --status            what has no passing result now: free, runs nothing
+    scripts/eval-skills --resume            run what has no result for the current files
     scripts/eval-skills routing             the which-skill-fires cases
     scripts/eval-skills cross-skill         cases that need every skill folder loaded
     scripts/eval-skills scope-problem --full
     scripts/eval-skills --case 'resumes-*' --model sonnet --max-cost 3
     scripts/eval-skills scope-problem --full --resume
+    scripts/eval-skills --resume --part 1/4     and 2/4 to 4/4 in three other terminals
+
+A skill's name runs its own cases, the wrapper cases in evals/routing/ tagged with it,
+and any other wrapper case that reads one of its files and has no result for them yet:
+an edit to /new-design's bar-raiser role reruns the /review-design cases that use it.
 
 Quick (the default) runs each case once with no baseline. --full runs each case
 three times, plus a baseline without the skill. These are real, billed model
@@ -19,14 +26,20 @@ that; --fresh-baseline measures it again.
 
 Each case is its own runner call. A run that hits the usage limit stops
 everything, because every run after it would fail at $0 too. Each finished case
-gets a line in evals/results/ledger.jsonl, keyed by a hash of the skill files
-and of the case and its fixtures, and by the exact model: a name like `opus` is
-resolved to today's ID first, since it moves when a new model ships. After the
-reset, rerun the same command with --resume: it skips the cases the ledger already
-has for those keys, so a case whose files changed since runs again.
+gets a line in evals/results/ledger.jsonl, keyed by a hash of the skill files it
+reads, by a hash of the case and the fixture stages it uses, and by the exact
+model: a name like `opus` is resolved to today's ID first, since it moves when a
+new model ships. After the reset, rerun the same command with --resume: it skips
+the cases the ledger already has for those keys, so a case whose files changed
+since runs again.
+
+A failure says what the case did before: a case that passed until the skill changed
+is a regression to look at, and one that was already failing is not. The files and
+the trace of a failed run are kept in evals/results/failed/.
 """
 import argparse
 import fnmatch
+import functools
 import hashlib
 import json
 import os
@@ -42,10 +55,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ROOT / ".claude" / "skills"
 ROUTING = ROOT / "evals" / "routing"
+FIXTURES = ROOT / "evals" / "fixtures"
 WRAPPER_TAGS = {"routing": "trigger", "cross-skill": "cross-skill"}   # target -> case tag
 MIN_GIT = (2, 31)   # the runner needs it to switch off the repo's git hooks during a run
 FULL_RUNS = 3
 LEDGER = ROOT / "evals" / "results" / "ledger.jsonl"   # git ignores evals/results/
+FAILED = ROOT / "evals" / "results" / "failed"         # what failed runs wrote, ignored too
+KEYS = 2            # how the ledger's hashes are made; a line without it has the first kind
+FRONTMATTER = " (frontmatter)"
+STAGES = re.compile(r'fixtures/place\.sh"((?: +[a-z0-9-]+)*)[ \t]*$', re.M)
+SIBLING = re.compile(r"\.\./([a-z0-9-]+)/([\w./-]*)")
 # "You've hit your 5-hour limit · resets 4:30pm", "You've reached your Fable limit."
 LIMIT_ERROR = re.compile(r"(hit|reached) your [^.]{0,40}limit", re.I)
 
@@ -154,51 +173,142 @@ def cases_of(name, folder):
     return found
 
 
-def tree_digest(tops):
-    """sha256 over every file under the given folders, minus each skill's evals/ and caches."""
-    digest = hashlib.sha256()
-    for top in tops:
-        for folder, dirs, names in os.walk(str(top)):
-            here = Path(folder)
-            dirs[:] = sorted(d for d in dirs if d != "__pycache__"
-                             and not (d == "evals" and here.parent == SKILLS))
-            for file_name in sorted(names):
-                if file_name == ".DS_Store" or file_name.endswith(".pyc"):
-                    continue
+@functools.lru_cache(maxsize=None)
+def file_digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def files_under(top):
+    """{repository path: digest} for the files in a folder, minus a skill's evals/ and caches."""
+    found = {}
+    for folder, dirs, names in os.walk(str(top)):
+        here = Path(folder)
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__"
+                         and not (d == "evals" and here.parent == SKILLS))
+        for file_name in names:
+            if file_name != ".DS_Store" and not file_name.endswith(".pyc"):
                 path = here / file_name
-                digest.update(str(path.relative_to(ROOT)).encode() + b"\0")
-                digest.update(hashlib.sha256(path.read_bytes()).digest())
+                found[path.relative_to(ROOT).as_posix()] = file_digest(path)
+    return found
+
+
+def sibling_files(skill):
+    """The files of other skills that this one names, as `../<skill>/<path>`."""
+    found = {}
+    for path in files_under(SKILLS / skill):
+        if not path.endswith(".md"):
+            continue
+        for other, rest in SIBLING.findall((ROOT / path).read_text(encoding="utf-8")):
+            named = SKILLS / other / rest.rstrip(".")
+            if other == skill or not rest or not (SKILLS / other / "SKILL.md").exists():
+                continue
+            if named.is_dir():
+                found.update(files_under(named))
+            elif named.is_file():
+                found[named.relative_to(ROOT).as_posix()] = file_digest(named)
+    return found
+
+
+def skill_inputs(name, case_dir):
+    """The skill files that decide a case's result.
+
+    A skill's own case: its folder, since a single-skill run can read nothing else.
+    A cross-skill case: the folders of the skills it is tagged with, and the sibling files they
+    name (with no skill tag, every folder). A routing case: every skill's name and description,
+    which is what the model picks from, and the folder of the skill that should fire.
+    """
+    if name not in WRAPPER_TAGS:
+        return files_under(SKILLS / name)
+    every = sorted(path.parent.name for path in SKILLS.glob("*/SKILL.md"))
+    tagged = [tag for tag in wrapper_case_tags(case_dir / "prompt.md") if tag in every]
+    found = {}
+    if name == "routing":
+        for skill in every:
+            path = SKILLS / skill / "SKILL.md"
+            head = path.read_text(encoding="utf-8").split("\n---", 1)[0]
+            found[path.relative_to(ROOT).as_posix() + FRONTMATTER] = hashlib.sha256(head.encode()).hexdigest()
+    for skill in tagged if name == "routing" else tagged or every:
+        found.update(files_under(SKILLS / skill))
+        if name != "routing":
+            found.update(sibling_files(skill))
+    return found
+
+
+def case_inputs(case_dir):
+    """The case's own files and the fixture stages its place-files.sh lays down. When the
+    stages can't be read out of that script, every stage counts."""
+    found = files_under(case_dir)
+    script = case_dir / "place-files.sh"
+    if script.exists():
+        call = STAGES.search(script.read_text(encoding="utf-8"))
+        stages = ["empty"] + call.group(1).split() if call else []
+        if stages and all((FIXTURES / stage).is_dir() for stage in stages):
+            found[(FIXTURES / "place.sh").relative_to(ROOT).as_posix()] = file_digest(FIXTURES / "place.sh")
+            for stage in stages:
+                found.update(files_under(FIXTURES / stage))
+        else:
+            found.update(files_under(FIXTURES))
+    return found
+
+
+def digest_of(files):
+    digest = hashlib.sha256()
+    for path in sorted(files):
+        digest.update(f"{path}\0{files[path]}\n".encode())
     return digest.hexdigest()
 
 
 def inputs_of(name, case_dir):
     """(skills hash, case hash): what decides a case's result besides the model."""
-    if name in WRAPPER_TAGS:
-        skills = sorted(path for path in SKILLS.iterdir() if (path / "SKILL.md").exists())
-    else:
-        skills = [SKILLS / name]
-    return tree_digest(skills), tree_digest([case_dir, ROOT / "evals" / "fixtures"])
-
-
-def ledger_key(entry):
-    return (entry["target"], entry["case"], entry["mode"], entry["model"], entry["skills"], entry["inputs"])
+    return digest_of(skill_inputs(name, case_dir)), digest_of(case_inputs(case_dir))
 
 
 def read_ledger():
-    entries = {}
+    """Every finished case, oldest first."""
+    entries = []
     if LEDGER.exists():
         for line in LEDGER.read_text(encoding="utf-8").splitlines():
             try:
                 entry = json.loads(line)
-                entries[ledger_key(entry)] = entry
-            except (ValueError, KeyError):
+                entry["target"], entry["case"], entry["mode"], entry["model"], entry["passed"]
+                entry["skills"], entry["inputs"], entry["at"]
+            except (ValueError, KeyError, TypeError):
                 continue   # a line cut short by an interrupted write
+            entries.append(entry)
     return entries
+
+
+def results_for(ledger, name, case_name, hashes, model=None, mode=None):
+    """The results for exactly these files, oldest first. A full result counts as a quick one."""
+    return [entry for entry in ledger
+            if (entry["target"], entry["case"]) == (name, case_name)
+            and (entry["skills"], entry["inputs"]) == hashes
+            and (model is None or entry["model"] == model)
+            and (mode is None or entry["mode"] in (mode, "full"))]
+
+
+def before(ledger, name, case_name, hashes, model):
+    """What the case did last time, for a failure's line: is it news, and what changed since?"""
+    past = [entry for entry in ledger if (entry["target"], entry["case"]) == (name, case_name)]
+    if not past:
+        return "never run before"
+    last = past[-1]
+    when = f"on {last['at'][:10]}" + ("" if last["model"] == model else f" ({last['model']})")
+    if not last["passed"]:
+        return f"already failing {when}"
+    if last.get("keys") != KEYS:
+        return f"passed {when}"
+    changed = [what for what, old, new in (("the skill", last["skills"], hashes[0]),
+                                           ("the case or its fixtures", last["inputs"], hashes[1])) if old != new]
+    if not changed:
+        return f"passed {when} with the same files, so run it again before you trust either result"
+    regressed = "REGRESSED: " if changed == ["the skill"] else ""
+    return f"{regressed}passed {when}; since then {' and '.join(changed)} changed"
 
 
 def saved_baseline(ledger, name, case_name, model, inputs_hash):
     """The newest ledger entry with a clean baseline for this case, fixtures and model, or None."""
-    found = [entry for entry in ledger.values() if entry.get("baseline_at")
+    found = [entry for entry in ledger if entry.get("baseline_at")
              and (entry["target"], entry["case"], entry["model"], entry["inputs"])
              == (name, case_name, model, inputs_hash)]
     return max(found, key=lambda entry: entry["baseline_at"], default=None)
@@ -217,21 +327,57 @@ def append_ledger(entry):
 
 
 def limit_error(case):
-    """The first usage-limit error among the case's runs, or None."""
+    """The first usage-limit error among the case's runs, or None. The limit can also stop the
+    judge after a run finished: that grader reads as failed, but nothing judged it."""
     for runs in case.get("arms", {}).values():
         for run in runs:
             if run.get("error") and LIMIT_ERROR.search(run["error"]):
                 return run["error"]
+            for grader in run.get("graders", []):
+                why = grader.get("explanation") or ""
+                if not grader.get("passed") and "judge call failed" in why and LIMIT_ERROR.search(why):
+                    return why
     return None
+
+
+WORK = Path("sealed/home/cwd")                         # a run's working folder in the runner's temp folder
+KEEP_OUT = (".git", ".claude", "node_modules", "target")   # not worth keeping from it
 
 
 def mean_score(runs):
     return round(sum(run.get("score") or 0 for run in runs) / len(runs), 3) if runs else None
 
 
-def report_case(case, saved=None):
+def keep_failed(case):
+    """Move what each failed run wrote to evals/results/failed/, and delete the runner's
+    temp folders. Returns the folder, or None when nothing failed."""
+    kept = None
+    for arm, runs in case.get("arms", {}).items():
+        for number, run in enumerate(runs, 1):
+            trace = Path(run["tracePath"]) if run.get("tracePath") else None
+            scratch = trace.parent.parent if trace else None   # <temp>/e-XXXXXX/out/trace.jsonl
+            if not scratch or not scratch.name.startswith("e-") or not scratch.is_dir():
+                continue   # not the runner's own folder: leave it alone
+            # The runner closes the kept folder's modes; open them to copy and delete it.
+            subprocess.run(["chmod", "-R", "u+rwX", str(scratch)], stderr=subprocess.DEVNULL)
+            if arm == "with" and not run.get("passed"):
+                kept = kept or FAILED / f"{time.strftime('%Y-%m-%dT%H-%M-%S')}-{case['name']}"
+                into = kept / f"run-{number}"
+                into.mkdir(parents=True, exist_ok=True)
+                if trace.exists():
+                    shutil.copy(trace, into / "trace.jsonl")
+                # Only the working folder: the run's config folder beside it can hold credentials.
+                if (scratch / WORK).is_dir():
+                    shutil.copytree(scratch / WORK, into / "work", symlinks=True, dirs_exist_ok=True,
+                                    ignore=shutil.ignore_patterns(*KEEP_OUT))
+            shutil.rmtree(scratch, ignore_errors=True)
+    return kept
+
+
+def report_case(case, saved=None, history="", kept=None):
     """Print the case's line, and its errors and failed graders. True when every run passed.
-    saved is the ledger entry whose baseline this run reused, if it did."""
+    saved is the ledger entry whose baseline this run reused, if it did; history says what
+    the case did before, and kept is where a failed run's files are."""
     runs = case.get("arms", {}).get("with", [])
     passed_runs = sum(1 for run in runs if run.get("passed"))
     ok = bool(runs) and passed_runs == len(runs)
@@ -253,7 +399,96 @@ def report_case(case, saved=None):
         for grader in run.get("graders", []):
             if not grader.get("passed"):
                 print(f"          {label}failed {grader['name']}: {grader.get('explanation', '')}")
+    if not ok:
+        print(f"          before: {history}")
+        if kept:
+            print(f"          files: {kept.relative_to(ROOT)}")
     return ok
+
+
+def plan_runs(names, available, chosen, tested):
+    """[(target, case folders)], each case once. A skill's name also brings the wrapper cases
+    tagged with it, and those that read its files and that tested(target, case) says have no result."""
+    plan = {name: [c for c in cases_of(name, available[name]) if chosen(c)] for name in names}
+    skills = [name for name in names if name not in WRAPPER_TAGS]
+    for wrapper in WRAPPER_TAGS:
+        if wrapper in plan or wrapper not in available:
+            continue
+        for case_dir in cases_of(wrapper, available[wrapper]):
+            tags = wrapper_case_tags(case_dir / "prompt.md")
+            reads = skill_inputs(wrapper, case_dir)
+            touched = any(path.startswith(f".claude/skills/{skill}/") for skill in skills for path in reads)
+            if chosen(case_dir) and (set(skills) & set(tags) or touched and not tested(wrapper, case_dir)):
+                plan.setdefault(wrapper, []).append(case_dir)
+    return list(plan.items())
+
+
+def part(text):
+    """'2/4' -> (2, 4)"""
+    match = re.fullmatch(r"(\d+)/(\d+)", text)
+    if not match or not 1 <= int(match.group(1)) <= int(match.group(2)):
+        raise argparse.ArgumentTypeError("give it as K/N, such as 1/4")
+    return int(match.group(1)), int(match.group(2))
+
+
+def share(plan, available, k, n):
+    """The Kth of N shares of a plan. The whole list of cases is dealt out, not the plan: what is
+    left to run changes while the parts run, and the shares must not."""
+    every = [(name, case_dir) for name in available for case_dir in cases_of(name, available[name])]
+    mine = set(every[k - 1::n])
+    kept = [(name, [case_dir for case_dir in cases if (name, case_dir) in mine]) for name, cases in plan]
+    return [(name, cases) for name, cases in kept if cases]
+
+
+def staged_paths():
+    """(changed, deleted) paths in the index."""
+    out = subprocess.run(["git", "diff", "--cached", "--name-status", "--no-renames"], cwd=str(ROOT),
+                         stdout=subprocess.PIPE, universal_newlines=True).stdout
+    rows = [line.split("\t", 1) for line in out.splitlines() if "\t" in line]
+    return {path for state, path in rows if state != "D"}, {path for state, path in rows if state == "D"}
+
+
+def show_status(plan, ledger, staged):
+    """Print the cases with no passing result for the files as they are now. Runs nothing.
+    With staged, only the cases that read a staged file, and nothing when they all pass."""
+    changed, deleted = staged_paths() if staged else (set(), set())
+    gone = {os.path.dirname(path) for path in deleted}
+    total, cost, rows = 0, 0.0, []
+    for name, cases in plan:
+        for case_dir in cases:
+            reads, own = skill_inputs(name, case_dir), case_inputs(case_dir)
+            paths = {path.replace(FRONTMATTER, "") for path in [*reads, *own]}
+            if staged and not paths & changed and not gone & {os.path.dirname(path) for path in paths}:
+                continue
+            total += 1
+            hashes = (digest_of(reads), digest_of(own))
+            now = results_for(ledger, name, case_dir.name, hashes)
+            if now and now[-1]["passed"]:
+                continue
+            past = [e for e in ledger if (e["target"], e["case"]) == (name, case_dir.name)]
+            cost += next((e["cost"] for e in reversed(past) if e["mode"] == "quick" and e.get("cost")), 0)
+            if now:
+                state = f"failed on {now[-1]['at'][:10]}, same files"
+            elif past:
+                state = f"last {'passed' if past[-1]['passed'] else 'failed'} on {past[-1]['at'][:10]}, on other files"
+            else:
+                state = "no result saved on this machine"
+            rows.append((name, case_dir.name, state))
+    if staged and not rows:
+        return
+    what = "cases that read the staged files" if staged else "cases"
+    print(f"eval-skills: {len(rows)} of {total} {what} have no passing result for the current text"
+          + (f" (about ${cost:.2f} to run once)" if cost else ""))
+    if staged:
+        for name in dict(plan):
+            found = [case for target, case, _ in rows if target == name]
+            if found:
+                print(f"  {name}: {', '.join(found)}")
+        print("  This is a warning, not a block. `scripts/eval-skills --status` says more, and "
+              "`scripts/eval-skills --resume` runs the untested ones (billed).")
+        return
+    for name, case, state in rows:
+        print(f"  {name:<17} {case:<42} {state}")
 
 
 def main():
@@ -267,10 +502,16 @@ def main():
     parser.add_argument("--max-cost", type=float, metavar="USD", help="hard cost ceiling per target")
     parser.add_argument("-j", "--concurrency", type=int, default=1,
                         help="runs at once within a case, 1 to 8 (cases run one at a time)")
+    parser.add_argument("--part", type=part, metavar="K/N",
+                        help="only the Kth of N equal shares of the cases, to split a pass over N terminals")
     parser.add_argument("--resume", action="store_true",
                         help="skip cases the ledger already has for the same files, mode and model")
     parser.add_argument("--fresh-baseline", action="store_true",
                         help="with --full, measure the baseline again instead of reusing the ledger's")
+    parser.add_argument("--status", action="store_true",
+                        help="list the cases with no passing result for the current files; runs nothing")
+    parser.add_argument("--staged", action="store_true",
+                        help="with --status, only cases that read a staged file (the pre-commit hook)")
     parser.add_argument("--skip-lint", action="store_true")
     args = parser.parse_args()
 
@@ -278,6 +519,15 @@ def main():
     if unknown:
         sys.exit(f"eval-skills: nothing to run for: {', '.join(unknown)} "
                  f"(have: {', '.join(available) or 'none'})")
+    names = args.target or list(available)
+    ledger = read_ledger()
+
+    def chosen(case_dir):
+        return not args.case or fnmatch.fnmatchcase(case_dir.name, args.case)
+
+    if args.status or args.staged:
+        show_status(plan_runs(names, available, chosen, lambda *_: False), ledger, args.staged)
+        return
     if not args.skip_lint:
         if subprocess.run([sys.executable, str(ROOT / "scripts" / "check-skills")]).returncode != 0:
             sys.exit("eval-skills: fix the lint errors first, or pass --skip-lint")
@@ -288,27 +538,26 @@ def main():
     if model != asked:
         print(f"eval-skills: {asked or 'the default model'} is {model}")
     mode = "full" if args.full else "quick"
-    ledger = read_ledger()
-    done = ledger if args.resume else {}
     all_passed = True
+    failures = []   # (target, case, what it did before)
     stopped = None   # (target, case, error, how many cases were left unrun)
-    names = args.target or list(available)
 
-    def selected(name):
-        return [case_dir for case_dir in cases_of(name, available[name])
-                if not args.case or fnmatch.fnmatchcase(case_dir.name, args.case)]
+    def tested(name, case_dir):
+        return results_for(ledger, name, case_dir.name, inputs_of(name, case_dir), model, mode)
 
-    for index, name in enumerate(names):
-        cases = selected(name)
+    plan = plan_runs(names, available, chosen, tested)
+    if args.part:
+        plan = share(plan, available, *args.part)
+    for index, (name, cases) in enumerate(plan):
         print(f"\n{name}  ({mode}, model: {model})")
         if not cases:
             print("  no cases match")
         spent, seconds = 0.0, 0
         for position, case_dir in enumerate(cases):
-            skills_hash, inputs_hash = inputs_of(name, case_dir)
-            key = (name, case_dir.name, mode, model, skills_hash, inputs_hash)
-            if key in done:
-                entry = done[key]
+            skills_hash, inputs_hash = hashes = inputs_of(name, case_dir)
+            done = results_for(ledger, name, case_dir.name, hashes, model, mode) if args.resume else []
+            if done:
+                entry = done[-1]
                 print(f"  skip  {case_dir.name:<42} {'PASS' if entry['passed'] else 'FAIL'} "
                       f"on {entry['at'][:16]}, same files")
                 all_passed = all_passed and entry["passed"]
@@ -335,17 +584,25 @@ def main():
                 all_passed = False
                 continue
             error = limit_error(case)
+            kept = keep_failed(case)
+            if error and kept:
+                shutil.rmtree(kept)   # cut off, not failed: nothing to look into
             if error:
-                left = len(cases) - position + sum(len(selected(n)) for n in names[index + 1:])
+                left = len(cases) - position + sum(len(rest) for _, rest in plan[index + 1:])
                 stopped = (name, case_dir.name, error, left)
                 break
-            ok = report_case(case, saved)
+            history = before(ledger, name, case_dir.name, hashes, model)
+            ok = report_case(case, saved, history, kept)
             all_passed = all_passed and ok
+            if not ok:
+                failures.append((name, case_dir.name, history))
             now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
             baseline = case.get("arms", {}).get("without", [])
             append_ledger({
-                "at": now, "target": name, "case": case_dir.name,
+                "at": now, "target": name, "case": case_dir.name, "keys": KEYS,
                 "mode": mode, "model": model, "skills": skills_hash, "inputs": inputs_hash,
+                "failed": sorted({grader["name"] for run in case.get("arms", {}).get("with", [])
+                                  for grader in run.get("graders", []) if not grader.get("passed")}),
                 "passed": ok, "with": mean_score(case.get("arms", {}).get("with", [])),
                 "without": saved["without"] if saved else mean_score(baseline),
                 "baseline_at": saved["baseline_at"] if saved
@@ -355,6 +612,10 @@ def main():
         print(f"  cost ${spent:.2f}, {seconds}s")
         if stopped:
             break
+    if failures:
+        print("\nFailed:")
+        for name, case_name, history in failures:
+            print(f"  {name} {case_name}: {history}")
     if stopped:
         target, case_name, error, left = stopped
         print(f"\nStopped: {target} {case_name} hit the usage limit ({error.strip()}).\n"
@@ -373,6 +634,7 @@ def run_case(name, folder, case_name, args, baseline, model, env, budget):
                    "--scaffold",        # cases copy their fixture files in
                    "--trust-plugin",    # these are this repo's own skills and cases
                    "--no-publish",      # keep the HTML report on this machine
+                   "--keep-temp",       # keep_failed() copies a failed run's files out, then deletes these
                    "--allow-tools", "Write", "Edit", "Bash",
                    "--concurrency", str(args.concurrency),
                    "--case", case_name,

@@ -14,7 +14,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
                     (push-branch)
 evals/              shared fixtures and routing cases for the skill evals; each skill's own
                     cases are in .claude/skills/<skill>/evals/
-scripts/            check-skills (lint) · eval-skills (runs the eval cases) ·
+scripts/            check-skills (lint) · eval-skills (runs the eval cases; --status lists the untested) ·
                     sync-skills (installs the skills for every project)
 concepts/           <slug>.md notes on building blocks and theory, linked from the designs;
                     <slug>/ holds the implementation loop's files when a concept has a crate
@@ -52,10 +52,10 @@ README.md           index of all designs (status · started · code)
 
 The flow, the case format and what each case kind checks are in `evals/README.md`.
 
-- After editing a skill, run `scripts/check-skills`. It's free, and the pre-commit hook runs it too.
+- After editing a skill, run `scripts/check-skills`. It's free, and the pre-commit hook runs it too, then names the eval cases that read a staged file and have no passing result for it. `scripts/eval-skills --status` lists every such case, for free.
 - The skills are installed globally. On main, each commit copies `.claude/skills/`, minus each `evals/` folder, into `~/.claude/skills/` (`scripts/sync-skills`). A personal skill outranks a project skill of the same name, so that copy is what runs, in this repo too. To try an uncommitted edit by hand, run `scripts/sync-skills --worktree`, then `scripts/sync-skills` to go back to the committed version. The evals read this repo's folder, so they don't need it.
 - The hooks install into the home of the macOS account that commits, and two accounts commit here. Another account's copies catch up at its next session in this repo on main: the SessionStart hook in `.claude/settings.json` runs `scripts/sync-skills --quiet`. Sessions in other projects get no catch-up until then.
-- `scripts/eval-skills <skill>` runs that skill's eval cases once each; `--full` runs them three times with a baseline. Both make billed model runs, so run them when the user asks or agrees. Use `--full` before committing a change to what a skill does.
+- `scripts/eval-skills <skill>` runs the cases that test that skill once each, the wrapper's included; `--resume` with no skill runs what is untested; `--full` runs each case three times with a baseline. They all make billed model runs, so run them when the user asks or agrees. Use `--full` before committing a change to what a skill does.
 - `/make-deck` also has a scored bench (`.claude/skills/make-deck/evals/bench.py`, in `evals/README.md`): before committing a change to what it writes, run it against the committed `baseline.json`, and save a new baseline in the same commit when the change is meant. It is billed like `--full`.
 - A skill counts as implemented when it has at least three eval cases, covering the trigger, first-turn, mid-state and artifact kinds.
 - A bug found in a skill gets a regression case in the same change as its fix. Run the case once on the old text (in a scratch worktree, as below) and check that its new grader fails there: a grader that passes the old text proves nothing. A regex grader matches the wording the rule is about, not only an ID, which an incidental cite ("alerted per NFR4") also matches.

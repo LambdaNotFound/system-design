@@ -2,7 +2,9 @@
 # Checks a staged design-doc/<slug>/rfc.md against the shape the practice site's
 # Design tab parses (new-design's scripts/check_rfc.py), and runs the free skill
 # lint (scripts/check-skills) when a commit touches a skill, an eval case or the
-# eval scripts. Either blocks the commit on an error; warnings do not block.
+# eval scripts. Either blocks the commit on an error; warnings do not block. It ends by
+# naming the eval cases that read a staged file and have no passing result for it: a
+# warning, from results saved on this machine, and it runs no model.
 # `git commit --no-verify` skips this hook.
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -35,7 +37,7 @@ if [ -n "$rfcs" ]; then
   fi
 fi
 
-if ! git diff --cached --name-only | grep -Eq '^(\.claude/skills/|evals/|scripts/(check|eval)-skills$)'; then
+if ! git diff --cached --name-only | grep -Eq '^(\.claude/skills/|evals/|scripts/(check-skills|eval-skills|test_eval_skills\.py)$)'; then
   exit 0
 fi
 
@@ -43,3 +45,5 @@ if ! "$root/scripts/check-skills"; then
   echo "pre-commit: fix the errors above, or commit with --no-verify" >&2
   exit 1
 fi
+
+"$root/scripts/eval-skills" --status --staged >&2 || true
