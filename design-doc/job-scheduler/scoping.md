@@ -88,6 +88,8 @@ This environment's network blocks most hosts. The persona fetched [1], [2], [3] 
 
 12/30/26, a fresh reader with eight questions. It would build the right system. To the staff engineer as C7 to C12: lent capacity against NFR2, teams within their share when the store is behind, messages kept by a run that fails at its limit, what a stuck queue does after one success, where the extra minute starts, and whether a program that never reads its messages can finish. Wording: the million sleeps, 5,000 in all, what "stuck" covers, a missed schedule while the last run goes on, a repeated message. Left to the design: how a deliberate code change is marked, late answers, growing gaps, how a schedule is changed.
 
+12/30/26, first final check. It would build the right system. To the staff engineer as C13 to C18: the runs of a schedule against the rule for a repeated ID, what a pause and a failure break besides the rows they name, a step that crashes its worker, the average payload, what a share is a percentage of, and messages during a run's own restart. Wording: when a message's name is forgotten, what "stuck" and "unserved" mean, a schedule that waits behind a slow store. Left to the design: how a crash is noticed, how a schedule is made and changed, how a deliberate code change is marked, how fresh the lists are.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
