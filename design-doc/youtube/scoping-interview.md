@@ -295,3 +295,82 @@ Asked: 12/30/26
 Answer: "(b), for up to 1 hour, and only for videos last known to be public and allowed; anything else is refused. The cost is that a video withdrawn around the outage may play for up to that hour, as an exception to 2.6. A dark site for everyone is worse." (12/30/26)
 
 > **Least sure:** 8 core-hours per hour of video for the standard set. At 4, the fleet covers peak and the first deep dive shrinks to retries and stitching. Above about 10.4 ((500,000 - 67,000) / 41,700 hours arriving each hour), the backlog never clears. Then we couldn't encode the full set for everyone, and unwatched videos would get only the low quality until someone plays them. The design should state that break-even. The 90% is second.
+
+## Round 3 of 3: Trade-offs and walk-back
+
+### 3.1
+Question: A cut-off edge site and a decider that is down look the same from the site: NFR5 stops plays within minutes, EC4 goes on for an hour. Which?
+Asked: 12/30/26
+Answer: "Nobody at the site can tell, so the site never tries: when a permission runs out, it stops serving. EC4's hour is granted only by the control side, from last known answers, and reaches a site through the viewer's player. A cut-off site therefore still serves viewers who can reach us. The cost: viewers who can reach only that site stop within 5 minutes. EC4 must also cover running plays, or they die at 5 minutes." (12/30/26)
+
+### 3.2
+Question: The million of EC1 all miss the edge at first: does NFR3's 90% still hold, and does "nobody else notices" need room kept free?
+Asked: 12/30/26
+Answer: "90% holds: with fetches merged, the million cost about 24 Gbps behind the edge, against 21 Tbps allowed. Room matters at the sites. Spread over all 3,000, it is about 330 extra streams on 28,000. Squeezed into 100 sites it is 10,000 extra, or 36%. I promise only the spread case. The cost: a craze in one city may lower quality there." (12/30/26)
+
+### 3.3
+Question: After a lost zone 333,000 cores just carry the average: does the backlog ever clear before the zone is back, and is that said?
+Asked: 12/30/26
+Answer: "Not quite, and your reading needs a correction. With 333,000 cores against that average, the backlog swells by day to about 2.5 million core-hours (nearly 8 hours' work) and shrinks back by night, never gaining ground. "Until the zone is back" is also wrong: the backlog then has to drain. Say "until a day after", with efficient-codec work paused." (12/30/26)
+
+### 3.4
+Question: Deleted bytes are gone within 30 days, also at a site that is cut off or a disk that is out for repair?
+Asked: 12/30/26
+Answer: "Promise the result, not the disk: after 30 days no copy can be recovered. Destroying a per-video key would meet that at a cut-off site or on a shelved disk. The cost is managing those keys." (12/30/26)
+
+### 3.5
+Question: The checker reverses itself, or the owner makes a video public again: does NFR2's 1 minute hold, and NFR5's order of decisions?
+Asked: 12/30/26
+Answer: "They are two separate facts, the owner's setting and the checker's decision. For each, the last one the server accepted wins. Strangers need both to say yes, so an unblock never makes a private video public. One minute holds, from the latest change. Delete is final." (12/30/26)
+
+### 3.6
+Question: An upload is under way when its channel passes 20 TB, or its owner deletes it.
+Asked: 12/30/26
+Answer: "The limit counts declared sizes when an upload starts, so one already accepted finishes. After a delete, the next send is refused and nothing brings the video back." (12/30/26)
+
+### 3.7
+Question: Which five edge cases earn a row?
+Asked: 12/30/26
+Answer: "Yes, the unreadable or crashing file. It replaces EC5, which mostly follows from FR3. The cost is losing "is told why", so I put that in FR3. The late worker stays in NFR4." (12/30/26)
+
+### 3.8
+Question: Every row: keep, reword or cut.
+Asked: 12/30/26
+Answer: "NFR1, EC3 and LLD3: keep." (12/30/26)
+
+> | Row | Wording |
+> | --- | --- |
+> | FR1 | A creator can upload a file in any common format, up to 100 GB and 12 hours, and after a break of up to 7 days the app goes on from what the server had confirmed, making one video (assumed). |
+> | FR2 | An uploaded video becomes watchable in a low quality first and in the standard set, up to 1080p, later, never above its source, and its owner sees each version as waiting, ready or failed, with the reason. |
+> | FR3 | A video's owner can watch it once a version is ready, and anyone else only while the owner has it public and the checker allows it; the owner sees which is missing. |
+> | FR4 | Anyone allowed can play a video, seek to any point, and get the best ready version their connection holds. |
+> | FR5 | A video stops playing for everyone else when its owner makes it private, and for everyone when its owner deletes it or the checker blocks it, as an exception to FR3; only a delete is final, and after 30 days no copy can be recovered (assumed). |
+> | NFR2 | Keep, but "99% of readable videos". |
+> | NFR3 | Keep. |
+> | NFR4 | Losing any machine or zone loses no confirmed upload byte, setting or decision, leaves running plays alone, and has uploads, encoding and new plays working within 1 minute, though the standard set may miss NFR2 until a day after a lost zone returns; a version shown as ready is whole and never changes. |
+> | NFR5 | Within 1 minute of a withdrawal being confirmed no new play starts, and within 5 running ones stop, also at an edge site that is cut off (assumed). |
+> | EC1 | A million people, spread over the sites like other viewers, open a video within 5 minutes that nobody has watched in a year: 99% start within NFR3's 4 seconds, and nobody watching anything else notices (assumed). |
+> | EC2 | One channel uploads 50,000 videos at once: only its own wait, and an upload that would take it past 20 TB a day is refused before sending, as an exception to FR1 and NFR2 (assumed). |
+> | EC4 | The service that decides who may play is down: videos last known to be public and allowed go on starting and playing for up to 1 hour, as an exception to NFR5, and other plays are refused (assumed). |
+> | EC5 | A file can't be read, or crashes the workers that try it: after 3 tries it shows as failed, and no other video misses NFR2 because of it. |
+> | LLD1 | Split the 3,000 sites of 500 TB into their own sentence. |
+> | LLD2 | The encoding fleet is fixed at 500,000 cores over three zones of one region; an hour of video takes 8 core-hours for the standard set, 1 of them for the low quality (assumed). |
+> | LLD4 (new) | The original is kept until the video is deleted. |
+
+### 3.9
+Question: The deciding trade-offs, stated back, with the core-hours at which the design would change.
+Asked: 12/30/26
+Answer: "" (12/30/26)
+
+> - First versions always go first; the standard set pays, up to 3 hours.
+> - Spend follows views: extra encoding and edge space go to what is watched.
+> - Unchecked means unseen; a checker outage stops publishing.
+> - Permission expires by itself; an outage of the decider may stretch that to 1 hour.
+> - At about 5 core-hours the fleet nearly covers peak ((500,000 - 67,000) / 83,000) and priority stops mattering. Above 10.4 the backlog never clears, and unwatched videos can't all get the standard set.
+
+### 3.10
+Question: Is there anything else, that nobody asked?
+Asked: 12/30/26
+Answer: "Keeping originals was my decision and was in no row; LLD4 fixes that. It costs about 13 EB per copy at 57 billion videos (225 MB each), more than the 10 EB of standard versions. The core-hours were missing too, and without them the design can't be checked." (12/30/26)
+
+> I confirm the doc with these changes. I'll sign after reading the corrected text.

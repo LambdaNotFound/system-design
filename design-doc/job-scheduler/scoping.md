@@ -5,6 +5,8 @@ Origin: scope-problem 12/30/26
 Frame: 12/30/26
 Grounded: 12/30/26
 Exit check: 12/30/26, not offered
+Covered: 12/30/26
+Decomposed: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -14,12 +16,33 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 | --- | --- | --- |
 | 1 | Problem and core behavior: starting, steps, waiting, messages, code changes, reading a run, the boundary | done |
 | 2 | Scale, failure and correctness: the peak, timers, one owner, what a step may do twice, noisy teams | done |
-| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
+| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | done |
 
 ## Coverage
 
 | Row | State | Where it landed |
 | --- | --- | --- |
+| Why now | collapsed: a design exercise with no live system | |
+| Who it serves | settled: backend teams, their workers, operators | FR1 to FR5 |
+| Done means | settled: a check for each function (round 1) | FR1 to FR5 |
+| Scale | settled: 5,000 starts a second, 10 steps a run, 50 million open, and four times that later (2.1) | NFR1 |
+| Failure behavior | settled: a machine, a zone, a paused owner, a worker, the store behind, bad code (2.4, 2.5, 2.9, 2.11, 3.2 to 3.5) | NFR3, NFR4, EC1, EC3, EC4 |
+| Correctness bar | settled: one history for each run, one result for each step, nothing acknowledged lost (2.5, 2.10) | FR3, NFR3, NFR4 |
+| Existing state | collapsed: greenfield | |
+| Blast radius | collapsed: greenfield; the callers are teams' services, their workers, and operators | |
+| Operations | collapsed: left to the RFC: wait for a worker by queue, stuck runs, lateness of sleeps, share used by team | |
+| Imposed constraints | settled: workers belong to the teams, not a hosted product, replay in the same order, one region (F4, 2.3) | LLD1 to LLD4 |
+| The boundary | settled (round 1) | `Out of scope:` line |
+| The null option | settled: a jobs table, a poller and a queue | Problem Statement |
+
+Left to the design, by the answer that says so:
+
+- the number of partitions may be fixed, if it is sized for four times the load (2.1)
+- the code version is recorded with every turn from the first day, so runs can be pinned to one later (2.12)
+- a hand-over is recorded before it is made, and reads for a run without an owner are refused until it has one (2.5, 3.4)
+- a caller reaches only its own team's runs (3.10)
+- a step with an oversized payload fails and isn't retried; at most 1,000 unread messages (2.7)
+- at a share of zero, sleeps still end and are recorded, and their turns wait (3.3)
 
 ## Evidence
 
@@ -38,7 +61,8 @@ This environment's network blocks most hosts. The persona fetched [1], [2], [3] 
 | 100 million runs a day, 5,000 starts a second at peak, 10 steps a run, 50 million open at once | the persona's guesses | assumed |
 | A run of one step takes 7 durable writes and 11 events; N steps in a row take 4N+3 and 6N+5 | [3], the persona's fetch; its extension | assumed |
 | 10 steps make 43 writes and 65 events, so 215,000 writes a second at peak | arithmetic on the two rows above | assumed |
-| 65 events of 500 bytes are 32.5 KB a run, 3.25 TB a day, 68 TB for 7 days in three copies | the persona's guess of 500 bytes; arithmetic | assumed |
+| 65 events of 500 bytes and 22 payloads of 1 KB are 54.5 KB a run, 5.45 TB a day, 114 TB for 7 days in three copies | the persona's guesses of 500 bytes and 1 KB; arithmetic (2.1) | assumed |
+| 10 steps need 11 program turns, so 105,000 steps and turns a second at peak | arithmetic (round 3) | assumed |
 | At 5 ms a commit, one lock advances 200 times a second, so 215,000 writes need at least 1,075 partitions | the persona's guess of 5 ms; arithmetic | assumed |
 | Steps must be safe to repeat, or marked never to retry | [1], the persona's fetch | assumed |
 | Work already accepted makes more work in the background, so limiting requests isn't enough | [5] | assumed |
@@ -48,11 +72,14 @@ This environment's network blocks most hosts. The persona fetched [1], [2], [3] 
 
 | Question | Owner | Default |
 | --- | --- | --- |
+| Will teams keep old code paths for sleepers of up to a year (2.12)? | the staff engineer | yes, assumed; if not, runs are pinned to a code version |
+| What is the load (2.1)? | the staff engineer | 5,000 starts a second, assumed; at a tenth only the number of partitions shrinks |
 
 ## Decomposition
 
 | Piece slug | Serves (parent IDs, mapped to piece IDs) | Route | Depends on | Handoff |
 | --- | --- | --- | --- | --- |
+| job-scheduler | all | design | none | `/new-design job-scheduler` |
 
 ## Reader test
 
@@ -60,5 +87,11 @@ This environment's network blocks most hosts. The persona fetched [1], [2], [3] 
 
 | # | Between | Clash | Options | Decision | Date |
 | --- | --- | --- | --- | --- | --- |
+| C1 | NFR1, NFR2 | "Up to 50,000 a second" covers less than half of the 105,000 steps and turns a second at peak | | the number is dropped (round 3) | 12/30/26 |
+| C2 | NFR4, FR3 | One more minute for a time limit breaks the limit | | an exception to FR3, for steps only (3.2) | 12/30/26 |
+| C3 | FR5, FR1, FR2 | A share of zero refuses starts and hands out nothing | | named as an exception to both (3.3) | 12/30/26 |
+| C4 | NFR2, NFR5 | A million sleeps of one team end at once | the minute; or the share | the share (3.6) | 12/30/26 |
+| C5 | FR4 | A run ended at once may leave accepted messages unseen | | said in FR4 (3.7) | 12/30/26 |
+| C6 | EC2 | A program that never ends dies at the limit | | it restarts itself under the same ID (3.1) | 12/30/26 |
 
 ## Humanizer

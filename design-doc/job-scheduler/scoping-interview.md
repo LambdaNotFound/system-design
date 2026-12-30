@@ -307,3 +307,87 @@ Asked: 12/30/26
 Answer: "(a). Spreading silently changes the time a developer asked for. Cost: at the full hour, a 5-second sleep may last a minute longer." (12/30/26)
 
 > **Least sure: 1.8**, keeping old and new code paths side by side. Teams may not keep that discipline for sleepers of up to a year. If I'm wrong, runs must be pinned to a code version. Queues would then be split by version, the engine would route by it, and teams would keep old workers running. A cheap hedge: record the code version with every turn from the first day, so pinning can be added without touching old histories. The load is also invented, but at a tenth of it only the partition count shrinks.
+
+## Round 3 of 3: Trade-offs and walk-back
+
+> I read the whole doc. I'm correcting it, not confirming it yet; I sign when I have read the file with these changes in.
+>
+> **A mistake of mine:** NFR2's "up to 50,000 a second" counts steps only. A 10-step run also takes 11 program turns, so NFR1's peak makes 5,000 × 21 = 105,000 steps and turns a second. As written, NFR2 covers less than half the promised load. Drop the number; NFR1's "all rows hold" covers it.
+
+### 3.1
+Question: A program that never ends restarts itself with carried state under the same ID: which row says so?
+Asked: 12/30/26
+Answer: "EC2. FR2 is long enough. Cost: the restart shows up only beside the limit that makes it necessary." (12/30/26)
+
+### 3.2
+Question: One more minute for time limits that ran out: is it an exception to FR3, and does it hold for a program's own waits too?
+Asked: 12/30/26
+Answer: "An exception to FR3, for steps only. Sleeps and a program's own waits keep their times. Cost: a wait may run out although a sender was trying during the outage." (12/30/26)
+
+### 3.3
+Question: A share of zero refuses starts and hands out nothing: is that an exception to FR1 and FR2, and what about the team's timers?
+Asked: 12/30/26
+Answer: "An exception to both. Sleeps still end and are recorded, and their turns wait. Time limits keep running, so a step whose overall limit includes waiting may fail. Missed scheduled starts follow EC5: only the latest runs. Cost: a pause isn't invisible to programs." (12/30/26)
+
+### 3.4
+Question: Reads show every acknowledged change: also for a run whose machine or zone was just lost?
+Asked: 12/30/26
+Answer: "Refused until the run has a new owner. A stale answer would break NFR3 just when people act on what they read. Cost: up to a minute blind on those runs. No new wording needed." (12/30/26)
+
+### 3.5
+Question: A never-retry step and a hand-over to a worker that never got it: did it run?
+Asked: 12/30/26
+Answer: "Yes. The engine can't tell "never arrived" from "ran and died". Cost: some false alarms, which the program settles by asking the called service." (12/30/26)
+
+### 3.6
+Question: A million sleeps end in the same second, all of one team over its share: NFR2's minute, or NFR5's share?
+Asked: 12/30/26
+Answer: "The share wins. A million sleeps in a minute, at three writes each, is 50,000 writes a second, about 23% of the 215,000 peak. Cost: a small team's full-hour sleeps end later than a minute." (12/30/26)
+
+### 3.7
+Question: Which five edge cases earn a row?
+Asked: 12/30/26
+Answer: "No swap: FR5 and FR4 cover those three. But FR4 has a hole. An accepted message could go unseen when the run is ended at once, so the row must say so." (12/30/26)
+
+### 3.8
+Question: Every row: keep, reword or cut.
+Asked: 12/30/26
+Answer: "" (12/30/26)
+
+> | ID | Verdict | Wording |
+> | --- | --- | --- |
+> | Problem | keep | |
+> | FR1 | keep | |
+> | FR2 | reword | A program in ordinary code can call steps in a row or in parallel, sleep for up to a year and wait for messages, and after any crash goes on from what was recorded, never repeating a step whose result was (assumed). |
+> | FR3 | reword | A step has a time limit and a retry policy, runs at least once with the same key on every try, or at most once if marked never to retry, and has one result recorded, which is "outcome unknown" if a never-retry step was handed out and not heard from. |
+> | FR4 | reword | A caller can send a run messages, each refused or kept once and seen in order before the program finishes, ask it to cancel, which lets it clean up, or end it at once, unseen messages included. |
+> | FR5 | reword | A team can read a run's state and history until 7 days after it ended and list its stuck runs and unserved queues with the reason, and an operator can set each team's share, where zero pauses its starts and work, as an exception to FR1 and FR2 (assumed). |
+> | NFR1 | reword | All rows hold at a peak of 5,000 starts a second, scheduled ones included, and 100 million a day, with 10 steps a run on average, 50 million runs open and payloads up to 256 KB, and the engine grows to four times that by adding machines without stopping (assumed). |
+> | NFR2 | reword | 99% of steps and program turns reach a waiting worker within 200 ms of being recorded as ready; by the engine's clock no sleep ends early, and 99% end at most 1 second late, or all within a minute when a million end in the same second (assumed). |
+> | NFR3 | reword | One machine at a time extends a run's history: one that was replaced while paused or cut off records nothing, confirms nothing and hands out no work, and a read by ID shows every acknowledged change. |
+> | NFR4 | reword | Losing any machine or zone loses nothing acknowledged, and at peak all work goes on within 1 minute, as an exception to NFR2, with one more minute for any step's time limit that ran out meanwhile, as an exception to FR3 (assumed). |
+> | NFR5 | reword | Only a team within its share, a percentage of the changes recorded, is promised NFR2, whatever the others do; what it leaves idle others may use until it wants it back, within 10 seconds (assumed). |
+> | EC1 | keep | |
+> | EC2 | reword | A run nears 5,000 steps, sleeps and messages or 50 MB of history: at four fifths it is warned and new messages are refused, and at the limit it fails, unless it has restarted itself under the same ID with a fresh history and its unseen messages (assumed). |
+> | EC3, EC4, EC5 | keep | |
+> | LLD1, LLD2, LLD3 | keep | |
+> | LLD4 | reword | One region with three zones, engine clocks within 100 ms of each other, no transaction across the whole store, and an existing sign-in service that says which team a caller is in (assumed). |
+
+### 3.9
+Question: The deciding trade-offs, stated back.
+Asked: 12/30/26
+Answer: "" (12/30/26)
+
+> - Workflows over cron: more to build, but a job is a one-step workflow.
+> - Plain code over a declared graph: loops, paid for with determinism and version bugs.
+> - Steps at least once, results recorded once: honest, but called services must drop repeats.
+> - Waiting over failing: no data repair, but someone must read the stuck list.
+> - Refusing starts over slowing all: accepted work finishes, and callers retry.
+
+### 3.10
+Question: Is there anything else, that nobody asked?
+Asked: 12/30/26
+Answer: "Two things:" (12/30/26)
+
+> - The evidence table in `scoping.md` still says 68 TB; it should say 114 TB, payloads included.
+> - A caller may reach only its own team's runs. LLD4 makes that possible, and the design must enforce it.

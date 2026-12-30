@@ -5,6 +5,8 @@ Origin: scope-problem 12/30/26
 Frame: 12/30/26
 Grounded: 12/30/26
 Exit check: 12/30/26, not offered
+Covered: 12/30/26
+Decomposed: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -14,12 +16,35 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 | --- | --- | --- |
 | 1 | Problem and core behavior: uploading, first and later versions, going public, watching, deleting, the boundary | done |
 | 2 | Scale, failure and correctness: the peak, how soon a video is watchable, the viral case, what may be lost, what survives | done |
-| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
+| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | done |
 
 ## Coverage
 
 | Row | State | Where it landed |
 | --- | --- | --- |
+| Why now | collapsed: a design exercise with no live system | |
+| Who it serves | settled: creators, viewers, the checker, operators | FR1 to FR5 |
+| Done means | settled: a check for each function (round 1) | FR1 to FR5 |
+| Scale | settled: 460 uploads and 280,000 plays a second, 83 million streams, 57 billion videos (2.1) | NFR1 |
+| Failure behavior | settled: a machine, a zone, the decider, a cut-off site, the fleet behind, a bad file (2.5, 2.6, 2.11, 2.12, 3.1, 3.3, 3.7) | NFR4, NFR5, EC3 to EC5 |
+| Correctness bar | settled: no version mixes two attempts inside a piece or changes once ready; nothing confirmed is lost (2.9, 2.10) | NFR4 |
+| Existing state | collapsed: greenfield | |
+| Blast radius | collapsed: greenfield; the callers are the creator's app, the player and the checker | |
+| Operations | collapsed: left to the RFC: time to first version, backlog in core-hours, edge share, failed files | |
+| Imposed constraints | settled: the edge sites, the fixed fleet, the checker, originals kept (F4, 2.8, 3.10) | LLD1 to LLD4 |
+| The boundary | settled (round 1) | `Out of scope:` line |
+| The null option | settled: one request, one worker for a video, an edge that fetches on demand | Problem Statement |
+
+Left to the design, by the answer that says so:
+
+- better versions for what is watched: nobody is promised them, and the fixed fleet forces the choice (round 1)
+- the core-hours at which it changes: about 5, where priority stops mattering, and 10.4, above which the backlog never clears (3.9)
+- how a permission runs out at a site that is cut off, and how EC4's hour reaches it (3.1)
+- how a deleted video becomes unrecoverable at such a site; a key for each video would do it, at the cost of managing the keys (3.4)
+- the owner's setting and the checker's decision are two facts, and the last one accepted wins for each (3.5)
+- the 20 TB count declared sizes when an upload starts (3.6)
+- a craze in one city may lower quality there (3.2)
+- efficient-codec work pauses while a backlog drains (3.3)
 
 ## Evidence
 
@@ -52,11 +77,14 @@ This environment's network blocks most hosts. The persona fetched [4] and [7] an
 
 | Question | Owner | Default |
 | --- | --- | --- |
+| How many core-hours does an hour of video take for the standard set (2.12, 3.9)? | the staff engineer | 8, assumed; the encoding deep dive changes below about 5 and above 10.4 |
+| What share of the bytes can the edge serve (2.8)? | the staff engineer | 90%, assumed |
 
 ## Decomposition
 
 | Piece slug | Serves (parent IDs, mapped to piece IDs) | Route | Depends on | Handoff |
 | --- | --- | --- | --- | --- |
+| youtube | all | design | none | `/new-design youtube` |
 
 ## Reader test
 
@@ -64,5 +92,10 @@ This environment's network blocks most hosts. The persona fetched [4] and [7] an
 
 | # | Between | Clash | Options | Decision | Date |
 | --- | --- | --- | --- | --- | --- |
+| C1 | FR2, NFR2, LLD2 | The standard set within 30 minutes needs 667,000 cores at peak and there are 500,000 | | within 3 hours (2.2) | 12/30/26 |
+| C2 | NFR5, EC4 | A cut-off site and a decider that is down look the same from the site | | the site stops when a permission runs out; the hour comes only from the control side (3.1) | 12/30/26 |
+| C3 | NFR4, NFR2 | After a zone returns the backlog still has to drain | until it is back; or a day more | a day after it returns (3.3) | 12/30/26 |
+| C4 | FR5, NFR5 | Bytes at a cut-off site or on a shelved disk can't be erased in 30 days | | no copy can be recovered (3.4) | 12/30/26 |
+| C5 | EC1 | A million viewers squeezed into a few sites need room that isn't promised | | only the spread case is (3.2) | 12/30/26 |
 
 ## Humanizer
