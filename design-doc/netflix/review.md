@@ -31,3 +31,35 @@ Spot-checks:
 - Rows verbatim, scripts clean, 1,500 words | run | held
 
 Verdict: revise
+
+## Round 2
+
+12/30/26 · design-doc/netflix/design.md
+
+Summary: Round 1's hole is closed: players name their backup server, any region can add up the room each server must keep, and drains respect it. Nothing left is blocking. Four gaps remain. The drain check forgets links, a move takes longer than the stated 7 seconds, nothing brings viewers back to a repaired site, and a simpler fixed reserve is never ruled out.
+
+Derivation, carried from round 1 and changed only by the FR4 amendment:
+- The key is the gate: given after the plan, country, release and pull checks, dead 12 hours after the Play.
+- Bytes are placed off-peak: everything at linked sites, popular files inside providers.
+- Every play holds servers at two sites, except while only one site has the title (the amendment); each site enforces its own room.
+- Regions answer Play locally; rights and drains commit by majority.
+- Positions are ordered by the system's stamp of the last start or un-pause.
+
+Closed: R1-1 to R1-6, all resolved.
+
+Objections:
+- R2-1 | should-fix | The drain check counts room on servers only, yet links fill first. An accepted drain's streams can meet `409 FULL` on a full link and stay, so it never finishes in 5 minutes (FR5). | Make the check cover links.
+- R2-2 | should-fix | "7 s" loads 2 Mb at 1 Mbps, but the Appendix gives a guest 0.54, or 0.5 when full: about 9 s before connection trips, near NFR4's 10. | Use one rate and count the trips.
+- R2-3 | should-fix | Cons says refreshed lists lift guests, but no player rule moves a healthy stream to a better server, and no entry test names it. After a repair, viewers stay remote and at low quality (NFR3). | Say when a player goes back and how it enters.
+- R2-4 | should-fix | `owed` adds a client field, five-second sums in every region and a per-server answer. The simpler rival, each server refusing Plays past a fixed share of its room, has no kill reason. | Name the failure that kills a fixed reserve.
+
+Spot-checks:
+- Drain and link-split simulations | re-run | held
+- 1.3 million reports, 350 nodes, 18 s, 23 Gbps | recomputed | held
+- Move takes 7 s at worst | recomputed at the guest rate, 8.7 to 9 s | failed (R2-2)
+- Closed and resolved timestamps, clock crash | CockroachDB pages | held
+- Hint window, timestamp guardrail | cassandra.yaml | held
+- 11,500 writes a node | blog blocked | unchecked
+- Rows match the amended brief, 1,500 words, scripts clean | run | held
+
+Verdict: revise
