@@ -96,3 +96,42 @@ Spot-checks:
 - Rows match the amended brief, 1,500 words, scripts clean, changed diagrams viewed | run | held
 
 Verdict: revise
+
+## Round 4
+
+12/30/26 · design-doc/netflix/design.md
+
+Summary: Nothing is blocking, and round 3's three points are closed. Sites now store whole titles, so a viewer sent home keeps the version being watched, and a provider's own sites share viewers by size. The damaged-copy rules hold. Four wording gaps remain.
+
+Derivation, carried from round 3, unchanged:
+- The key is the gate: given after the plan, country, release and pull checks, dead 12 hours after the Play.
+- Bytes are placed off-peak: everything at linked sites, popular files inside providers.
+- Every play holds servers at two sites, except while only one site has the title; each site enforces its own room.
+- Regions answer Play locally; rights and drains commit by majority.
+- Positions are ordered by the system's stamp of the last start or un-pause.
+
+Closed: R3-1 to R3-3, all resolved.
+
+Objections:
+- R4-1 | nit | Failure Modes says a damaged copy worsens the picture only until the refetch. Versions come with Play, not reports, so that viewer keeps the short list until the next Play. | Let reports refresh versions, or state the longer cost.
+- R4-2 | nit | "Releases change only before they're due", read literally, covers `placed`, so a title that lost its only copy never opens late (FR4). | Say `placed` can be set later.
+- R4-3 | nit | Step 3 lists title by title, the diagram lists a refilled server only when full. By the text it gains viewers, so loses its uncapped fill. | Put the refill exception in step 6.
+- R4-4 | nit | EC3 is handled only in the Play diagram, without its ID. | Cite EC3 there.
+
+Spot-checks:
+- Hot files: 33 titles, 13% above average, 7.9 servers | re-simulated: 33, 14%, 7.8 | held
+- Whole titles cost at most a point; two sites 70% and 69% busy | re-simulated | held
+- 8 minutes a title-hour, 148 nights, 350 nodes, 8.4 s | recomputed | held
+- Closed and resolved timestamps, last write wins | pinned pages read | held
+- 11,500 writes a node; Netflix pages | host blocked | unchecked
+- Rows verbatim, 1,500 words, scripts clean, changed diagrams viewed | run | held
+
+Residual risks:
+- The 8.4 s move rests on assumed trips | Task 2 measures over 10 s.
+- Room rests on L = 0.5 Mbps | a higher lowest quality.
+- A title opens with no copy | its only holder dies in the last 15 s before release.
+- A title's viewers stop for over 10 s | its only whole copy dies while the other is damaged.
+
+Unaddressed: R4-1, R4-2, R4-3, R4-4.
+
+Verdict: approve-with-risks
