@@ -40,6 +40,8 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 
 Left to the design, by the answer that says so:
 
+- the 1,000 bids a second of the other shows may all change an auction, so writes are sized for 1,500 changes a second (C10)
+- one auction's history can reach 150,000 changes, about 30 MB, and a new machine must still take over in 10 seconds (C12)
 - it is compared with the improved row version, not the naive one, and says at which rate of changing bids one owner per auction stops being worth it: about 200 a second (2.12, 3.9)
 - the share of bids that change the auction is measured first (3.10)
 - phones show "closing" at zero until the result arrives (2.7)
@@ -103,6 +105,11 @@ This environment's network blocks most hosts. The persona fetched [7] and saw th
 | C7 | EC4, FR5 | Two deadlines for one unpaid sale | | the 10 minutes stop while the provider is down | 12/30/26 |
 | C8 | EC1, NFR4 | Which part of NFR4 a cancel breaks | | the promise that it goes on | 12/30/26 |
 | C9 | EC3, NFR1 | Busy at 5,000 bids or at 500 changes | | neither is a threshold: what can't be answered in time is refused, latest first | 12/30/26 |
+| C10 | NFR1 | No bid rate over all shows | | 5,000 auctions at once and 1,000 bids a second over all the others, both guesses | 12/30/26 |
+| C11 | EC2, NFR4 | A machine lost after the clock ran out, before the close is recorded | reopen; or close with the bids it had | it reopens, and nobody hears "sold" or "too late" before the close is recorded | 12/30/26 |
+| C12 | NFR1, FR3 | Late changes hold a hot item at its peak for longer than 10 seconds | | 5 minutes, a guess | 12/30/26 |
+| C13 | EC4, FR5 | Whether a winner whose charge is waiting is barred | | only one who was declined | 12/30/26 |
+| C14 | Problem Statement, EC4 | Refunds are out of scope, but a charge is reversed | | the reversal is excepted | 12/30/26 |
 
 ## Humanizer
 
