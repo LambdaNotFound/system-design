@@ -38,3 +38,15 @@ One client of a large company's public API can take the capacity that everyone e
 | EC2 | A machine or zone that holds counts fails, dead or too slow: as an exception to FR1's maximum, FR5, NFR2's 5 ms and NFR3, NFR4 applies to its clients for at most 10 seconds (assumed), and then their counts restart from zero at most once. |
 | EC3 | A rule that can't be applied arrives, or the place where rules are kept is down: every gateway server, one just started included, goes on with the last rules that worked, as an exception to FR4. |
 | EC4 | A client ignores its waits and sends more than N requests in every window W: its rule still passes at least half of N per window on average, unless another rule rejects them. |
+
+## Amendment 12/30/26
+
+Made by the persona that signed this doc, at the user's request, during the design loop and before any approval. The user has not read or approved it.
+
+FR5 now reads:
+
+| ID | Requirement |
+| --- | --- |
+| FR5 | A rejected client gets a 429 naming the limit it hit and a wait in whole seconds, at most the longest W of the rules the request matches, after which the same request passes unless the client got another through meanwhile or a rule changed. |
+
+Why: a request matches several rules, each with its own W, and the row was written with one in mind. A wait that covers all of them can be longer than the window of the limit that the 429 names. Example: a server that has a client's 1,000 a second closed can't know how full the client's 30 a minute is, so it tells 2 seconds, by when both rules have freed a request.
