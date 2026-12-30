@@ -250,7 +250,7 @@ flowchart LR
 
 A change is confirmed once two of three copies show it. The third is at most 30 s behind, so running plays stop within 4.5 minutes (NFR5). Any two include one that knows. A spare Play fleet, one release behind, covers bad ones.
 
-**Catalog silent.** A withdrawal, checked against two decision copies, is saved in the object store. Once the catalog answers, it is applied under its `setting_version` or `sequence`, like any request, before the video can go public; other changes get `503` (EC4).
+**Catalog silent.** A withdrawal, checked against two decision copies, is saved in the object store. Once the catalog answers, before the video can go public, saved privates and deletes are always applied, blocks by `sequence`; other changes get `503` (EC4).
 
 **Delete** erases the key. Stores purge old rows in 9 days, backups last 14 and failed key disks are shredded, so leftovers are unreadable a week early (FR5).
 
@@ -335,7 +335,7 @@ sequenceDiagram
     end
     Note over C,D: catalog back
     U->>S: list saved withdrawals
-    U->>C: still 7: set private, now 8<br/>(had it moved on, a newer change won)
+    U->>C: set private, now 8: always applied,<br/>whatever setting_version the catalog holds
     U->>S: remove it
     Note over U,D: two copies show 8: confirmed
 ```
@@ -394,11 +394,11 @@ Metrics that track:
 
 ## Appendix
 
-**Standard set**, 8 Mbps in all (rates assumed), audio one task per file:
+**Standard set**, 8 Mbps in all (assumed), audio one task per file:
 
 | Version | Mbps | Core-seconds per piece |
-| --- | --- | --- |
-| 360p, the low quality | 0.6 | 10 |
+|---|---|---|
+| 360p (low) | 0.6 | 10 |
 | 240p | 0.3 | 4 |
 | 480p | 1.1 | 10 |
 | 720p | 2.0 | 20 |
@@ -406,7 +406,7 @@ Metrics that track:
 
 4K tasks get more cores, so low-quality pieces still take about 10 s.
 
-**Missed start**, 50 ms from the site and 300 from the region (assumed):
+**Missed start**, 50 ms from the site, 300 from the region (assumed):
 
 ```text
 connect, three trips               0.15 s
@@ -416,7 +416,7 @@ piece via home server and store    0.50 s
 total                              1.12 s
 ```
 
-**Decision copies.** 57 billion × 200 B (assumed) = 11 TB. 280,000 plays/s + 83 million renewals ÷ 120 s = 972,000 lookups a second, × 2 in EC4 ÷ 3 copies = 650,000.
+**Decision copies.** 57 billion × 200 B (assumed) = 11 TB. 280,000 plays/s + 83 million renewals ÷ 120 s = 972,000 lookups/s, × 2 in EC4 ÷ 3 copies = 650,000.
 
 **Freed cores.** 333,000 cores ÷ 17.5 s a standard task = 19,000 a second without a zone; EC3 needs 165,600 ÷ 10 s = 16,560.
 
@@ -425,10 +425,11 @@ total                              1.12 s
 - Channels in turn: no cost estimates, but a second file waits behind 2.4 million others (NFR2).
 - Sites read the store directly: one layer fewer, but EC1's 3,000 sites pull one 3 MB piece from a few disks, 16 s at 600 MB/s (assumed).
 - One version number per row: one column fewer, but a finished encode makes "go private" fail.
+- Withdrawals checked by version: newer publics survive, but accepted privates can be dropped.
 - Catalog rows for pieces: one query, but 41,000 more commits a second.
 - Three full copies: one-disk reads, but 69 EB, not 40.
 - Cores reserved for low quality: simple, but EC3's 166,000 leave standard waiting 5.1 hours.
-- Erasing bytes, or purging sites by message: neither reaches a cut-off site (FR5, NFR5).
+- Erasing bytes, or purging sites: neither reaches a cut-off site (FR5, NFR5).
 
 ## References
 
@@ -475,9 +476,10 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 | New plays stop within 30 s of a confirmed withdrawal, running ones within 4.5 minutes, what a player has fetched included | at most 30 s of lag in the third copy, plus a 4-minute grant counted from the site's request; servers' clocks in the region agree within 1 s (assumed). The site sends the seconds left when it answers, and the player counts them from when it sent the request, which is earlier, so its end is never later than the site's by more than the difference in clock speed. It counts on a clock that runs while the device sleeps, and checks it before the next frame: a laptop opened an hour later shows nothing fetched before. A player altered to ignore this can also record the picture, and DRM is out of scope | inferred |
 | A viewer offline for under 2 minutes isn't stopped | a grant is renewed with 2 minutes left, and the player hears of it with the next piece, or by asking | inferred |
 | A stop for being offline costs a pause, not the place | the player knows its position and keeps it; when the connection returns, or the site gets grants again, it sends `POST /plays`, spaced at random and ever less often until answered, and fetches from that position. The new play passes the same check as any other, so one withdrawn meanwhile gets `404`. Resume across devices or visits stays out of scope | inferred |
-| A saved withdrawal is neither lost nor undone, and undoes nothing newer | the object store confirms it in every live zone, under a name holding the owner's `setting_version` or the checker's `sequence`, so two never overwrite each other. The job that applies it makes the normal request's check: a private is dropped if the row's `setting_version` is higher, a block if its `decision_seq` is, and a delete, which is final, always applies; the object is removed last. So an old block can't replace a newer allow, nor a private that arrives late a newer public. Making a video public applies saved ones first, which raises `setting_version`, so the older request gets `409`. A withdrawal already in the catalog, after a commit whose answer was lost, is known as already made and changes nothing | inferred |
-| A private saved with the catalog silent isn't dropped because of the same app's own earlier public | without the count of unanswered changes: public on 5 commits as 6, its answer is lost, private is saved on 5, and is dropped as older once the catalog returns. With it, private carries 6. A row at 6 matches; a row still at 5 isn't newer, so it is applied too. Either way the row becomes 7, one above what the request carried, so the late public on 5 gets `409`. A different change is counted, a repeat isn't: it carries what the first one did | inferred |
-| A private can still lose to a public from the owner's other device | only if that public was not yet confirmed when the private was saved: a confirmed one shows in one of the two copies checked, and the private gets `409` instead of `202`. The two are concurrent, and the later look at `GET /videos/{id}` shows which won | inferred |
+| A saved withdrawal is neither lost nor undone | the object store confirms it in every live zone, under a name holding the owner's `setting_version` or the checker's `sequence`, so two never overwrite each other. A saved private or delete is always applied, whatever `setting_version` the catalog holds, and the object is removed last. No public is accepted while the catalog is silent, and none afterwards until the saved ones are applied, since making a video public applies them first. So a public found in the catalog was accepted before the withdrawal, or in the same moment, and the last change accepted wins (the staff engineer's rule at checkpoint 4). A private raises `setting_version` to one above the higher of what it carried and what the row holds, so an older public that arrives late gets `409`. A saved block is dropped if the row's `decision_seq` is higher, so it can't replace a newer allow | inferred |
+| "Always applied" can't undo a public accepted after recovery | the danger is a job that read the saved private, stalled, and writes after another server has applied it, removed it and taken a new public. So the job reads the row, then checks that the object is still there, and commits only if `setting_version` hasn't moved, or starts again. An object that is gone was applied already and is skipped | inferred |
+| An app isn't refused because of its own lost answer | public on 5 commits as 6 and its answer is lost. A private carrying 5 would get `409`, from the two decision copies or from the catalog; with the count of unanswered changes it carries 6 and is taken. A repeat isn't counted: it carries what the first one did. A private that finds the video already private is answered as made, whatever version it carries, and one that would get `409` first has the video's saved withdrawals applied, so a repeat after a `202` never gets `409` before a newer public is accepted | inferred |
+| A delayed old retry of a private can hide a video whose newer public wasn't confirmed yet | a confirmed public shows in one of the two copies checked, so the old retry gets `409`; an unconfirmed one may not show, and the private is then saved and applied. The owner sees the video as private in `GET /videos/{id}` and publishes again. This is the accepted cost: the mistake hides a video, never shows one | inferred |
 | A bad release alone fails no file | a file fails only if the previous build, which served before it, fails on it too. One channel's 50,000 broken files fail on both builds, so they fail as EC5 says and count as one channel towards the rollback | inferred |
 | Any two copies include one that knows of a confirmed withdrawal | 2 written + 2 read > 3 copies | inferred |
 | EC4's hour can't run over | `as_of` is never later than the outage's start, and every grant ends by `as_of` + 1 hour | inferred |
@@ -504,6 +506,7 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 - C1: made the four corrections. (1) The owner's setting has its own `setting_version`, raised only by the owner's changes; a visibility change, `DELETE` and a decision all return `503` pending or `200` confirmed, and a repeat gets the first one's state. A visibility repeat is known by finding the version one higher with the same setting; if the owner has since made a newer change, the repeat still gets `409`, so it can't undo that change. (2) Parts and pieces are recorded by object name and found by listing, with no catalog rows; a new leader lists 34,000 videos in 4 s after 15 s to elect (simulated count, assumed listing rate), inside NFR4's minute. The video row now shows the plan and due times that leader reads. (3) The data model shows the decision copy, its fields and its `as_of` per slice; it is a key-value store on flash, 11 TB and up to 650,000 lookups a second a copy. Such a store keeps old rows for a while, so FR5's sum now counts 9 days to purge them. (4) "Can't decide" at a renewal is retried, ever less often, until the grant ends; only "not allowed" is final; a renewal brings newly ready versions, which the player learns with its next piece. No conflict with a requirement. The replaced option (one version number per row) and the catalog rows are under the Appendix's minor rivals. To stay in budget, the schema moved from a text block to an `erDiagram`, the withdrawal got its own sequence diagram, and the Appendix's region bandwidth went, since nothing used it. Edited: Estimates (wording only), Overview (wording only), API, Data model and storage, Encoding, Edge Serving, Alternatives Considered (wording only), Failure Modes and Observability (wording only), Appendix, References, Evidence.
 - R1: a player stops at the grant's end, whatever it has fetched (R1-1); a withdrawal made with the catalog silent is saved in the object store and applied before the video can be public again, and `202` saved is told from `503` not saved (R1-2); two rivals answered, the leader's rate corrected to 40,000 tasks a second, probed and made Open Question 3 (R1-3); the probe picks versions no larger than the source (R1-4); the third try runs the previous build, in place of the 1% rule (R1-5); a Checker section and a three-state decision (R1-6). Also loop.md D2's preference: backups last 14 days, 23 in all, and a late purge alerts. To stay in budget, the encoding steps became a state diagram and the Play servers' rule a flowchart, "Cores reserved" moved to the Appendix, the modes for a slow store and a slow checker went, since Edge Serving and Checker answer them, and the copies' size stays in the Appendix only. Edited: Background, Problem Statement and Estimates (wording only), Overview (wording only), API, Data model and storage, Encoding, Checker (new), Edge Serving, Alternatives Considered, Failure Modes and Observability, Open Questions, Appendix, Evidence. changes confirmed: R1-1, R1-2, R1-4, R1-6
 - C3: closed the three gaps. (1) A saved withdrawal's name holds the change it was, the owner's `setting_version` or the checker's `sequence`, and it is applied by the normal request's rule, so one that a newer change has overtaken is dropped; a delete always applies. Taken alone, that rule would also drop a private saved right after the same app's own public whose answer was lost, after a `202`. So the app adds its unanswered changes to the `setting_version` it read, and the API server checks two decision copies, not one. A public from the owner's other device, not yet confirmed when the private is saved, can still win; the Evidence says so. (2) The player counts the seconds left from when it sent the request, on a clock that runs while the device is asleep. (3) After a stop for being offline, or because the site was, the player starts a new play from the same spot. No conflict with a requirement. To stay in budget, the sentence on what counts as a try went, since the encoding state diagram says it. Edited: API, Data model and storage, Encoding (wording only), Edge Serving, Failure Modes and Observability (wording only), Evidence.
+- C4: changed the recovery rule. When the catalog returns, a saved private or delete is always applied, whatever `setting_version` the catalog holds; a saved block still follows the checker's `sequence`. The exception for the owner's other device is gone. Both of C3's fixes stay: the count of unanswered changes, and the check of two decision copies. The rule needs one guard the version check used to give: a stalled job must not apply a private a second time, over a public accepted after recovery, so it commits only if the saved object is still there and the setting hasn't moved since it looked. The Evidence says this, how a repeat of such a private is answered, and the accepted cost, an old retry hiding a video whose newer public wasn't confirmed. No conflict with a requirement. The replaced check is under the Appendix's minor rivals; small wording cuts there made room. Edited: Edge Serving (Catalog silent, the withdrawal diagram), Appendix, Evidence.
 
 ## Objection responses
 
