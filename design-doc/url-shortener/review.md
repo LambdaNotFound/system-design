@@ -70,3 +70,40 @@ No second code across a key change | own simulation, 3,000 runs | held
 Requirement rows, scripts, both diagrams, 1,497 words | run | held
 
 Verdict: revise
+
+## Round 3
+
+12/29/26 · Design: `design-doc/url-shortener/design.md`
+
+Summary:
+All four round 2 objections are answered. Counting opens a second stops ordinary links from spilling, the proxies are sized, and the 99.99% budget adds up with 37 s to spare.
+The one-code-per-URL argument is unchanged and still holds.
+Two questions have no answer. A lost zone comes back with eight empty caches at once, which can overload the table.
+And nothing says why a CDN, the usual home for permanent redirects, isn't used; rounds 1 and 2 should have asked.
+
+Derivation (carried from round 1):
+One code per URL and one URL per code each need a unique key and an atomic write.
+A keyed hash of the URL needs one key only, with a probe for about 1.2 million collisions.
+"Not found" may come only from an authoritative read, never a lagging replica or negative cache.
+Writes commit across zones; rows never change, so found links cache without invalidation.
+Minimum parts: Rust service, one replicated table, a cache.
+
+Objections:
+R3-1 | should-fix | A zone returning with eight empty caches sends the table about 242,000 reads/s, over the 136,000 it absorbs. Restarting servers one at a time can't help: one server can't carry a zone's 193,000/s (NFR4). | Say how a zone rejoins: warm the table for that load, or return its traffic gradually.
+R3-2 | should-fix | No CDN is considered, though permanent `301`s suit one, it might replace the proxies and most cache memory, and scoping left the edge cache to this design. | Reject it on its real cost, or adopt it.
+R3-3 | nit | The Overview meets NFR4 "only if" caches answer 90% of opens; Open Question 1 says the budget holds down to 88%. | Use one threshold.
+
+Closed: R2-1, R2-2, R2-3, R2-4, all resolved. Round 1's six stay closed.
+
+Spot-checks:
+Rate-based spilling spills nothing, zone lost included | own simulation, 300 placements, fullest server 43,300/s | held
+Managed HTTP balancer can't hash a path; its path rules are case-sensitive | AWS pages | held
+Managed TCP balancer: flow hash, healthy targets only | AWS page | held
+99.99% a month, credits only | DynamoDB SLA | held
+Lost Redis primary is replaced by its replica | Redis specification | held
+Double the previous peak | AWS on-demand page | held
+R3-1's load: 193,333 + 38,667 + 10,000 | computed; a skew model stays over the limit for 1 to 42 minutes | held
+222 s, 37 s, 88%, 52 GB, 83%, 36,900/s | recomputed | held
+Requirement rows, scripts, both diagrams, 1,497 words, Appendix 299 | run | held
+
+Verdict: revise
