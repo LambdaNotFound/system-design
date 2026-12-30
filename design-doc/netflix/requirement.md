@@ -46,3 +46,15 @@ Members press Play on TVs, phones and browsers, and in the evening peak about 50
 | LLD1 | We run our own edge servers, in providers' networks and at internet exchanges, rather than rent a CDN; providers with 98% of viewing link directly to a site able to hold every file, and any one site's running streams fit elsewhere at the lowest quality (assumed). |
 | LLD2 | Sign-in, entitlement (the member's plan) and DRM licences are existing services, DRM is as available as Play, and a member's country is where they connect from (assumed). |
 | LLD3 | Encoded files arrive finished in a durable store that is far from viewers and not sized to serve them, and never change once published. |
+
+## Amendment 12/30/26
+
+Made by the staff engineer, on the user's delegation, during the design loop and before any approval; the user has not read it.
+
+FR4 now reads:
+
+| ID | Requirement |
+| --- | --- |
+| FR4 | The content team can submit a finished title with a release time for each country, see for each whether checked copies cover 95% of its first evening's forecast demand, change a country or its time until that release, and pull the title afterwards everywhere or by country, for good, since a title submitted again is a new title; a release goes ahead with fewer copies, as an exception to NFR2's 2 seconds and NFR3, with any shortage handled as in EC1, but waits for one full copy at a site serving the country, as an exception to NFR5, and until a second such site holds one, that title's viewers may stop if the server or site they use fails, as an exception to FR2 and NFR4. |
+
+Why: a release may go ahead with one full copy, so a failure of that server or site leaves the title's viewers nowhere to move, which NFR4 and FR2 forbade. Waiting for a second copy would make every such release late.
