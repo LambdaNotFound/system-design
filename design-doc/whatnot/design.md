@@ -71,7 +71,7 @@ Deep dives: Auction Owner (NFR3 under failure), Fan-out (NFR2, NFR5 at scale).
 
 ### API
 
-Each viewer has one WebSocket, `GET /v1/shows/{id}/live`: states down, bids up, one unanswered at a time, none for a second after `BUSY`. Gateways check sign-in tokens and cards (LLD2).
+Each viewer has one WebSocket, `GET /v1/shows/{id}/live`, or briefly two (Fan-out): states down, bids up, one unanswered at a time, none for a second after `BUSY`. Gateways check sign-in tokens and cards (LLD2).
 
 - `bid`: `bid_id`, `auction`, `amount`, `is_max` (FR2). Answers `LEADING`, `OUTBID`, `TOO_LATE`, or `REFUSED` with a reason (Appendix). A resend repeats `bid_id`.
 - `PUT /v1/shows/{id}`: go live or end; `409` mid-auction.
@@ -133,7 +133,7 @@ erDiagram
 
 History, kept a year, replays an auction alone (FR3).
 
-CockroachDB, a SQL database split into ranges, commits each write in two of three zones (NFR4, LLD3). A dead node stalls its ranges for 2 to 7 s.
+CockroachDB, a SQL database split into ranges, commits each write in two of three zones (NFR4, LLD3). A dead node stalls its ranges 2 to 7 s.
 
 ### Auction Owner
 
@@ -153,9 +153,9 @@ release:  once committed: answers, then the state. Too low for the last
           committed price: OUTBID at once, since it only rises (NFR3).
 ```
 
-**Isolation.** A loop fills one core at most. Each gateway passes on 500 bids a second a show, answering `BUSY` beyond, so refusing a flood costs half a core more. Other shows keep the rest of eight (NFR1, assumed).
+**Isolation.** A loop fills one core at most. Each gateway passes on 500 bids a second a show, `BUSY` beyond, so refusing a flood costs half a core. Other shows keep the rest of eight (NFR1, assumed).
 
-**Why one winner.** Each commit names the version it follows, so a show's history is one chain. A takeover is a commit too, so the old owner's next is refused. No clock decides. An owner whose repeat is refused rereads the row: still the owner, one version on, means its first try landed.
+**Why one winner.** Each commit names the version it follows, so a show's history is one chain. A takeover is a commit too, so the old owner's next is refused. No clock decides.
 
 ```mermaid
 sequenceDiagram
@@ -210,9 +210,9 @@ sequenceDiagram
     end
 ```
 
-**Takeover.** Six auction servers, two a zone, commit a beat every second while most gateways echo their heartbeats. A server claims another's shows once that beat stays still through 3 s of its own unbroken beats. A store stall breaks both, so healthy servers keep their shows.
+**Takeover.** Six auction servers, two a zone, commit a beat every second while most gateways echo their heartbeats. A server claims another's shows once that beat stays still through 3 s of its own unbroken beats. A store stall breaks both, so healthy servers keep theirs.
 
-**Losing the gateways.** After 2 s without most echoes, counted from sending, an owner commits Stopped and stops beating, so its shows are claimed. Gateways count from receiving, so its clock stops before most answer `PAUSED`.
+**Losing the gateways.** Most means over half of 60, dead ones included. After 2 s without most echoes, an owner commits Stopped and stops beating, so its shows are claimed. It counts from sending and gateways from receiving, so its clock stops before most of theirs. Once most echo, it beats again and resumes unclaimed shows.
 
 ```mermaid
 sequenceDiagram
@@ -259,19 +259,47 @@ A drop reported by provider or seller's app stops the clock until both clear it 
 
 Owners send each state (FR4, Appendix) to all gateways, at most every 200 ms. Gateways keep each show's highest version. A connection's one waiting slot takes the newest, so slow phones delay nobody (NFR1).
 
-**Price.** 200 ms waiting, 25 writing and 200 on the network (assumed) make 425 ms (NFR2).
+**Price.** 200 ms waiting, 25 writing, 200 on the network (assumed): 425 ms (NFR2).
 
 **Countdown.** States carry the time left, so phones err only by message delay.
 
-**Unrecorded pauses.** Auction servers send every gateway a heartbeat a second. After 2 s without one, a gateway stops that server's countdowns and answers bids `PAUSED`, until an owner reconnects and resends its states (EC1). An owner stopping a clock without a commit resends its last committed state, flagged `paused_unrecorded`; at equal versions the flag wins, so a late message can't restart a countdown.
+**Unrecorded pauses.** Auction servers send every gateway a heartbeat a second. After 2 s without one, a gateway stops that server's countdowns and answers bids `PAUSED`, until an owner resends states (EC1). At equal versions an owner's `paused_unrecorded` flag wins, so late messages can't restart countdowns.
 
-**Coming back.** Phones hear something every second; after 2 s of silence they reconnect within a random second to any gateway: 4.5 s with one failed try (NFR5). A lost zone's million fit in 30 (Appendix).
+**Cut-off gateways.** A gateway can't tell a dead owner from being cut off, so its phones ask another zone:
 
-**Pros:** reconnects read no database. **Cons:** quiet shows cost a refresh a second; a minority of gateways, cut off, show a pause while bidding goes on.
+```mermaid
+sequenceDiagram
+    participant P as Phone
+    participant A as Its gateway
+    participant B as Gateway in another zone
+    participant O as Owner
+    O--xA: heartbeats lost, or marked as lacking most echoes
+    O->>B: states, heartbeats
+    Note over A: 2 s without a heartbeat, or a marked one: pause
+    A-->>P: paused, owner unheard
+    Note over P,B: its gateway's whole zone may be cut off
+    P->>P: random wait up to 2 s
+    P->>B: second connection, keeping the first
+    B-->>P: latest state
+    alt running, or a higher version
+        P->>A: close
+        P->>B: resend the unanswered bid, same bid_id
+    else no newer: the owner is dead, or both are cut off
+        P->>B: close
+        Note over P,B: after 10 s, try again if its gateway still hears no owner
+    end
+    Note over P,O: an owner's pause under unmarked heartbeats, flagged or committed, never starts this,<br/>or a store outage would move everyone
+```
+
+An owner lacking most echoes may be cut off with them, so its heartbeats, marked, count as silence.
+
+**Coming back.** After 2 s of silence, phones reconnect within a random second to any gateway. Cut off or lost, one gateway's phones are back in 4.5 s, a zone's within 30 (NFR5).
+
+**Pros:** reconnects read no database. **Cons:** quiet shows cost a refresh a second; up to 916,000 phones retry for nothing when an owner dies.
 
 ### Charging
 
-Workers charge under the key `sale/attempt` (LLD2), repeat it until answered, and use a new key only after a decline, so nobody pays twice (FR5). The first decline sets `pay_by`; only provider downtime moves it (EC4).
+Workers charge under the key `sale/attempt` (LLD2), repeat it until answered, and use a new key only after a decline, so nobody pays twice (FR5).
 
 **Known limit:** owners reread the barred list every second, so bans start and lift a second late; bids taken meanwhile stand.
 
@@ -310,7 +338,7 @@ sequenceDiagram
 **Chosen:** One owner per show, committing batches guarded by a version.
 
 - **The improved database row.** Pro: no takeover; better below 200 changes a second. Con: each holds the row 5 ms, so NFR1's 500 queue without end.
-- **Kafka, a replicated log, with a consumer writing each sale from its logged Close.** Pro: ordered batches, old producers fenced, repeated sales harmless. Con: sales, bans and history lookups (FR3, FR5) still need a database, so two systems do one's work.
+- **Kafka, a replicated log, with a consumer writing each sale from its logged Close.** Pro: ordered batches, old producers fenced, repeated sales harmless. Con: sales, bans and history lookups (FR3, FR5) still need a database, which can do it all.
 
 ### Fan-out
 
@@ -324,7 +352,7 @@ sequenceDiagram
 
 **Chosen:** CockroachDB across three zones.
 
-- **PostgreSQL with a synchronous standby.** Pro: simpler. Con: Patroni, its failover manager, waits 20 s or more, past NFR4's 10.
+- **PostgreSQL with a synchronous standby.** Pro: simpler. Con: Patroni, its failover manager, waits at least 20 s, past NFR4's 10.
 
 ## Failure Modes and Observability
 
@@ -356,10 +384,10 @@ Metrics that track:
 
 ## Appendix
 
-**Judging a bid.** `limit` is what the leader leads with: a bid's amount, or a maximum.
+**Judging a bid.** `limit`: the leader's amount or maximum.
 
 ```text
-seen bid_id:      its first answer, from history once the auction has ended.
+seen bid_id:      its first answer, even once ended.
 from the leader:  a maximum above limit: limit = it, LEADING; price, clock stay.
                   Anything else: REFUSED, NOT_HIGHER (EC5).
 too low:          under first, or under price + step: OUTBID.
@@ -378,22 +406,24 @@ struct ShowState { // never the leader's limit (FR4)
     price: Cents, leader: Option<Username>,
     time_left_ms: u32, // phones keep the earliest end for a version
     paused_unrecorded: bool, // never stored
+    owner_unheard: bool, // the gateway's
     last_result: Option<AuctionResult>,
 }
 ```
 
-**History.** 1,500 changes/s × 200 bytes (assumed) × 31.5 million s = 9.5 TB/year.
+**History.** 1,500 changes/s × 200 B (assumed) × 31.5 million s = 9.5 TB.
 
-**Messages.** 500,000 phones × 5 updates/s + 1,000 changes/s × 500 phones + 2.5 million refreshes/s = 5.5 million/s, 137,500 for each of 40 gateways.
+**Messages.** 500,000 × 5 updates/s + 1,000 changes/s × 500 phones + 2.5 million refreshes/s = 5.5 million/s, 137,500 at each of 40.
 
-**Measured locally.** A 200-byte TLS message costs 7.9 µs of CPU, a handshake 344 µs. 12,500 messages take four cores 25 ms; a lost zone's 1 million / 40 = 25,000 handshakes take two cores 4.3 s.
+**Measured locally.** A 200-byte TLS message costs 7.9 µs of CPU, a handshake 344 µs. 12,500 messages take four cores 25 ms; 25,000 handshakes (a lost zone's million / 40) take two 4.3 s, and 15,267 (a dead owner's 916,000 / 60) 2.6.
 
-**Simulated p99,** commits of 5, 20 and 50 ms, 1 in 100 taking 50: 52, 56 and 109 ms at 5,000 bids/s, none `BUSY`; 192, 174 and 195 ms at ten times the judge's pace.
+**Simulated p99,** commits of 5 to 50 ms: at most 109 ms at 5,000 bids/s, 195 at ten times the judge's pace.
 
 **Rejected.**
 
 - **`OUTBID` at once against the judged price.** Pro: no waiting. Con: a refused commit leaves losers beaten by nothing.
-- **10 minutes from each decline.** Pro: full time for every card. Con: sellers may wait 24 hours.
+- **10 minutes from each decline.** Pro: fairer. Con: sellers may wait 24 hours.
+- **Waiting out a cut-off gateway.** Pro: no spare connections. Con: a million may watch a pause while items sell (NFR5).
 
 ## References
 
@@ -433,8 +463,14 @@ URLs under `raw.githubusercontent.com` were read at the branch head on 12/30/26;
 | Past 75 ms a commit, a busy show refuses most bids | two commits at 75 ms use up the 150 ms, leaving only bids that find nothing ahead or in flight | inferred |
 | Refusing a flood costs an owner at most half a core | 60 gateways × 500 bids/s = 30,000/s; × 2 messages, in and out, × 7.9 µs = 0.47 core; receiving is taken to cost what sending does, and eight cores a server is assumed. Task 1 measures both | assumed |
 | The gateways' limit doesn't touch NFR1's loads | 5,000 bids/s over 40 gateways after a zone loss = 125/s each, a quarter of 500; phones pick a gateway at random, so one gateway is full only when the show is near 20,000/s in all | assumed |
-| An owner's clock stops before a majority of gateways answer `PAUSED` | a gateway receives a heartbeat no earlier than it was sent; both sides count 2 s from the last one, the owner from sending, the gateway from receiving, and only the length of 2 s is compared, not the clocks. The rest, fewer than half, can show a pause while bidding goes on, a stated cost | inferred |
+| An owner's clock stops before a majority of gateways answer `PAUSED` | a gateway receives a heartbeat no earlier than it was sent; both sides count 2 s from the last one, the owner from sending, the gateway from receiving, and only the length of 2 s is compared, not the clocks. The rest, fewer than half, can show a pause while bidding goes on; their phones then move to another zone (the rows on cut-off gateways) | inferred |
 | An owner cut off from the gateways is replaced within about 8 s | cut to the last beat, at most 2 s; that beat noticed as still, 4 s; loading 2 s (none yet, Task 2 measures) | assumed |
+| Viewers of a cut-off gateway see the running auction within 4.5 s | 2 s without a heartbeat + a random wait of up to 2 s + 0.5 s to connect (assumed). No failed try is counted: no gateway is dead, and the other zones' are not cut off | assumed |
+| A cut-off zone's 1 million viewers are current within 10 s when the show's owner is outside the zone, and within 25 s when it was inside and is replaced 14 s after the cut | Python simulation, 1 million phones scaled 1 in 10, 40 live gateways that each also take 22,000 spare connections, 344 µs a handshake on two cores, 0.5 s to connect, 12/30/26: p99 9.7 s and 24.4 s. The replacement is the store's 6.7 s + 4 + 2 = 12.7 s, rounded up | assumed |
+| The second connection must go to another zone, not just another gateway | the same simulation with any other gateway: 19 of the 59 others are cut off too, 32% of tries, and each failure waits 10 s, so only 96.6% are current within 30 s, p99 44 s, short of NFR5's 99% | inferred |
+| Heartbeats from an owner without most echoes must count as silence | such an owner still reaches the gateways cut off with it. If its own pause kept their phones waiting, none would learn of the new owner elsewhere: 0% current in the same simulation (NFR5, FR4). In a store outage the echoes go on, so no heartbeat is marked and no phone moves | inferred |
+| An owner's death costs up to 916,000 phones one spare connection, 15,267 a gateway, 2.6 s of two cores, for nothing | 500,000 + 832 other shows × 500 = 916,000; / 60 = 15,267 × 344 µs = 5.25 core-seconds; the big show alone is 8,333 a gateway and 2.9 core-seconds. 50,000 + 15,267 = 65,267 connections, under the 75,000 planned for a lost zone. The new owner is heard within about 6 s, before the 10 s retry | assumed |
+| If no server reaches most gateways, retries stay bounded | 3 million / 60 = 50,000 handshakes a gateway every 10 s at most × 344 µs = 17.2 core-seconds, under two cores | assumed |
 | A store stall makes no healthy server look dead | Python model, 20,000 random stalls of 2 to 7 s with six servers beating and retrying, 12/30/26: 0 runs with a wrong claim when the count starts again after a gap in the watcher's own beats, 19,188 when it runs on wall time. A server that did die is claimed within 3.8 s either way. It rests on the six rows sharing a range, so they stall together | observed (the model) |
 | Being still the owner, one version on, means an owner's own commit landed | an owner has one commit in flight, a claim names its claimant, and a server's ID is new at each start. Python model, 100,000 random runs with lost replies, late copies and 194,440 takeovers, servers claiming shows back included, 12/30/26: 350,100 refusals, 0 judged wrongly | observed (the model) |
 | A server that restarts quickly doesn't orphan its shows | its new ID leaves the old one's beat still, so the shows are claimed like a dead server's | inferred |
@@ -471,12 +507,13 @@ URLs under `raw.githubusercontent.com` were read at the branch head on 12/30/26;
 - C1: made the four corrections and stated the known limit. (1) `history` entry 1 is a Start holding item, first price, step and length, and every entry carries the owner's stamp. (2) `OUTBID` goes at once only to a bid too low for the last committed price; every other judged answer waits for its commit. (3) `pay_by` is set by the first decline and moved only by provider downtime; a charge unanswered at `pay_by` settles before the sale is void. (4) Auction servers send gateways heartbeats, and a gateway shows a silent server's auctions paused; an owner resends its states on reconnecting, so a gateway that missed some is current again. The ban's one-second lag is a stated limit. No conflict with a requirement. The replaced options are in Alternatives, except keeping the terms only in `shows`, which breaks FR3 outright and was a gap, not an option. To stay at 1,500 words, the schema moved from a text block to an `erDiagram` and the takeover steps, the lost reply and the refused commit into the sequence diagrams, the takeover one now under Auction Owner; nothing else confirmed changed. Edited: Problem Statement, Estimates (wording only), Overview, Data model and storage, Auction Owner, Fan-out, Charging, Alternatives Considered, Failure Modes and Observability, Work Breakdown, Evidence.
 - C2: made correction a. An owner that stops a clock without a commit resends its last committed state to every gateway, same version, price and leader, flagged `paused_unrecorded`; gateways then stop the countdown and answer bids `PAUSED`. The flag wins at equal versions, stays on when a stalled commit lands, goes when Resumed or Cancelled commits, and yields to a new owner's higher version. It is never stored and decides nothing. One conflict with a requirement: a stalled commit can be the Close itself, and no Resumed or Cancelled ever follows a Close, so the flag as worded would leave a recorded sale showing paused (FR4) and later bids answered `PAUSED`, not `TOO_LATE` (EC2). So a committed Close clears it too. Point b: no change. The replaced option, pausing only on a committed stop, is in Alternatives and takes in the old "No heartbeats" bullet, whose con is the same. The API, the schema and the store are unchanged; `ShowState` gains one field. To stay at 1,500 words, wording was cut elsewhere without changing the design; the length of the pay window, what a second decline leaves and the `VOID` at 24 hours are now stated in the charging diagram only. Edited: Problem Statement (wording), Overview, Data model and storage (wording), Auction Owner, Fan-out, Charging (wording), Alternatives Considered, Failure Modes and Observability (wording), Appendix, Evidence.
 - R1: accepted all six. An owner that loses most gateways commits Stopped, stops beating and is replaced (R1-1). `BUSY` bounds the new bid's own wait, both commits included (R1-2). Takeover counts only through the watcher's own unbroken beats, so a store stall names nobody dead (R1-3). An owner recognizes its own landed commit by rereading the row; server IDs are new at each start (R1-4). Gateways cap a show's bids at 500 a second each, and a phone waits a second after `BUSY`, so a flood takes at most 1.5 of eight cores (R1-5). Kafka is answered in its derived-sale form (R1-6). To stay at 1,500 words, two rejected variants moved to the Appendix, the "gateway dies" mode, already under Coming back, and some restated text went, and the 24-hour resend limit moved into the charging diagram. Edited: Problem Statement, Out of Scope and Estimates (wording), Overview, API, Data model and storage, Auction Owner, Fan-out, Charging (wording), Alternatives Considered, Failure Modes and Observability, Open Questions (wording), Appendix, Evidence. changes confirmed: R1-1, R1-2, R1-3, R1-4, R1-5
+- C4: made the correction and both wordings. A gateway that pauses a show because it hears no heartbeat says so (`owner_unheard`); each phone waits a random time up to 2 s, opens a second connection, keeps the first, switches if the second shows the auction running or a higher version, and otherwise closes it and may retry after 10 s. "Most" is over half of all 60, dead ones included; an owner that stepped down beats again once most echo, and resumes unclaimed shows. Two departures, both to keep NFR5 and FR4 when a zone is cut off. (1) The second connection goes to another zone, not just another gateway: 19 of the 59 others are cut off too, so with any gateway only 96.6% are current within 30 s, short of 99%. (2) An owner without most echoes marks its heartbeats, and gateways count those as silence. It still reaches the gateways cut off with it, so its own pause would otherwise hold their phones there while a new owner sells elsewhere. An owner in a store outage still gets its echoes, so its pause moves nobody, as asked. One number differs: a dying owner of the big show also has 832 other shows, so 916,000 phones try once for nothing, 15,267 handshakes and 5.3 core-seconds a gateway, not 8,333 and 2.9. The replaced option, waiting out the pause, is in the Appendix's Rejected list. The schema, the store, the endpoints and the bid, takeover and charging flows are unchanged; `ShowState` gains one field and Fan-out one sequence diagram. To stay at 1,500 words, text that a diagram or the schema already shows went: how an owner spots its own landed commit, the resend of the flagged state, and what moves `pay_by`. The simulated p99 lost its split by commit time, kept in Evidence. Edited: API, Data model and storage (wording), Auction Owner, Fan-out, Charging (wording), Alternatives Considered (wording), Appendix, Evidence, Objection responses (R1-1 and R1-4, pointers).
 
 ## Objection responses
 
-- R1-1 | accepted | Gateways echo heartbeats. Without echoes from most of them for 2 s, counted from sending, an owner commits Stopped and stops beating, and a server that does reach most claims its shows, within about 8 s. Its clock stops before most gateways answer `PAUSED`, so it can't sell to a room that can't bid. If no server reaches most, the stop runs to 60 s (EC1). What remains is stated under Cons: a minority of gateways can show a pause while bidding goes on. Auction Owner, Losing the gateways; the takeover diagram.
+- R1-1 | accepted | Gateways echo heartbeats. Without echoes from most of them for 2 s, counted from sending, an owner commits Stopped and stops beating, and a server that does reach most claims its shows, within about 8 s. Its clock stops before most gateways answer `PAUSED`, so it can't sell to a room that can't bid. If no server reaches most, the stop runs to 60 s (EC1). A minority of gateways can still show a pause while bidding goes on; since C4 their phones move to another zone. Auction Owner, Losing the gateways; the takeover diagram.
 - R1-2 | accepted | The rule measured the wrong bid; my simulation gives the same 309 and 1,500 ms. A new bid is now `BUSY` if judging those ahead, the commit in flight and its own commit would pass 150 ms. Accepted bids then have a p99 of 154 to 197 ms at two and ten times the judge's pace. A bid that finds nothing ahead or in flight is always taken, so a slow store can't lock an auction shut. Auction Owner, `admit`; Appendix.
 - R1-3 | accepted | A watcher counts another's still beat only through 3 s of its own unbroken beats. The six beats share a range, so a stall breaks the watcher's too and the count starts again: 0 wrong claims in 20,000 modeled stalls, against 19,188 before. Auction Owner, Takeover.
-- R1-4 | accepted | On a refusal the owner rereads the row. Still the owner and one version on means its own first try landed, since it has one commit in flight; anything else is a takeover, and it drops the show. A server's ID is new at each start, which also keeps a quick restart from orphaning its shows. Auction Owner, Why one winner; the bid diagram; the schema.
+- R1-4 | accepted | On a refusal the owner rereads the row. Still the owner and one version on means its own first try landed, since it has one commit in flight; anything else is a takeover, and it drops the show. A server's ID is new at each start, which also keeps a quick restart from orphaning its shows. Auction Owner, the bid diagram; the schema.
 - R1-5 | accepted | By a limit, not placement. A show's loop is one core at most. Each gateway passes on at most 500 bids a second a show, four times its share at NFR1's load with a zone lost, so refusing a flood costs the owner half a core. That is 1.5 of eight cores (assumed), wherever the big show sits. Auction Owner, Isolation.
 - R1-6 | accepted | The con was wrong: a consumer can derive each sale, keyed by show and auction, with no split write. Kafka now loses on its real cost: sales, bans and history lookups still need the database, which alone already orders and commits this load. Alternatives Considered, Auction Owner.
