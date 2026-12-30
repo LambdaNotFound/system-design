@@ -93,6 +93,8 @@ This environment's network blocks most hosts. The persona fetched [4] and [7] an
 
 12/30/26, a fresh reader with eight questions. It would build the right system. To the staff engineer as C6 to C10: how long the peak lasts against a fleet that can't carry it, which rule wins at a site that can't tell a cut from an outage, what EC4 breaks besides NFR5, whether a file sent twice is one video, and whether a try lost with a machine counts. Wording: what a withdrawal is, a seek or a reconnect, EC4's hour, the first minute after a failure. Left to the design: which resolution is low, the order inside the backlog, a day that rolls or not, how attempts are told apart.
 
+12/30/26, first final check. It would build the right system and found no two rows that can never both hold. To the staff engineer as C11 to C14: an outage of the decider that a lost machine or zone caused, allowed viewers at a cut-off site, how long an evening's peak lasts, and a withdrawal during EC4's hour. Wording: what fails in EC5, whether a channel's own low-quality versions wait, whether a ready version may be dropped later. Left to the design: resolutions, how a file's crash is told from a lost machine, a day that rolls or not, what the edge holds.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
