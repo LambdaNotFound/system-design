@@ -95,6 +95,8 @@ No page could be opened on 12/30/26: this environment's network blocks the hosts
 
 12/30/26, final check, a fresh reader on the text after the sweep: no contradiction that breaks the design. Back to the sweep as C13 to C17: when EC5's riders are told; what may be down during NFR5's minute; which free drivers FR2 counts; the rider's choice in EC2 once they are aboard; going online and offline. Left to the design: the matching window, how often phones report, when the no-show clock resets, a driver's city after a drop-off elsewhere, the load on the travel-time service.
 
+12/30/26, second final check, the last the skill allows. It would build the right system and found no two rows that forbid each other. To the staff engineer as C18 to C21, with no reader after that: what NFR5's minute suspends, a driver who comes back with a passenger the record has let go, a ride that nobody ends, and an offer that is due before the system knows the driver is in reach. Left to the design: how long riders are gathered before a match, how often phones report, and what a driver's record looks like after a failure.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |

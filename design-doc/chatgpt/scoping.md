@@ -91,6 +91,8 @@ This environment's network blocks most hosts. The persona fetched the pages at r
 - Wording: what makes two sends the same, a different message during a reply, what a retry is subject to, what FR3's 99% covers, "at once" in FR4, and whether three years is a size or a rule.
 - Left to the design: servers and places; what a unit of load is; how a drain moves replies; how text already shown differs between devices.
 
+12/30/26, first final check. It would build the right system. To the staff engineer as C13 to C17: refusals at the usual peak, replies nobody is watching, exceptions that EC2, EC3 and NFR4 didn't name, what the checker does with the person's own message, and paid before free said plainly. Left to the design: the unit of load, how a drain moves replies, how long a repeat is recognized, a shared system prompt.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
