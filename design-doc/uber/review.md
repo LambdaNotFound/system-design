@@ -31,3 +31,38 @@ Spot-checks:
 - Rows, scripts | run | held
 
 Verdict: revise
+
+## Round 2
+
+12/30/26 · design-doc/uber/design.md
+
+Summary: All six round 1 objections are closed. The matching round now proves its 5% with a sourced 140 km/h limit and exact drive times. It fits NFR2: 99% of simulated shortage rounds need 11 calls or fewer. Dispatchers in healthy zones now come back by themselves after the store pauses. One should-fix stays open: the travel-time load, the largest demand on another service, depends on a guess the design doesn't point out. If cars take 30 s longer to set off, it needs 2.5 times the lookups.
+
+Derivation (carried from round 1, unchanged):
+
+- One atomic write promises a driver and a ride, across zones, before sending.
+- Failover fences the old writer; no driver is free in two cities.
+- City batches: the oldest matchable riders, then least drive; pruned lookups must prove the 5%.
+
+Closed: R1-1, R1-2, R1-3, R1-4, R1-5, R1-6, all resolved.
+
+Objections:
+
+- R2-1 | should-fix | The 170 lookups assume an invented 0.5-minute start to every drive. A 1-minute start needs 431; 1.5 minutes, 800, or 1.1 million/s. Open Question 3 omits this, and that one call holds 18,000 pairs. | Open Question 3 names that sensitivity, the call's size, and its fallback's reach (156 at 1.5 minutes).
+- R2-2 | nit | "At most 18" calls is the worst of 101 rounds. Runs of 1,000 reached 35, past the 22 that fit; the 99th percentile is 10 or 11. | Give the 99th percentile, which NFR2 asks for.
+- R2-3 | nit | PostgreSQL loses on Patroni's default 30 s, but the Evidence table admits 20 s is allowed and leaves 15 s spare. | Name what decides: one machine's loss stops every city.
+
+Spot-checks:
+
+- Appendix table; 1,000 small cities | reran `sim8.cpp`, 101 runs | held
+- "Never needs more than 18" calls | same program, 1,000 runs a row, four seeds | failed, as R2-2
+- 170 lookups a pair | same program, start time varied | held only at 0.5 minutes, as R2-1
+- 31 lookups at 60 km/h | same program | held (32)
+- 5% proof from bids | derived | held
+- 140 km/h highest national limit | pinned JSON, parsed | held
+- Patroni 30 s default, 20 s minimum, safe promotion | pinned pages | held
+- Valhalla's 140 km/h assumed top speed | `graphconstants.h` | held
+- Lookups/s, transactions, 35 s takeover, 3 s stop | recomputed | held
+- Rows verbatim, IDs cited, 1,500 words, both scripts, six diagrams | run, four pictures viewed | held
+
+Verdict: revise
