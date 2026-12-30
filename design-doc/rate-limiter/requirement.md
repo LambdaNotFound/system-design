@@ -43,7 +43,7 @@ One client of a large company's public API can take the capacity that everyone e
 
 Made by the persona that signed this doc, at the user's request, during the design loop and before any approval. The user has not read or approved it.
 
-FR5 now reads:
+**FR5.** The row now reads:
 
 | ID | Requirement |
 | --- | --- |
