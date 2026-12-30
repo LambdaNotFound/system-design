@@ -74,9 +74,9 @@ Deep dives: Encoding, short of cores; Edge Serving, facing viral and withdrawn v
 - `PUT /uploads/{id}/parts/{n}`, 1 to 16 MB, hashed: `200`; `409` if another part is there; `410` once deleted, or idle 8 days. `GET /uploads/{id}` lists parts.
 - `POST /uploads/{id}/finish`, a hash of the hashes: `202`, repeats too; `409` naming bad parts.
 - `GET /videos/{id}`, `GET /videos?cursor`: setting, decision, versions (FR2, FR3).
-- `PUT /videos/{id}/visibility`, `public`, `setting_version` as read: `409` if a newer change won. `DELETE /videos/{id}`.
+- `PUT /videos/{id}/visibility`, `public`, `setting_version` as read, plus the app's unanswered changes: `409` if a newer change won. `DELETE /videos/{id}`.
 - `POST /decisions`, allow or block, `sequence`: older ones change nothing.
-- All three: `202` saved, pending; `200` confirmed; `503` not saved, resend. Repeats return the first one's state.
+- All three: `202` saved, pending; `200` confirmed; `503` not saved, resend. Repeats return the first's state.
 - `POST /plays`, to a site: play ID, versions; `404` if not allowed; `503` if undecidable.
 - `GET /plays/{id}/{version}/{n}`: a piece, the seconds permission has left, new versions; `HEAD` omits the piece; `403` once it ends.
 
@@ -119,7 +119,7 @@ erDiagram
         name part "video / original / part, written once"
         name piece "video / version / piece / attempt"
         name file "video / version / joined / attempt"
-        name withdrawal "withdrawals / video / private, delete or block; removed once in the catalog"
+        name withdrawal "withdrawals / video / private and its setting_version, block and its sequence, or delete; removed once applied"
     }
     decisions {
         id video_id PK
@@ -176,9 +176,9 @@ stateDiagram-v2
 
 **The minute.** Short tasks free cores faster than low-quality work arrives (Appendix). With 1% of tasks five times slow (assumed), a second attempt after 20 s puts 99% of simulated videos at 38 s, not 67.
 
-**Attempts** are published once, so late workers and leaders can't change ready versions (NFR4). A new leader, elected in 15 s, lists the pieces of 34,000 videos in progress in 4 s (assumed).
+**Attempts** are published once, so late workers and leaders can't change ready versions (NFR4). A new leader, elected in 15 s, lists 34,000 videos in progress in 4 s (assumed).
 
-**Failures.** Tasks run sandboxed. A crash or timeout is a try; a lost machine isn't. The third try runs the previous build, so a bad release alone fails no file. Three fail the version, and a failed low quality the video (EC5).
+**Failures.** Tasks run sandboxed. The third try runs the previous build, so a bad release alone fails no file. Three fail the version, and a failed low quality the video (EC5).
 
 **Pros:** exact order, little state. **Cons:** a leader bug stops all encoding; joining writes everything twice.
 
@@ -235,9 +235,9 @@ Once low quality is ready, the leader has a worker send the checker a copy, repe
 
 **Pieces.** A hash gives each piece one server per site and one home server per zone. The first request for a missing piece fetches it; later ones join. Homes do likewise, for minutes, so EC1's million cost three store reads a piece, and each site 1% more streams. After 1 s without bytes, a site asks another home: a 2.1 s start (NFR3, Appendix).
 
-**Grants.** A site serves only under a Play server's grant: the ready versions (FR4) and the key, for 4 minutes of its own clock from asking. It renews after 2, retrying "can't decide" until the grant ends; only "not allowed" is final (NFR4). A cut-off site stops. The player learns the time left with every piece, asks again in time, and at zero stops, whatever it has fetched (NFR5).
+**Grants.** A site serves only under a Play server's grant: the ready versions (FR4) and the key, for 4 minutes of its own clock from asking. It renews after 2, retrying "can't decide" until the grant ends; only "not allowed" is final (NFR4). A cut-off site stops. Every piece tells the player the time left, counted from its request, asleep or not. At zero it stops, whatever it has fetched (NFR5); back online, it starts a new play from the same spot.
 
-**Decision copies.** Each zone's Play servers read their own copy, complete up to `as_of`:
+**Decision copies.** Each zone has its own, complete up to `as_of`:
 
 ```mermaid
 flowchart LR
@@ -248,13 +248,13 @@ flowchart LR
     A -- "older, or no second copy" --> N["Can't decide: refuse"]
 ```
 
-A change is confirmed once two of three copies show it. The third is at most 30 s behind, so running plays stop within 4.5 minutes (NFR5). In outages, any two include one that knows. A spare Play fleet, one release behind, covers bad ones.
+A change is confirmed once two of three copies show it. The third is at most 30 s behind, so running plays stop within 4.5 minutes (NFR5). Any two include one that knows. A spare Play fleet, one release behind, covers bad ones.
 
-**Catalog silent.** A withdrawal, checked against a decision copy, is saved in the object store and applied once the catalog answers, before that video can be made public again; other changes get `503` (EC4).
+**Catalog silent.** A withdrawal, checked against two decision copies, is saved in the object store. Once the catalog answers, it is applied under its `setting_version` or `sequence`, like any request, before the video can go public; other changes get `503` (EC4).
 
 **Delete** erases the key. Stores purge old rows in 9 days, backups last 14 and failed key disks are shredded, so leftovers are unreadable a week early (FR5).
 
-**Pros:** no message must reach a site. **Cons:** sites decrypt every byte; every play needs the region; a viewer offline for 2 minutes may stop.
+**Pros:** no message must reach a site. **Cons:** sites decrypt every byte; every play needs the region; 2 minutes offline may pause play.
 
 ```mermaid
 sequenceDiagram
@@ -284,13 +284,19 @@ sequenceDiagram
         P->>D: facts, as_of
         alt allowed
             P-->>E: new grant, versions now ready
-            E-->>V: next piece, seconds left, new versions
+            V->>E: next piece, or HEAD if none is needed
+            E-->>V: piece, seconds left, new versions
+            Note over V: counts from sending the request,<br/>on a clock that runs while asleep
         else can't decide
             P-->>E: ask again, ever less often
         else not allowed
             P-->>E: refused, final
             Note over V,E: at the grant's end the site sends 403 and<br/>the player stops, whatever it has fetched
         end
+    end
+    opt the player stopped because it or the site was cut off
+        V->>E: once back, new play, ever less often until answered
+        E-->>V: play ID, versions, seconds left<br/>(it goes on from the same spot)
     end
 ```
 
@@ -323,13 +329,13 @@ sequenceDiagram
         P->>D: two zones' copies
         P-->>E: public and allowed:<br/>grant ending by as_of + 1 hour
         O->>U: PUT private, setting_version 7
-        U->>D: the owner, and 7 not outdated?
-        U->>S: save the withdrawal
+        U->>D: two copies: the owner, and 7 not outdated?
+        U->>S: save it: private, setting_version 7
         U-->>O: 202, saved, pending (503 if the store fails too)
     end
     Note over C,D: catalog back
     U->>S: list saved withdrawals
-    U->>C: set private, now 8
+    U->>C: still 7: set private, now 8<br/>(had it moved on, a newer change won)
     U->>S: remove it
     Note over U,D: two copies show 8: confirmed
 ```
@@ -367,7 +373,7 @@ Three modes matter:
 Metrics that track:
 
 - p99 to low quality; oldest due work; files saved by the previous build.
-- `as_of` ages; pending withdrawals; sites' byte share; dropped pieces' age, alerting under 10 days; late purges, alerting.
+- `as_of` ages; pending withdrawals; sites' byte share; alerts: late purges, pieces dropped before 10 idle days.
 
 ## Open Questions
 
@@ -466,9 +472,12 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 | 23 EB, 40 EB coded, 69 EB as three copies | NFR1: 57 billion × 405 MB, × 21/12, × 3 | assumed |
 | A lost zone leaves 14 of 21 fragments, 12 needed | 7 fragments a zone | inferred |
 | A feed can prove what it has delivered | CockroachDB docs, changefeed messages, https://raw.githubusercontent.com/cockroachdb/docs/main/src/current/v25.2/changefeed-messages.md, read 12/30/26: a resolved timestamp "guarantees that no previously unseen rows with an earlier update timestamp will be emitted"; the default checkpoint is 30 s and can be lowered | observed |
-| New plays stop within 30 s of a confirmed withdrawal, running ones within 4.5 minutes, what a player has fetched included | at most 30 s of lag in the third copy, plus a 4-minute grant counted from the site's request; servers' clocks in the region agree within 1 s (assumed). The site sends the seconds left and the player counts them from its own request, so its end is never later than the site's by more than the difference in clock speed. A player altered to ignore this can also record the picture, and DRM is out of scope | inferred |
+| New plays stop within 30 s of a confirmed withdrawal, running ones within 4.5 minutes, what a player has fetched included | at most 30 s of lag in the third copy, plus a 4-minute grant counted from the site's request; servers' clocks in the region agree within 1 s (assumed). The site sends the seconds left when it answers, and the player counts them from when it sent the request, which is earlier, so its end is never later than the site's by more than the difference in clock speed. It counts on a clock that runs while the device sleeps, and checks it before the next frame: a laptop opened an hour later shows nothing fetched before. A player altered to ignore this can also record the picture, and DRM is out of scope | inferred |
 | A viewer offline for under 2 minutes isn't stopped | a grant is renewed with 2 minutes left, and the player hears of it with the next piece, or by asking | inferred |
-| A saved withdrawal is neither lost nor undone | the object store confirms it in every live zone. The job that applies it reads the row's version, checks that the object is still there, writes only if the version hasn't moved, and removes the object last. Making a video public looks for the object first and applies it the same way, which raises `setting_version`, so the older request gets `409`. A withdrawal already in the catalog, after a commit whose answer was lost, changes nothing when applied again. A saved block keeps its `sequence`, so a later allow stands | inferred |
+| A stop for being offline costs a pause, not the place | the player knows its position and keeps it; when the connection returns, or the site gets grants again, it sends `POST /plays`, spaced at random and ever less often until answered, and fetches from that position. The new play passes the same check as any other, so one withdrawn meanwhile gets `404`. Resume across devices or visits stays out of scope | inferred |
+| A saved withdrawal is neither lost nor undone, and undoes nothing newer | the object store confirms it in every live zone, under a name holding the owner's `setting_version` or the checker's `sequence`, so two never overwrite each other. The job that applies it makes the normal request's check: a private is dropped if the row's `setting_version` is higher, a block if its `decision_seq` is, and a delete, which is final, always applies; the object is removed last. So an old block can't replace a newer allow, nor a private that arrives late a newer public. Making a video public applies saved ones first, which raises `setting_version`, so the older request gets `409`. A withdrawal already in the catalog, after a commit whose answer was lost, is known as already made and changes nothing | inferred |
+| A private saved with the catalog silent isn't dropped because of the same app's own earlier public | without the count of unanswered changes: public on 5 commits as 6, its answer is lost, private is saved on 5, and is dropped as older once the catalog returns. With it, private carries 6. A row at 6 matches; a row still at 5 isn't newer, so it is applied too. Either way the row becomes 7, one above what the request carried, so the late public on 5 gets `409`. A different change is counted, a repeat isn't: it carries what the first one did | inferred |
+| A private can still lose to a public from the owner's other device | only if that public was not yet confirmed when the private was saved: a confirmed one shows in one of the two copies checked, and the private gets `409` instead of `202`. The two are concurrent, and the later look at `GET /videos/{id}` shows which won | inferred |
 | A bad release alone fails no file | a file fails only if the previous build, which served before it, fails on it too. One channel's 50,000 broken files fail on both builds, so they fail as EC5 says and count as one channel towards the rollback | inferred |
 | Any two copies include one that knows of a confirmed withdrawal | 2 written + 2 read > 3 copies | inferred |
 | EC4's hour can't run over | `as_of` is never later than the outage's start, and every grant ends by `as_of` + 1 hour | inferred |
@@ -494,6 +503,7 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 - R0: first draft; deep dives Encoding and Edge Serving.
 - C1: made the four corrections. (1) The owner's setting has its own `setting_version`, raised only by the owner's changes; a visibility change, `DELETE` and a decision all return `503` pending or `200` confirmed, and a repeat gets the first one's state. A visibility repeat is known by finding the version one higher with the same setting; if the owner has since made a newer change, the repeat still gets `409`, so it can't undo that change. (2) Parts and pieces are recorded by object name and found by listing, with no catalog rows; a new leader lists 34,000 videos in 4 s after 15 s to elect (simulated count, assumed listing rate), inside NFR4's minute. The video row now shows the plan and due times that leader reads. (3) The data model shows the decision copy, its fields and its `as_of` per slice; it is a key-value store on flash, 11 TB and up to 650,000 lookups a second a copy. Such a store keeps old rows for a while, so FR5's sum now counts 9 days to purge them. (4) "Can't decide" at a renewal is retried, ever less often, until the grant ends; only "not allowed" is final; a renewal brings newly ready versions, which the player learns with its next piece. No conflict with a requirement. The replaced option (one version number per row) and the catalog rows are under the Appendix's minor rivals. To stay in budget, the schema moved from a text block to an `erDiagram`, the withdrawal got its own sequence diagram, and the Appendix's region bandwidth went, since nothing used it. Edited: Estimates (wording only), Overview (wording only), API, Data model and storage, Encoding, Edge Serving, Alternatives Considered (wording only), Failure Modes and Observability (wording only), Appendix, References, Evidence.
 - R1: a player stops at the grant's end, whatever it has fetched (R1-1); a withdrawal made with the catalog silent is saved in the object store and applied before the video can be public again, and `202` saved is told from `503` not saved (R1-2); two rivals answered, the leader's rate corrected to 40,000 tasks a second, probed and made Open Question 3 (R1-3); the probe picks versions no larger than the source (R1-4); the third try runs the previous build, in place of the 1% rule (R1-5); a Checker section and a three-state decision (R1-6). Also loop.md D2's preference: backups last 14 days, 23 in all, and a late purge alerts. To stay in budget, the encoding steps became a state diagram and the Play servers' rule a flowchart, "Cores reserved" moved to the Appendix, the modes for a slow store and a slow checker went, since Edge Serving and Checker answer them, and the copies' size stays in the Appendix only. Edited: Background, Problem Statement and Estimates (wording only), Overview (wording only), API, Data model and storage, Encoding, Checker (new), Edge Serving, Alternatives Considered, Failure Modes and Observability, Open Questions, Appendix, Evidence. changes confirmed: R1-1, R1-2, R1-4, R1-6
+- C3: closed the three gaps. (1) A saved withdrawal's name holds the change it was, the owner's `setting_version` or the checker's `sequence`, and it is applied by the normal request's rule, so one that a newer change has overtaken is dropped; a delete always applies. Taken alone, that rule would also drop a private saved right after the same app's own public whose answer was lost, after a `202`. So the app adds its unanswered changes to the `setting_version` it read, and the API server checks two decision copies, not one. A public from the owner's other device, not yet confirmed when the private is saved, can still win; the Evidence says so. (2) The player counts the seconds left from when it sent the request, on a clock that runs while the device is asleep. (3) After a stop for being offline, or because the site was, the player starts a new play from the same spot. No conflict with a requirement. To stay in budget, the sentence on what counts as a try went, since the encoding state diagram says it. Edited: API, Data model and storage, Encoding (wording only), Edge Serving, Failure Modes and Observability (wording only), Evidence.
 
 ## Objection responses
 
