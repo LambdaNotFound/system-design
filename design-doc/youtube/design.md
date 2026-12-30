@@ -8,11 +8,11 @@
 
 ## Background
 
-Creators upload any format over bad connections; strangers watch. Nothing runs today.
+Creators upload over bad connections; strangers watch. Nothing runs today.
 
 ## Problem Statement
 
-The fleet can't encode the daily peak, and no site can hold the catalog or guess what goes viral. The forcing question is how to make any upload watchable in a minute, and any video playable by a million people, delaying nobody else.
+The fleet can't encode the daily peak, and no site can hold the catalog or guess what goes viral. The forcing question is how to make any upload watchable in a minute and any video playable by a million, delaying nobody else.
 
 ## Requirements
 
@@ -55,14 +55,14 @@ The fleet can't encode the daily peak, and no site can hold the catalog or guess
 
 Inputs assumed.
 
-- **Encoding.** 460 uploads/s × 3 minutes × 8 core-hours an hour (LLD2) = 662,000 cores at peak, 331,000 on average, against 500,000: work queues daily, so low quality (82,800 cores) goes first.
-- **Sites.** 83 million × 2.5 Mbps ÷ 3,000 = 69 Gbps each, 374 TB a day at half that. The 7% new to a site (LLD5) is 26 TB, so 500 TB holds 19 days' arrivals: sites drop the least recently played.
+- **Encoding.** 460 uploads/s × 3 minutes × 8 core-hours an hour (LLD2) = 662,000 cores at peak, 331,000 on average, against 500,000: work queues daily, so low quality (82,800) goes first.
+- **Sites.** 83 million × 2.5 Mbps ÷ 3,000, halved on average, is 374 TB a day each. LLD5's 7% new is 26 TB, so 500 TB holds 19 days' arrivals: sites drop the least recently played.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines a video service that encodes low quality first and serves from sites whose permission lasts 4 minutes. It assumes at most 8.8 core-hours per video-hour, and LLD5 (Open Questions 1, 2).
+This RFC defines a video service that encodes low quality first and serves from sites whose permission lasts 4 minutes. It assumes LLD5, and at most 8.8 core-hours per video-hour (Open Questions 1, 2).
 
 *Diagram: API servers, object store, encoding leader and cores, checker, catalog, decision copies, Play servers, home servers, sites; bytes and decisions on the arrows.*
 
@@ -75,10 +75,10 @@ Deep dives: Encoding, short of cores; Edge Serving, facing viral and withdrawn v
 - `POST /uploads/{id}/finish`, a hash of the hashes: `202`, repeats too; `409` naming bad parts.
 - `GET /videos/{id}`, `GET /videos?cursor`: setting, decision, versions (FR2, FR3).
 - `PUT /videos/{id}/visibility`, `public`, `setting_version` as read: `409` if a newer change won. `DELETE /videos/{id}`.
-- `POST /decisions`, `sequence`: the checker's; older ones change nothing.
-- These three: `503` while pending, `200` once confirmed; repeats return the first one's state.
+- `POST /decisions`, allow or block, `sequence`: older ones change nothing.
+- All three: `202` saved, pending; `200` confirmed; `503` not saved, resend. Repeats return the first one's state.
 - `POST /plays`, to a site: play ID, versions; `404` if not allowed; `503` if undecidable.
-- `GET /plays/{id}/{version}/{n}`: a piece, naming new versions; `403` once permission ends.
+- `GET /plays/{id}/{version}/{n}`: a piece, the seconds permission has left, new versions; `HEAD` omits the piece; `403` once it ends.
 
 ### Data model and storage
 
@@ -94,8 +94,8 @@ erDiagram
         id channel_id PK
         date day
         int bytes_declared "on that day"
-        time next_low
-        time next_standard
+        time next_low "a file is due at the later of this and now"
+        time next_standard "both raised by core-hours / 5,000 cores a file"
     }
     videos {
         id video_id PK "random"
@@ -104,27 +104,29 @@ erDiagram
         time created_at
         bool public "the owner's setting"
         int setting_version "raised by the owner's changes only; a late retry can't republish"
-        bool allowed "the checker's answer"
+        enum decision "the checker's: waiting, allowed or blocked"
         int decision_seq "the checker's sequence"
         bool deleted
         bytes video_key "erased by a delete"
         int row_version "raised by every change"
-        list plan "where pieces are cut; empty until probed"
+        list plan "versions, and where pieces are cut; empty until probed"
         time due_low "set at finish; indexed if waiting"
         time due_standard "indexed if waiting"
+        time due_check "next send to the checker; indexed until decided"
         list versions "waiting, ready or failed; reason, file, tries"
     }
     objects {
         name part "video / original / part, written once"
         name piece "video / version / piece / attempt"
         name file "video / version / joined / attempt"
+        name withdrawal "withdrawals / video / private, delete or block; removed once in the catalog"
     }
     decisions {
         id video_id PK
         id channel_id "whose owner may watch"
         bool public
         int setting_version
-        bool allowed
+        enum decision "waiting, allowed or blocked"
         int decision_seq
         bool deleted
         bytes video_key
@@ -140,7 +142,7 @@ erDiagram
 
 57 billion 1 KB rows (assumed) outgrow one server. CockroachDB, a SQL database spread over servers, commits by majority across zones (NFR4).
 
-Decision copies are key-value servers on flash: 11 TB and 650,000 lookups a second each (Appendix).
+Decision copies are key-value servers on flash (Appendix).
 
 Files, originals included (LLD4), sit in an object store as 21 fragments over three zones, any 12 enough, encrypted by a key per video. Listings show every finished object (FR1, NFR4).
 
@@ -150,25 +152,33 @@ A part is confirmed once every live zone has its fragments (FR1, NFR4).
 
 ### Encoding
 
-One leader, elected across zones, orders all tasks:
+A probe plans each file's versions, none larger than the source. Low quality is the largest up to 360p, or the source's own size under 240p (FR2). All are cut into the same 10-second pieces. One leader, elected across zones, hands out tasks:
 
-```text
-1. Probe    plan 10-second pieces, cut alike in every version
-            due = max(now, channel.next)
-            channel.next = due + core-hours / 5,000 cores
-2. Order    low quality already due, standard already due, the rest by due
-3. Encode   one piece of one version
-4. Join     each piece's first good attempt, checked, into one file
-5. Publish  one transaction: waiting -> ready, unless deleted
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "Waiting for a core" as W
+    state "Running,<br/>a second attempt after 20 s" as R
+    state "Done,<br/>first good attempt kept" as D
+    state "Failed,<br/>and its version with it" as F
+    state "Waiting for a machine set aside,<br/>where silence is a try" as A
+    [*] --> W: cut by the probe
+    W --> R: first low quality already due,<br/>then standard already due,<br/>then the rest by due time
+    A --> R
+    R --> W: machine silent for 15 s,<br/>which is not a try
+    R --> W: try 1 or 2 crashed or timed out,<br/>try 3 runs the previous build
+    R --> A: silent a third time
+    R --> D: whole and checked
+    R --> F: try 3 fails too
 ```
 
-**Order.** Ordinary uploads are due at once, so the standard set runs oldest first, waiting at most 1.9 simulated hours (NFR2). A channel's 50,000 clips fall due ever later: they get 1% of the fleet plus idle cores (EC2). EC3's 166,000 low-quality cores fit even without a zone; the standard set recovers in 18 hours.
+**Order.** Files are due at once, so the standard set runs oldest first, waiting at most 1.9 simulated hours (NFR2). A channel's 50,000 clips fall due ever later, on 1% of the fleet plus idle cores (EC2). EC3's 166,000 low-quality cores fit even without a zone; the standard set recovers in 18 hours.
 
-**The minute.** Short tasks free cores faster than low-quality work arrives (Appendix). A piece unfinished after 20 s gets a second attempt: with 1% of tasks five times slow (assumed), 99% of simulated videos take 38 s, not 67.
+**The minute.** Short tasks free cores faster than low-quality work arrives (Appendix). With 1% of tasks five times slow (assumed), a second attempt after 20 s puts 99% of simulated videos at 38 s, not 67.
 
-**Attempts** are published once, so late workers and old leaders can't change ready versions (NFR4). A new leader, elected in 15 s, asks workers what they run and lists the pieces of every video in progress: 34,000, 4 s at 10,000 a second (assumed).
+**Attempts** are published once, so late workers and leaders can't change ready versions (NFR4). A new leader, elected in 15 s, lists the pieces of 34,000 videos in progress in 4 s (assumed).
 
-**Failures.** Tasks run sandboxed. A crash or timeout is a try; a machine silent for 15 s isn't, but after three such losses the piece runs on one set aside, where it counts. Three tries fail the version, and a failed low quality the video (EC5).
+**Failures.** Tasks run sandboxed. A crash or timeout is a try; a lost machine isn't. The third try runs the previous build, so a bad release alone fails no file. Three fail the version, and a failed low quality the video (EC5).
 
 **Pros:** exact order, little state. **Cons:** a leader bug stops all encoding; joining writes everything twice.
 
@@ -198,41 +208,53 @@ sequenceDiagram
     U->>C: low quality due now
     U-->>A: 202
     L->>W: probe
-    W->>C: pieces, due times
+    W->>C: versions up to the source's size, pieces, due times
     par every piece of the low quality
         L->>W: encode piece n
         W->>S: read its byte range, write a new attempt
         W-->>L: done, hash
     end
-    L->>W: join the first good attempts
+    L->>W: join each piece's first good attempt, checked
     W->>S: one new file
     W->>C: low quality ready, unless deleted
     Note over A,C: the owner can watch
-    C->>K: low-quality copy
-    K->>C: allow
+    loop ever less often, until decided
+        L->>W: send the checker the low quality
+        W->>K: low-quality copy
+    end
+    K->>U: POST /decisions, allow, sequence
+    U->>C: decision: waiting -> allowed
     Note over A,C: public if the owner said so,<br/>standard set follows the same steps
 ```
 
+### Checker
+
+Once low quality is ready, the leader has a worker send the checker a copy, repeating ever less often until a decision is saved (LLD3). Until then only the owner may watch; once blocked, nobody (FR3, FR5).
+
 ### Edge Serving
 
-**Pieces.** A hash gives each piece one server per site and one home server per zone. The first request for a missing piece fetches it; later ones join and get bytes as they land. Homes do likewise, for minutes, so EC1's million cost three store reads a piece, and each site 1% more streams. After 1 s without bytes, a site asks another home; a missed start still takes 2.1 s (NFR3, Appendix).
+**Pieces.** A hash gives each piece one server per site and one home server per zone. The first request for a missing piece fetches it; later ones join. Homes do likewise, for minutes, so EC1's million cost three store reads a piece, and each site 1% more streams. After 1 s without bytes, a site asks another home: a 2.1 s start (NFR3, Appendix).
 
-**Grants.** A site serves a play only under a Play server's grant: the ready versions (FR4) and the key, for 4 minutes from asking, by its own clock. It renews after 2, learning of new versions. "Can't decide" is retried, ever less often, until the grant ends; only "not allowed" is final (NFR4). A cut-off site stops (NFR5).
+**Grants.** A site serves only under a Play server's grant: the ready versions (FR4) and the key, for 4 minutes of its own clock from asking. It renews after 2, retrying "can't decide" until the grant ends; only "not allowed" is final (NFR4). A cut-off site stops. The player learns the time left with every piece, asks again in time, and at zero stops, whatever it has fetched (NFR5).
 
 **Decision copies.** Each zone's Play servers read their own copy, complete up to `as_of`:
 
-```text
-30 s old or less    the owner, unless blocked or deleted; others if public and allowed (FR3)
-up to 1 hour old    ask a second zone's copy too, newer row wins; public and
-                    allowed videos only, grants ending by as_of + 1 hour (EC4)
-otherwise           refuse
+```mermaid
+flowchart LR
+    Q["Play server reads<br/>its zone's copy"] --> A{"How old is as_of?"}
+    A -- "30 s or less" --> F["Owner: yes, unless blocked or deleted<br/>Others: if public and allowed (FR3)"]
+    A -- "up to 1 hour" --> S["Ask a second zone's copy too,<br/>newer row wins"]
+    S --> G["Public and allowed videos only,<br/>grant ends by as_of + 1 hour (EC4)"]
+    A -- "older, or no second copy" --> N["Can't decide: refuse"]
 ```
 
-A change is confirmed once two of three copies show its `setting_version`, `decision_seq` or deletion. The third is at most 30 s behind, so running plays stop within 4.5 minutes (NFR5); in an outage, any two include one that knows. A spare Play fleet, one release behind, covers bad ones.
+A change is confirmed once two of three copies show it. The third is at most 30 s behind, so running plays stop within 4.5 minutes (NFR5). In outages, any two include one that knows. A spare Play fleet, one release behind, covers bad ones.
 
-**Delete** erases the key. Stores purge old rows in 9 days, backups last 20 and failed key disks are shredded, so leftovers are unreadable (FR5).
+**Catalog silent.** A withdrawal, checked against a decision copy, is saved in the object store and applied once the catalog answers, before that video can be made public again; other changes get `503` (EC4).
 
-**Pros:** no message must reach a site. **Cons:** sites decrypt every byte; every play needs the region.
+**Delete** erases the key. Stores purge old rows in 9 days, backups last 14 and failed key disks are shredded, so leftovers are unreadable a week early (FR5).
+
+**Pros:** no message must reach a site. **Cons:** sites decrypt every byte; every play needs the region; a viewer offline for 2 minutes may stop.
 
 ```mermaid
 sequenceDiagram
@@ -246,6 +268,7 @@ sequenceDiagram
     E->>P: new play
     P->>D: facts, as_of
     P-->>E: grant, 4 minutes
+    E-->>V: play ID, versions, seconds left
     V->>E: piece 0
     alt held
         E-->>V: bytes
@@ -261,12 +284,12 @@ sequenceDiagram
         P->>D: facts, as_of
         alt allowed
             P-->>E: new grant, versions now ready
-            E-->>V: next piece, naming new versions
+            E-->>V: next piece, seconds left, new versions
         else can't decide
             P-->>E: ask again, ever less often
         else not allowed
             P-->>E: refused, final
-            E-->>V: 403 once the grant ends
+            Note over V,E: at the grant's end the site sends 403 and<br/>the player stops, whatever it has fetched
         end
     end
 ```
@@ -276,13 +299,14 @@ sequenceDiagram
     participant O as Owner's app
     participant U as API server
     participant C as Catalog
+    participant S as Object store
     participant D as Decision copies
     participant P as Play server
     participant E as Site
     participant V as Viewer
     O->>U: PUT private, setting_version 5
     U->>C: still 5: set private, now 6
-    U-->>O: 503, pending
+    U-->>O: 202, saved, pending
     C->>D: feed, new as_of
     O->>U: the same again
     U->>C: 6 and private: already made
@@ -292,11 +316,22 @@ sequenceDiagram
     E->>P: renew
     P->>D: facts, as_of
     P-->>E: refused, final
-    E-->>V: 403 once the grant ends
-    Note over C,D: catalog silent: as_of stops,<br/>changes stay pending
-    E->>P: new play
-    P->>D: two zones' copies
-    P-->>E: public and allowed:<br/>grant ending by as_of + 1 hour
+    E-->>V: 403 at the grant's end, player stops
+    rect rgb(245, 245, 245)
+        Note over C,D: catalog silent, as_of stops
+        E->>P: new play
+        P->>D: two zones' copies
+        P-->>E: public and allowed:<br/>grant ending by as_of + 1 hour
+        O->>U: PUT private, setting_version 7
+        U->>D: the owner, and 7 not outdated?
+        U->>S: save the withdrawal
+        U-->>O: 202, saved, pending (503 if the store fails too)
+    end
+    Note over C,D: catalog back
+    U->>S: list saved withdrawals
+    U->>C: set private, now 8
+    U->>S: remove it
+    Note over U,D: two copies show 8: confirmed
 ```
 
 ## Alternatives Considered
@@ -305,42 +340,41 @@ sequenceDiagram
 
 **Chosen:** One leader, tasks by due time, low quality first.
 
-- **Cores reserved for low quality.** Pro: fast whatever the scheduler does. Con: EC3 needs 166,000, so the standard set waits 5.1 hours (NFR2).
+- **Workers leasing from a partitioned queue.** Pro: no leader to lose or outgrow. Con: 80,000 row changes a second, to keep what a leader rebuilds in 19 s (NFR4).
 
 ### Edge Serving
 
 **Chosen:** Merged fetches, and 4-minute grants.
 
-- **Push new videos to every site.** Pro: first plays are local. Con: 3.6 PB a day replaces a site's disk every 3.4 hours.
-- **Signed links held by the player.** Pro: sites keep no state. Con: sites still need the key: from the region anyway, or in the link, where a saved one unlocks leftovers (FR5).
+- **Push new videos to every site.** Pro: first plays are local. Con: 3.6 PB a day, a site's disk every 3.4 hours.
+- **Signed links held by the player.** Pro: sites keep no state. Con: the key still comes from the region, or sits in the link, where a saved one unlocks leftovers (FR5).
 
 ### Storage
 
 **Chosen:** CockroachDB, a decision copy per zone, erasure-coded objects.
 
-- **MySQL split by video, as at YouTube.** Pro: proven. Con: no transaction spans a video and its channel's total (EC2).
+- **MySQL split by channel.** Pro: proven, and a video shares a shard with its channel's total (EC2). Con: lossless failover, splitting full shards and `as_of` become ours to run (NFR4, EC4).
 - **Play servers read the catalog.** Pro: nothing stale. Con: its outage stops every play (EC4).
 
 ## Failure Modes and Observability
 
-Five modes matter:
+Three modes matter:
 
 - **A zone is lost.** Standard work waits up to 7.8 hours, recovering 7 after its return.
 - **The catalog goes silent.** EC4's rule applies. With one copy left, plays stop: a gap.
-- **The store or a home is slow.** Everyone on that fetch stalls 1 s.
-- **A bad encoder build fails good files.** Past 1% failing, tries stop counting and it rolls back.
-- **The checker is slow or down.** New videos wait; owners see why (FR3).
+- **A bad encoder build fails good files.** The third try saves them, late; 10 channels needing it triggers a rollback.
 
 Metrics that track:
 
-- p99 to low quality; oldest due work; failed tries by build.
-- `as_of` ages; pending withdrawals; sites' byte share; dropped pieces' age, alerting under 10 days.
+- p99 to low quality; oldest due work; files saved by the previous build.
+- `as_of` ages; pending withdrawals; sites' byte share; dropped pieces' age, alerting under 10 days; late purges, alerting.
 
 ## Open Questions
 
 1. **Is it 8 core-hours?** Current design: assumed. Above 8.8 NFR2 breaks; above 12.1, the backlog never clears.
 2. **Do sites reach 90%?** Current design: assumed, if pieces stay in demand under 9 days. Past 10% missed, homes send lower qualities.
-3. **Does the checker erase deleted videos in 30 days?** Current design: assumed, or FR5 breaks.
+3. **Can one leader hand out 40,000 tasks a second (EC3)?** Current design: assumed; a loopback test did 100,000. If not, leaders split videos and cores.
+4. **Does the checker erase deleted videos in 30 days?** Current design: assumed, or FR5 breaks.
 
 ## Work Breakdown
 
@@ -382,12 +416,13 @@ total                              1.12 s
 
 **Minor rivals.**
 
-- Channels in turn: no cost estimates, but with 2.4 million videos waiting, an ordinary channel's second file waits another round (NFR2).
+- Channels in turn: no cost estimates, but a second file waits behind 2.4 million others (NFR2).
 - Sites read the store directly: one layer fewer, but EC1's 3,000 sites pull one 3 MB piece from a few disks, 16 s at 600 MB/s (assumed).
 - One version number per row: one column fewer, but a finished encode makes "go private" fail.
 - Catalog rows for pieces: one query, but 41,000 more commits a second.
-- Three full copies: one-disk reads, but 57 billion 405 MB videos take 69 EB, not 40.
-- Erasing bytes, or purging sites by message: simpler, but neither reaches a cut-off site (FR5, NFR5).
+- Three full copies: one-disk reads, but 69 EB, not 40.
+- Cores reserved for low quality: simple, but EC3's 166,000 leave standard waiting 5.1 hours.
+- Erasing bytes, or purging sites by message: neither reaches a cut-off site (FR5, NFR5).
 
 ## References
 
@@ -418,7 +453,9 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 | A lost zone: waits up to 7.8 hours, recovering 7 after the return | fluid simulation at 333,333 cores, returning at every hour of the day: 7.83 h and 6.5 h; 13 h if 5% of the fleet is overhead | assumed |
 | Reserving 166,000 cores leaves a 5.1-hour wait | fluid simulation, 334,400 cores for the standard set | assumed |
 | 99% of videos in 38 s with second attempts, 67 s without | task simulation: 37.4 s and 66.6 s at peak; 37.7 s and 67.0 s with EC3's surge and a zone lost; the 1% of slow tasks is a guess | assumed |
-| One leader can hand out about 28,000 tasks a second | 500,000 cores ÷ 17.5 s; none yet that one process does it, measure in Task 1 | assumed |
+| EC3 needs about 40,000 tasks a second | EC3, LLD2, the Appendix's rates: 165,600 cores ÷ 10 s = 16,560, and 334,400 ÷ 17.5 s = 19,100; with 920 probes, 1,980 joins (920 low, 265 videos × 4 standard), 920 audio tasks and 920 sends to the checker, 40,400. | assumed |
+| One leader can keep up with that | a throwaway C probe run 12/30/26, not kept in the repository: one thread, 2.4 million queued videos in two heaps by due time, 500 loopback TCP connections, one message in and one out per task; 102,000 to 122,000 tasks a second in three runs on a shared 4-CPU machine. It leaves out real networks, catalog writes and 5,000 machines' connections; measure in Task 1 | assumed |
+| Workers leasing from a queue would change 80,000 rows a second | 40,000 tasks × 2, one change to lease and one to finish and count. Leasing in batches cuts the commits, not the rows. It breaks no requirement, so it is the fallback if one leader can't keep up | assumed |
 | Second attempts are a known cure for slow tasks | *MapReduce* (Dean and Ghemawat, OSDI 2004), from memory; the paper was not opened | assumed |
 | 374 TB a day, 26 TB new, 19 days of arrivals, and 9 days of continued demand | NFR1, LLD1, LLD5: 41.5 million × 2.5 Mbps × 86,400 s ÷ 8 ÷ 3,000; × 7%; 500 ÷ 26.1 = 19.1; a piece stays from first play to last play plus ten days, so 19.1 − 10 | assumed |
 | EC1 adds 333 streams, about 1%, to a site's 28,000 | EC1, NFR1, LLD1: 1,000,000 ÷ 3,000; 83 million ÷ 3,000 = 27,700 | inferred |
@@ -429,7 +466,10 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 | 23 EB, 40 EB coded, 69 EB as three copies | NFR1: 57 billion × 405 MB, × 21/12, × 3 | assumed |
 | A lost zone leaves 14 of 21 fragments, 12 needed | 7 fragments a zone | inferred |
 | A feed can prove what it has delivered | CockroachDB docs, changefeed messages, https://raw.githubusercontent.com/cockroachdb/docs/main/src/current/v25.2/changefeed-messages.md, read 12/30/26: a resolved timestamp "guarantees that no previously unseen rows with an earlier update timestamp will be emitted"; the default checkpoint is 30 s and can be lowered | observed |
-| New plays stop within 30 s of a confirmed withdrawal, running ones within 4.5 minutes | at most 30 s of lag in the third copy, plus a 4-minute grant counted from the request; servers' clocks in the region agree within 1 s (assumed) | inferred |
+| New plays stop within 30 s of a confirmed withdrawal, running ones within 4.5 minutes, what a player has fetched included | at most 30 s of lag in the third copy, plus a 4-minute grant counted from the site's request; servers' clocks in the region agree within 1 s (assumed). The site sends the seconds left and the player counts them from its own request, so its end is never later than the site's by more than the difference in clock speed. A player altered to ignore this can also record the picture, and DRM is out of scope | inferred |
+| A viewer offline for under 2 minutes isn't stopped | a grant is renewed with 2 minutes left, and the player hears of it with the next piece, or by asking | inferred |
+| A saved withdrawal is neither lost nor undone | the object store confirms it in every live zone. The job that applies it reads the row's version, checks that the object is still there, writes only if the version hasn't moved, and removes the object last. Making a video public looks for the object first and applies it the same way, which raises `setting_version`, so the older request gets `409`. A withdrawal already in the catalog, after a commit whose answer was lost, changes nothing when applied again. A saved block keeps its `sequence`, so a later allow stands | inferred |
+| A bad release alone fails no file | a file fails only if the previous build, which served before it, fails on it too. One channel's 50,000 broken files fail on both builds, so they fail as EC5 says and count as one channel towards the rollback | inferred |
 | Any two copies include one that knows of a confirmed withdrawal | 2 written + 2 read > 3 copies | inferred |
 | EC4's hour can't run over | `as_of` is never later than the outage's start, and every grant ends by `as_of` + 1 hour | inferred |
 | 972,000 lookups a second, 650,000 on one copy in EC4 | NFR1: 280,000 + 83 million ÷ 120 s; two of three copies asked for each. With a zone lost it is 972,000 ÷ 2 = 486,000 | assumed |
@@ -440,18 +480,26 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 | A part's name is written once, so a second, different part gets `409` | the store must refuse to create a name that exists. S3's page above says the later of two PUTs wins by default; its create-only-if-absent option is from memory | assumed |
 | 34,000 videos are in progress when a leader dies | a third simulation at 1/20 scale: 500,000 cores never idle, tasks in due order, low quality at NFR1's peak and at twice it, 1% of tasks five times slow, 17 pieces a video on average with a long tail: at most 29,500 and 33,800 have begun and aren't published. They are the first in due order, so the new leader finds them at the front of the two due indexes | assumed |
 | A new leader has listed them in about 19 s, inside NFR4's minute | 15 s to elect + 34,000 ÷ 10,000 a second = 3.4 s. A list call returns up to 1,000 names and an average video has 90, so one call each; a 12-hour video has 21,600, 22 calls. The 10,000 a second is a guess, measure in Task 3. A video missed by the listing costs repeated work, not a wrong version | assumed |
-| Overwritten keys are gone within 29 days of a delete | 9 days until stores purge old rows + 20 days for a backup taken just before, inside FR5's 30 | inferred |
+| Overwritten keys are gone within 23 days of a delete | 9 days until stores purge old rows + 14 days for a backup taken just before, a week inside FR5's 30; the staff engineer's choice at checkpoint 2 | inferred |
 | A renewal has 2 minutes to succeed | 4 − 2 minutes, against NFR4's 1 minute to recover from a zone loss | inferred |
 | 57 TB outgrows one server | 57 billion × 1 KB; the row size is none yet, measure after Task 3 | assumed |
 | CockroachDB splits tables into ranges and commits by majority | concepts/database-types.md:36, which cites its docs | inferred |
 | Numbered parts, sent in any order, each confirmed by itself | Amazon S3 docs, multipart upload, https://raw.githubusercontent.com/awsdocs/amazon-s3-userguide/main/doc_source/mpuoverview.md, read 12/30/26 | observed |
 | A client resumes by asking the server what it has | tus protocol, https://raw.githubusercontent.com/tus/tus-resumable-upload-protocol/main/protocol.md, read 12/30/26 | observed |
-| YouTube split MySQL by hand once writes outgrew one primary | Vitess history, https://raw.githubusercontent.com/vitessio/website/prod/content/en/docs/archive/18.0/overview/history.md, read 12/30/26 | observed |
+| YouTube split MySQL by hand once writes outgrew one primary | Vitess history, https://raw.githubusercontent.com/vitessio/website/prod/content/en/docs/archive/18.0/overview/history.md, read 12/30/26. It doesn't name the key; the split by channel is this design's strongest form of the rival, with the channel's part of the key inside the video ID | observed |
 | How YouTube itself splits, orders and checks its encoding work | "Warehouse-Scale Video Acceleration", ASPLOS 2021: every copy tried is blocked here, so nothing rests on it | assumed |
 
 ## Revision log
 
 - R0: first draft; deep dives Encoding and Edge Serving.
 - C1: made the four corrections. (1) The owner's setting has its own `setting_version`, raised only by the owner's changes; a visibility change, `DELETE` and a decision all return `503` pending or `200` confirmed, and a repeat gets the first one's state. A visibility repeat is known by finding the version one higher with the same setting; if the owner has since made a newer change, the repeat still gets `409`, so it can't undo that change. (2) Parts and pieces are recorded by object name and found by listing, with no catalog rows; a new leader lists 34,000 videos in 4 s after 15 s to elect (simulated count, assumed listing rate), inside NFR4's minute. The video row now shows the plan and due times that leader reads. (3) The data model shows the decision copy, its fields and its `as_of` per slice; it is a key-value store on flash, 11 TB and up to 650,000 lookups a second a copy. Such a store keeps old rows for a while, so FR5's sum now counts 9 days to purge them. (4) "Can't decide" at a renewal is retried, ever less often, until the grant ends; only "not allowed" is final; a renewal brings newly ready versions, which the player learns with its next piece. No conflict with a requirement. The replaced option (one version number per row) and the catalog rows are under the Appendix's minor rivals. To stay in budget, the schema moved from a text block to an `erDiagram`, the withdrawal got its own sequence diagram, and the Appendix's region bandwidth went, since nothing used it. Edited: Estimates (wording only), Overview (wording only), API, Data model and storage, Encoding, Edge Serving, Alternatives Considered (wording only), Failure Modes and Observability (wording only), Appendix, References, Evidence.
+- R1: a player stops at the grant's end, whatever it has fetched (R1-1); a withdrawal made with the catalog silent is saved in the object store and applied before the video can be public again, and `202` saved is told from `503` not saved (R1-2); two rivals answered, the leader's rate corrected to 40,000 tasks a second, probed and made Open Question 3 (R1-3); the probe picks versions no larger than the source (R1-4); the third try runs the previous build, in place of the 1% rule (R1-5); a Checker section and a three-state decision (R1-6). Also loop.md D2's preference: backups last 14 days, 23 in all, and a late purge alerts. To stay in budget, the encoding steps became a state diagram and the Play servers' rule a flowchart, "Cores reserved" moved to the Appendix, the modes for a slow store and a slow checker went, since Edge Serving and Checker answer them, and the copies' size stays in the Appendix only. Edited: Background, Problem Statement and Estimates (wording only), Overview (wording only), API, Data model and storage, Encoding, Checker (new), Edge Serving, Alternatives Considered, Failure Modes and Observability, Open Questions, Appendix, Evidence. changes confirmed: R1-1, R1-2, R1-4, R1-6
 
 ## Objection responses
+
+- R1-1 | accepted | Every piece now carries the seconds the grant has left. At zero the player stops, held pieces included, and it asks again before then, with `HEAD` if it needs no piece. Both ends come from one 4-minute grant, so 30 s of lag plus 4 minutes is 4.5, inside NFR5's 5. Limiting how far ahead a site serves was the other choice; it fails for a paused viewer, whose allowance keeps growing. The cost is stated: a viewer offline for 2 minutes may stop.
+- R1-2 | accepted | With the catalog silent, an API server checks the owner and the version against a decision copy, saves the withdrawal in the object store, and answers `202`. If the store fails too, or the change isn't a withdrawal, it answers `503`, not saved. Once the catalog answers, a job applies the saved ones, and making a video public applies its own first, so the owner can leave. NFR5's clock starts when two copies show it, as before.
+- R1-3 | accepted | Both rivals are in Alternatives Considered. MySQL split by channel replaces the weaker split by video; it does meet EC2, and loses on what we'd have to run. Leasing breaks no requirement either and loses on 80,000 row changes a second. The leader's rate is 40,000 a second under EC3, not 28,000; a one-thread probe over loopback did 102,000 to 122,000. That isn't a proof, so it is Open Question 3, with the fallback.
+- R1-4 | accepted | The probe picks the versions, none larger than the source. Low quality is the largest up to 360p, so 240p for a 240p source, and a source under 240p gets one version at its own size.
+- R1-5 | accepted | The 1% rule is gone. The third try runs the previous build, so a good file is saved however many fail, and one channel's broken files fail both builds and are marked failed (EC5). Rollback comes when 10 channels have needed the previous build; a channel can't cause that alone, and a needless rollback only returns to a build that worked.
+- R1-6 | accepted | The Checker section says who sends the copy and resends it, by an indexed `due_check`. `allowed` became `decision`: waiting (the owner may watch), allowed, or blocked (nobody may), in the catalog and in the decision copies.
