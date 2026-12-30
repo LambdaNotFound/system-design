@@ -158,7 +158,7 @@ A probe plans each file's versions, none larger than the source. Low quality is 
 stateDiagram-v2
     direction LR
     state "Waiting for a core" as W
-    state "Running,<br/>a second attempt after 20 s" as R
+    state "Running.<br/>Only low-quality pieces<br/>get a second attempt,<br/>after 20 s, at most<br/>a tenth of a file's" as R
     state "Done,<br/>first good attempt kept" as D
     state "Failed,<br/>and its version with it" as F
     state "Waiting for a machine set aside,<br/>where silence is a try" as A
@@ -172,13 +172,13 @@ stateDiagram-v2
     R --> F: try 3 fails too
 ```
 
-**Order.** Files are due at once, so the standard set runs oldest first, waiting at most 1.9 simulated hours (NFR2). A channel's 50,000 clips fall due ever later, on 1% of the fleet plus idle cores (EC2). EC3's 166,000 low-quality cores fit even without a zone; the standard set recovers in 18 hours.
+**Order.** The standard set runs oldest first, waiting at most 1.9 simulated hours (NFR2). A channel's 50,000 clips fall due ever later, on 1% of the fleet plus idle cores (EC2). EC3's 166,000 low-quality cores fit even without a zone; the standard set recovers in 18 hours.
 
-**The minute.** Short tasks free cores faster than low-quality work arrives (Appendix). With 1% of tasks five times slow (assumed), a second attempt after 20 s puts 99% of simulated videos at 38 s, not 67.
+**The minute.** Short tasks free cores faster than low-quality work arrives (Appendix). With 1% of tasks five times slow (assumed), a second attempt after 20 s puts 99% of simulated videos at 38 s, not 67. Standard pieces get none: hours absorb minutes.
 
 **Attempts** are published once, so late workers and leaders can't change ready versions (NFR4). A new leader, elected in 15 s, lists 34,000 videos in progress in 4 s (assumed).
 
-**Failures.** Tasks run sandboxed. The third try runs the previous build, so a bad release alone fails no file. Three fail the version, and a failed low quality the video (EC5).
+**Failures.** Tasks run sandboxed. The third try runs the previous build. Three fail the version, and a failed low quality the video (EC5).
 
 **Pros:** exact order, little state. **Cons:** a leader bug stops all encoding; joining writes everything twice.
 
@@ -204,6 +204,7 @@ sequenceDiagram
         U->>S: list the video's parts
         U-->>A: confirmed parts, send the rest
     end
+    Note over A,C: catalog silent: parts still go on, checked against two decision copies,<br/>while a new upload or a finish gets 503 and is resent ever less often
     A->>U: finish, hash of hashes<br/>(two devices can't mix files)
     U->>C: low quality due now
     U-->>A: 202
@@ -229,28 +230,28 @@ sequenceDiagram
 
 ### Checker
 
-Once low quality is ready, the leader has a worker send the checker a copy, repeating ever less often until a decision is saved (LLD3). Until then only the owner may watch; once blocked, nobody (FR3, FR5).
+Once low quality is ready, the leader has a worker send the checker a copy, repeating ever less often until a decision is saved (LLD3, FR3).
 
 ### Edge Serving
 
 **Pieces.** A hash gives each piece one server per site and one home server per zone. The first request for a missing piece fetches it; later ones join. Homes do likewise, for minutes, so EC1's million cost three store reads a piece, and each site 1% more streams. After 1 s without bytes, a site asks another home: a 2.1 s start (NFR3, Appendix).
 
-**Grants.** A site serves only under a Play server's grant: the ready versions (FR4) and the key, for 4 minutes of its own clock from asking. It renews after 2, retrying "can't decide" until the grant ends; only "not allowed" is final (NFR4). A cut-off site stops. Every piece tells the player the time left, counted from its request, asleep or not. At zero it stops, whatever it has fetched (NFR5); back online, it starts a new play from the same spot.
+**Grants.** A site serves only under a Play server's grant: the ready versions (FR4) and the key, for 4 minutes of its own clock from asking. It renews after 2, retrying "can't decide" until the grant ends; only "not allowed" is final (NFR4). A cut-off site stops. Every piece tells the player the time left, counted from its request, asleep or not. At zero it stops, whatever it has fetched (NFR5); back online, a new play resumes there.
 
-**Decision copies.** Each zone has its own, complete up to `as_of`:
+**Decision copies.** Each zone has its own, complete up to `as_of`; any fresh one decides (NFR4):
 
 ```mermaid
 flowchart LR
-    Q["Play server reads<br/>its zone's copy"] --> A{"How old is as_of?"}
+    Q["Play server reads<br/>its zone's copy, or<br/>another if that one is lost,<br/>slow or over 30 s old"] --> A{"How old is as_of?"}
     A -- "30 s or less" --> F["Owner: yes, unless blocked or deleted<br/>Others: if public and allowed (FR3)"]
-    A -- "up to 1 hour" --> S["Ask a second zone's copy too,<br/>newer row wins"]
+    A -- "every copy over 30 s,<br/>newest up to 1 hour" --> S["Ask two zones' copies,<br/>newer row wins"]
     S --> G["Public and allowed videos only,<br/>grant ends by as_of + 1 hour (EC4)"]
     A -- "older, or no second copy" --> N["Can't decide: refuse"]
 ```
 
 A change is confirmed once two of three copies show it. The third is at most 30 s behind, so running plays stop within 4.5 minutes (NFR5). Any two include one that knows. A spare Play fleet, one release behind, covers bad ones.
 
-**Catalog silent.** A withdrawal, checked against two decision copies, is saved in the object store. Once the catalog answers, before the video can go public, saved privates and deletes are always applied, blocks by `sequence`; other changes get `503` (EC4).
+**Catalog silent.** Started uploads still take parts, and withdrawals are saved in the object store, checked against two decision copies. Once the catalog answers, before the video can go public, saved privates and deletes are always applied, blocks by `sequence`. Starting, finishing and publishing get `503` until then; apps resend (FR1, EC4).
 
 **Delete** erases the key. Stores purge old rows in 9 days, backups last 14 and failed key disks are shredded, so leftovers are unreadable a week early (FR5).
 
@@ -367,8 +368,8 @@ sequenceDiagram
 Three modes matter:
 
 - **A zone is lost.** Standard work waits up to 7.8 hours, recovering 7 after its return.
-- **The catalog goes silent.** EC4's rule applies. With one copy left, plays stop: a gap.
-- **A bad encoder build fails good files.** The third try saves them, late; 10 channels needing it triggers a rollback.
+- **The catalog goes silent.** EC4's rule applies. An hour's low-quality backlog clears in 20 minutes. With one copy left, plays stop: a gap.
+- **A bad encoder build fails good files.** The third try saves them, late; 10 channels saved so in an hour trigger a rollback.
 
 Metrics that track:
 
@@ -377,7 +378,7 @@ Metrics that track:
 
 ## Open Questions
 
-1. **Is it 8 core-hours?** Current design: assumed. Above 8.8 NFR2 breaks; above 12.1, the backlog never clears.
+1. **Is it 8 core-hours?** Current design: assumed. Above 8.8 NFR2 breaks.
 2. **Do sites reach 90%?** Current design: assumed, if pieces stay in demand under 9 days. Past 10% missed, homes send lower qualities.
 3. **Can one leader hand out 40,000 tasks a second (EC3)?** Current design: assumed; a loopback test did 100,000. If not, leaders split videos and cores.
 4. **Does the checker erase deleted videos in 30 days?** Current design: assumed, or FR5 breaks.
@@ -459,7 +460,9 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 | After EC3's surge the standard set recovers in 18 hours | fluid simulation, 920 uploads/s for 3 hours at every hour of the day: 17.3 h at worst | assumed |
 | A lost zone: waits up to 7.8 hours, recovering 7 after the return | fluid simulation at 333,333 cores, returning at every hour of the day: 7.83 h and 6.5 h; 13 h if 5% of the fleet is overhead | assumed |
 | Reserving 166,000 cores leaves a 5.1-hour wait | fluid simulation, 334,400 cores for the standard set | assumed |
-| 99% of videos in 38 s with second attempts, 67 s without | task simulation: 37.4 s and 66.6 s at peak; 37.7 s and 67.0 s with EC3's surge and a zone lost; the 1% of slow tasks is a guess | assumed |
+| 99% of videos in 38 s with second attempts, 67 s without | task simulation, second attempts for low-quality pieces only, at most a tenth of a file's pieces, rounded up: 37.0 to 37.1 s at peak, 38.2 to 38.6 s with EC3's surge and a zone lost, over three seeds; without the tenth, 36.9 to 38.8 s; without second attempts, 66.6 and 67.0 s. The 1% of slow tasks is a guess | assumed |
+| Second attempts can't break the 8.8 core-hours | a tenth of a file's low-quality pieces, rounded up, is 13% of all of them in the task simulation's mix of lengths, so at most 0.13 of the 1 core-hour, 8.13 in all, even if every low-quality piece runs past 20 s. The limit is per file, so one channel's heavy files can't use up another's second attempts | assumed |
+| Standard pieces need no second attempt | the Appendix: a 1080p piece five times slow takes 36 × 5 = 180 s, against the 1.1 hours between the longest wait and NFR2's 3. If LLD2's 8 leaves such slow tasks out, the uncured 1% makes it 1.03 + 7 × 1.04 = 8.31 core-hours, and the fluid simulation's longest wait 2.3 hours. Repeating every 1080p piece would make 9.6 and 4.1 hours | assumed |
 | EC3 needs about 40,000 tasks a second | EC3, LLD2, the Appendix's rates: 165,600 cores ÷ 10 s = 16,560, and 334,400 ÷ 17.5 s = 19,100; with 920 probes, 1,980 joins (920 low, 265 videos × 4 standard), 920 audio tasks and 920 sends to the checker, 40,400. | assumed |
 | One leader can keep up with that | a throwaway C probe run 12/30/26, not kept in the repository: one thread, 2.4 million queued videos in two heaps by due time, 500 loopback TCP connections, one message in and one out per task; 102,000 to 122,000 tasks a second in three runs on a shared 4-CPU machine. It leaves out real networks, catalog writes and 5,000 machines' connections; measure in Task 1 | assumed |
 | Workers leasing from a queue would change 80,000 rows a second | 40,000 tasks × 2, one change to lease and one to finish and count. Leasing in batches cuts the commits, not the rows. It breaks no requirement, so it is the fallback if one leader can't keep up | assumed |
@@ -480,10 +483,16 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 | "Always applied" can't undo a public accepted after recovery | the danger is a job that read the saved private, stalled, and writes after another server has applied it, removed it and taken a new public. So the job reads the row, then checks that the object is still there, and commits only if `setting_version` hasn't moved, or starts again. An object that is gone was applied already and is skipped | inferred |
 | An app isn't refused because of its own lost answer | public on 5 commits as 6 and its answer is lost. A private carrying 5 would get `409`, from the two decision copies or from the catalog; with the count of unanswered changes it carries 6 and is taken. A repeat isn't counted: it carries what the first one did. A private that finds the video already private is answered as made, whatever version it carries, and one that would get `409` first has the video's saved withdrawals applied, so a repeat after a `202` never gets `409` before a newer public is accepted | inferred |
 | A delayed old retry of a private can hide a video whose newer public wasn't confirmed yet | a confirmed public shows in one of the two copies checked, so the old retry gets `409`; an unconfirmed one may not show, and the private is then saved and applied. The owner sees the video as private in `GET /videos/{id}` and publishes again. This is the accepted cost: the mistake hides a video, never shows one | inferred |
-| A bad release alone fails no file | a file fails only if the previous build, which served before it, fails on it too. One channel's 50,000 broken files fail on both builds, so they fail as EC5 says and count as one channel towards the rollback | inferred |
+| A bad release alone fails no file | a file fails only if the previous build, which served before it, fails on it too. One channel's 50,000 broken files fail on both builds, so they fail as EC5 says and count for nothing towards the rollback | inferred |
+| Broken files never cause a rollback, and one channel can't | only a file the previous build saves on the third try counts, one per channel, from 10 channels in one hour. A broken file fails on both builds. A good file can be saved so by bad luck, two crashes in a row: at 144 million tasks an hour (40,000 a second) that reaches 10 an hour if more than 1 task in 3,800 crashes at random (10 ÷ 144 million = 7 × 10⁻⁸, its square root 2.6 × 10⁻⁴). The crash rate is none yet: measure it in Task 1 and set the 10 above it. A needless rollback returns to a build that worked | assumed |
 | Any two copies include one that knows of a confirmed withdrawal | 2 written + 2 read > 3 copies | inferred |
+| Any copy 30 s old or less decides as safely as the zone's own | a copy's `as_of` says it holds every change up to then, in whichever zone it sits. A confirmed withdrawal shows in two copies, and the one left is used alone only if at most 30 s behind, so the 30 s and 4.5 minutes above don't depend on which copy is asked. The rule works per slice, so one lost server moves only its slices' reads | inferred |
+| Losing one copy's server, or a whole copy, overloads nothing | normal load is 972,000 ÷ 3 = 324,000 a copy; with one copy gone, 972,000 ÷ 2 = 486,000, under the 650,000 a copy is sized for. Private plays go on, since a fresh copy is left; a rebuilt server decides again once its `as_of` is fresh | assumed |
+| Started uploads go on while the catalog is silent | the decision copies hold what a part needs: whose video it is, whether it is deleted, and its key; the object store refuses a second, different part. A video created too recently to show in two copies gets `503` until the catalog is back. The 8 idle days outlast the outage. Adds at most 460/s × 225 MB ÷ 1 MB × 2 lookups ÷ 3 copies = 69,000 lookups a second a copy, with every part at the smallest size | inferred |
+| A new upload, a finish and a publish can't go on | a new upload is checked against the channel's daily total, which only the catalog holds (EC2); a finish sets the due times the leader reads; a public is accepted only by the catalog, which the recovery rule for saved withdrawals rests on. `request_id` and the hash of hashes make the resent calls safe | inferred |
+| An hour's low-quality backlog clears in 20 minutes | NFR1, at the daily peak: 460/s × 3,600 = 1.66 million videos × 22 tasks (18 pieces, audio, probe, join, checker) = 36.4 million tasks, over 40,000 − 460 × 22 = 29,900 a second, the leader's rate less new arrivals: 1,220 s. By cores alone it is 12 minutes: 82,800 ÷ (500,000 − 82,800). Resent calls, spread over 10 minutes, add about 5,500 a second (1.66 million starts and as many finishes) | assumed |
 | EC4's hour can't run over | `as_of` is never later than the outage's start, and every grant ends by `as_of` + 1 hour | inferred |
-| 972,000 lookups a second, 650,000 on one copy in EC4 | NFR1: 280,000 + 83 million ÷ 120 s; two of three copies asked for each. With a zone lost it is 972,000 ÷ 2 = 486,000 | assumed |
+| 972,000 lookups a second, 650,000 on one copy in EC4 | NFR1: 280,000 + 83 million ÷ 120 s; two of three copies asked for each. With a zone lost it is 486,000, below | assumed |
 | A copy is 11 TB | NFR1: 57 billion × 200 B: about 150 for IDs, versions, key and five file names, the rest overhead; the row size is none yet, measure after Task 4 | assumed |
 | A few dozen flash servers carry one copy | RocksDB benchmarks, https://raw.githubusercontent.com/wiki/facebook/rocksdb/Performance-Benchmarks.md, read 12/30/26: 137,000 random reads a second from one 8-core server with one 300 GB flash drive and 900 million keys. 650,000 needs 5 of them; 11 TB needs 38 | inferred |
 | Parts and pieces in the catalog would add 41,000 commits a second | NFR1: 460/s × 18 pieces × 5 versions = 41,400 | assumed |
@@ -507,6 +516,7 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 - R1: a player stops at the grant's end, whatever it has fetched (R1-1); a withdrawal made with the catalog silent is saved in the object store and applied before the video can be public again, and `202` saved is told from `503` not saved (R1-2); two rivals answered, the leader's rate corrected to 40,000 tasks a second, probed and made Open Question 3 (R1-3); the probe picks versions no larger than the source (R1-4); the third try runs the previous build, in place of the 1% rule (R1-5); a Checker section and a three-state decision (R1-6). Also loop.md D2's preference: backups last 14 days, 23 in all, and a late purge alerts. To stay in budget, the encoding steps became a state diagram and the Play servers' rule a flowchart, "Cores reserved" moved to the Appendix, the modes for a slow store and a slow checker went, since Edge Serving and Checker answer them, and the copies' size stays in the Appendix only. Edited: Background, Problem Statement and Estimates (wording only), Overview (wording only), API, Data model and storage, Encoding, Checker (new), Edge Serving, Alternatives Considered, Failure Modes and Observability, Open Questions, Appendix, Evidence. changes confirmed: R1-1, R1-2, R1-4, R1-6
 - C3: closed the three gaps. (1) A saved withdrawal's name holds the change it was, the owner's `setting_version` or the checker's `sequence`, and it is applied by the normal request's rule, so one that a newer change has overtaken is dropped; a delete always applies. Taken alone, that rule would also drop a private saved right after the same app's own public whose answer was lost, after a `202`. So the app adds its unanswered changes to the `setting_version` it read, and the API server checks two decision copies, not one. A public from the owner's other device, not yet confirmed when the private is saved, can still win; the Evidence says so. (2) The player counts the seconds left from when it sent the request, on a clock that runs while the device is asleep. (3) After a stop for being offline, or because the site was, the player starts a new play from the same spot. No conflict with a requirement. To stay in budget, the sentence on what counts as a try went, since the encoding state diagram says it. Edited: API, Data model and storage, Encoding (wording only), Edge Serving, Failure Modes and Observability (wording only), Evidence.
 - C4: changed the recovery rule. When the catalog returns, a saved private or delete is always applied, whatever `setting_version` the catalog holds; a saved block still follows the checker's `sequence`. The exception for the owner's other device is gone. Both of C3's fixes stay: the count of unanswered changes, and the check of two decision copies. The rule needs one guard the version check used to give: a stalled job must not apply a private a second time, over a public accepted after recovery, so it commits only if the saved object is still there and the setting hasn't moved since it looked. The Evidence says this, how a repeat of such a private is answered, and the accepted cost, an old retry hiding a video whose newer public wasn't confirmed. No conflict with a requirement. The replaced check is under the Appendix's minor rivals; small wording cuts there made room. Edited: Edge Serving (Catalog silent, the withdrawal diagram), Appendix, Evidence.
+- R2: second attempts are for low-quality pieces only, at most a tenth of a file's (R2-1); a zone's Play servers use any copy that is 30 s old or less, not only their own (R2-2); a rollback counts only files the previous build saved, from 10 channels in one hour (R2-3); with the catalog silent, started uploads still take parts, while new uploads, finishes and publishing get `503` and are resent, and the backlog's recovery time is stated (R2-4). To stay in budget, the Checker section's line on who may watch meanwhile went, since the decision flowchart says it, with the note on a bad release under Failures, which Failure Modes says, and Open Question 1's 12.1 core-hours, which the Evidence keeps. Edited: Encoding, Checker (wording only), Edge Serving, Failure Modes and Observability, Open Questions (wording only), Evidence. changes confirmed: R2-2, R2-4
 
 ## Objection responses
 
@@ -516,3 +526,7 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 - R1-4 | accepted | The probe picks the versions, none larger than the source. Low quality is the largest up to 360p, so 240p for a 240p source, and a source under 240p gets one version at its own size.
 - R1-5 | accepted | The 1% rule is gone. The third try runs the previous build, so a good file is saved however many fail, and one channel's broken files fail both builds and are marked failed (EC5). Rollback comes when 10 channels have needed the previous build; a channel can't cause that alone, and a needless rollback only returns to a build that worked.
 - R1-6 | accepted | The Checker section says who sends the copy and resends it, by an indexed `due_check`. `allowed` became `decision`: waiting (the owner may watch), allowed, or blocked (nobody may), in the catalog and in the decision copies.
+- R2-1 | accepted | Only low-quality pieces get a second attempt after 20 s, twice their usual 10. Standard pieces get none: one that runs five times slow costs 3 minutes, out of more than an hour to spare. Second attempts cover at most a tenth of a file's pieces, rounded up, so even if every piece ran long they add 0.13 core-hours at most, 8.13 against 8.8, and one channel's heavy files can't use up another's. Simulated again with both limits: 99% within 39 s, with EC3's surge and a zone lost.
+- R2-2 | accepted | Play servers read their own zone's copy, or another zone's when that one is lost, slow or over 30 s old, and any copy 30 s old or less decides, private plays included. EC4's branch is taken only when every copy is older. NFR5's bound doesn't change: a copy used alone is still at most 30 s behind. The other two copies carry 486,000 lookups a second each, under the 650,000 they are sized for.
+- R2-3 | accepted | The Evidence row was wrong to count broken files. Only a file the previous build saves on the third try counts, one per channel, and it takes 10 channels in one hour. Unreadable files fail on both builds and never count. Random crashes can still save a file so; the Evidence gives the rate at which they would reach 10, to measure in Task 1.
+- R2-4 | accepted | Edge Serving's "Catalog silent" now says it. Uploads already started go on taking parts, checked against two decision copies like a withdrawal. A new upload needs the channel's total, a finish the due times, and a public the catalog itself, so these get `503`; the app resends them, ever less often, and no confirmed part is lost, so for FR1 the outage is one more break. A creator who closes the app before the finish is taken sends it on the next visit, within the 8 idle days. The delay to a new upload is a real cost, stated rather than hidden. After an hour's outage the low-quality backlog clears in about 20 minutes.
