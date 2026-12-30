@@ -102,3 +102,24 @@ Unaddressed:
 - R3-1
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+12/30/26 · design-doc/youtube/design.md · Focus: the wording of R3-1 in Encoding and Edge Serving
+
+Summary: Both corrections say what EC4 says. An upload begun a minute before the catalog went silent goes on; one begun later waits, however old it has grown. The two places agree with each other and with the Evidence. Nothing else changed beyond the audited rewrite, and the design is as approved in round 3.
+
+Objections: none
+
+Closed: R3-1.
+
+Spot-checks:
+- Both wordings count the minute back from the start of the silence | EC4 as amended, Evidence row | held
+- Uploads begun later, new uploads, finishes and publishing still get `503`, and the app resends | round 3's text | held
+- Only those two sentences differ above the loop-state marker | diff with design.rewritten.md | held
+- 1,500 of 1,500 words; both scripts, 0 errors | scripts | held
+- The upload diagram draws, and its note fits | picture viewed | held
+
+Round 3's residual risks stand as written.
+
+Verdict: approve
