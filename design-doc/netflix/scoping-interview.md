@@ -362,3 +362,43 @@ Answer: "Five things nobody asked:" (12/30/26)
 > - **FR3 had lost un-pause:** a TV paused, then continued after a phone was used, would have lost its place.
 > - **FR5 had no deadline,** so a 12-hour drain would have passed.
 > - **NFR3 depends on links the design can't create,** hence LLD1's 98% (guess).
+
+## Conflict sweep
+
+### C7 to C11
+Question: Five clashes a fresh reader found, each with options and a recommendation, and seven wordings to confirm (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "C7 b; C8 to C11 agreed; four wordings corrected." (12/30/26, summed up by the lead; in full below)
+
+> **C7 (b).** Cost: urgent work at peak means cutting the site off, which is EC1. One gap: a drain begun at night can last into the evening, so EC1 now covers a site that is down for any reason.
+> **C8** Agree, plus NFR5's 1 minute: a release can fall inside the lost minute.
+> **C9** Agree, in the row.
+> **C10** Agree, "about twice" (2 × 14,000 = 28,000).
+> **C11** Agree on both. Each country's time stays open until its own release.
+>
+> **Your wordings:**
+> - FR3: corrected. "Behind" fails when someone seeks backwards; "out of date" covers both directions.
+> - NFR3: confirmed.
+> - EC1: corrected. A full site turning a player away isn't a refused Play, because the player tries the next site.
+> - EC2: confirmed, plus "in the viewer's country", since a title can be open in one country and not another.
+> - EC3: corrected. "The last yes" could be older than a later "no".
+> - EC4: yes, the hour starts when demand passes the forecast.
+> - EC5: confirmed.
+>
+> **Final rows:**
+>
+> | ID | Requirement |
+> | --- | --- |
+> | FR3 | Any device on a profile can resume a title from the position, at most 1 minute out of date, of the viewing that last started or un-paused, by the system's clock. |
+> | FR4 | The content team can submit a finished title with a release time for each country, see for each whether checked copies cover 95% of its first evening's forecast demand, change a country or its time until that release, and pull the title afterwards everywhere or by country, for good unless submitted again; a release goes ahead with fewer copies, as an exception to NFR3, but waits for one full copy at a site serving the country, as an exception to NFR5. |
+> | FR5 | An operator can drain a server or a site, which sends it no new viewers and moves the rest within 5 minutes without stopping them, and return it; a drain is refused, and the operator told, if its load wouldn't fit elsewhere at the lowest quality (assumed). |
+> | NFR1 | **Scale.** All rows hold with 50 million streams at once at 5 Mbps on average, 30,000 Play calls a second (about twice the usual peak, retries included), 30,000 hours of titles (540 TB) and 3,000 given sites, where one title can be half of a site's streams (assumed). |
+> | NFR3 | **Locality.** Across all viewers together, at least 95% of the bytes sent to players at peak come from a site inside the viewer's provider or one whose network links directly to it (assumed). |
+> | NFR4 | **Surviving a failure.** Losing any one server or site at peak moves its viewers within 10 seconds, without a stall for anyone holding 10 seconds of video. Losing control regions, even all, leaves running streams alone. After losing one, new plays start again within 1 minute, the backlog clears within another, and positions may be 2 minutes out of date; while all are lost, no play starts and new positions may be lost; both as exceptions to FR1, FR3, NFR2 and NFR5's 1 minute. |
+> | EC1 | A provider's only site is down at peak: quality drops for its viewers first, then at the sites taking over; a viewer's new play is refused, as an exception to FR1, only when no site they can use has room at the lowest quality; no other site fails under the load. |
+> | EC2 | A control region is cut off from the others: it resumes from the positions it has and keeps starting titles that were open in the viewer's country when the cut began, even if pulled since, as an exception to FR3 and NFR5, and sends players to another region for any other title. |
+> | EC3 | The entitlement service is down: if its last answer about a member's plan was "yes" and is at most 24 hours old, a play still starts, as an exception to FR1 (assumed). |
+> | EC4 | A title is far more popular than forecast: it may miss NFR3, at lower quality, for up to 1 hour after demand passes the forecast. |
+> | EC5 | A title is pulled while someone watches: that viewing may go on, pauses included, until 12 hours after its Play, and the next Play, on any device, is refused (assumed). |
+>
+> With these pasted unchanged, I sign as the persona. The user hasn't read it, and the doc should keep saying so.

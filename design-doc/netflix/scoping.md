@@ -8,6 +8,8 @@ Exit check: 12/30/26, not offered
 Covered: 12/30/26
 Decomposed: 12/30/26
 Reader test: 12/30/26
+Swept: 12/30/26
+Humanized: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -104,5 +106,12 @@ No page could be opened on 12/30/26: this environment's network blocks every hos
 | C4 | FR3, NFR4 | 1 minute against 2 after losing a region | | the exception is in NFR4 (3.4) | 12/30/26 |
 | C5 | EC2, FR1 | A cut-off region's viewers are dark for a new release | sent to another region; or dark | sent to another region (3.5) | 12/30/26 |
 | C6 | EC3, FR1 | Country came from entitlement, so an outage would have waived it | | country is where the member connects from (3.9) | 12/30/26 |
+| C7 | FR5, EC1, LLD1 | Draining a provider's only site at peak can leave no room for new plays | EC1 covers a drain; or a drain that doesn't fit is refused | refused, and EC1 covers a site that is down for any reason | 12/30/26 |
+| C8 | NFR4, FR1, NFR2, NFR5 | Plays fail during the lost minute and the backlog | | NFR4 names the exceptions | 12/30/26 |
+| C9 | NFR4, FR1, FR3 | With every region lost, no play starts and no position is kept | in the row; or the design's | in the row | 12/30/26 |
+| C10 | NFR1, NFR4 | 30,000 Play calls a second read as the normal peak leaves no room for a backlog | | about twice the usual peak | 12/30/26 |
+| C11 | FR4, NFR5 | One release time, or one for each country | | one for each country; a pulled title comes back only as a new submission | 12/30/26 |
 
 ## Humanizer
+
+12/30/26, by the lead, with no humanizer skill in the session. The rows are the staff engineer's final wording, kept as given, except that NFR4's three sentences are joined by semicolons. The Problem Statement was read again and not changed.
