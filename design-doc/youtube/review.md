@@ -30,3 +30,35 @@ Spot-checks:
 - 38 s for 99%; 28,000 tasks, 10,000 listings a second | not rerun; no source | unchecked
 
 Verdict: revise
+
+## Round 2
+
+12/30/26 · design-doc/youtube/design.md
+
+Summary: Round 1's objections are resolved: the player stops when permission ends, and a withdrawal made in an outage is saved. One flaw breaks a promise. Every encoding task gets a second attempt after 20 s, but a 1080p piece normally takes 36 s, so all run twice and the standard set misses its 3 hours. Three smaller gaps need a sentence.
+
+Derivation, from round 1; its fixes add the last line:
+- Two zones hold every confirmed part.
+- The peak needs 662,000 cores of 500,000, so the standard set waits and channels share.
+- Permission is short and signed by the control side; an outage honours every withdrawal confirmed before it.
+- Sites keep ten days of played pieces, with one fetch per missing piece.
+- A withdrawal is saved or plainly refused, and the player itself stops when permission ends.
+
+Objections:
+- R2-1 | blocking | The new state diagram gives every task a second attempt after 20 s. A 1080p piece needs 36 on one core, so each repeats: 9.6 core-hours a video-hour, past the 8.8 limit, a 4.1-hour wait (NFR2). | Tie the second attempt to the task's expected time, or limit it to low quality.
+- R2-2 | should-fix | One decision-copy server lost: its zone's Play servers fall to the "up to 1 hour" branch, public videos only, though another copy is current. Owners' private plays stop until it's rebuilt (NFR4). | Let any copy 30 s old or less decide as the zone's own would.
+- R2-3 | should-fix | Rollback fires after 10 channels need the previous build, and Evidence counts broken files that fail on both. Ten unreadable uploads soon come under any build, so every release rolls back. | Count only files the previous build saves, within a time window.
+- R2-4 | should-fix | With the catalog silent, new uploads, finishes and publishing stop too, since all commit there. The RFC says only "EC4's rule applies", and EC4 doesn't except FR1. | Say what creators get, and what resumes.
+
+Closed: R1-1 to R1-6.
+
+Spot-checks:
+- 38 s for 99%, about 65 without second attempts | own simulation | held
+- 1.9, 2.97 at 8.8, 7.8 hours | own fluid simulation | held
+- 40,400 tasks a second | recomputed | held
+- 374 TB, 26 TB, 3.6 PB, 972,000, 650,000, 40 EB | recomputed | held
+- Resolved timestamp; one fetch per entry | CockroachDB, nginx pages | held
+- 100,000 tasks on loopback, 10,000 listings a second | probe not kept; a guess | unchecked
+- Rows verbatim; scripts, 0 errors; diagrams viewed | requirement.md, scripts | held
+
+Verdict: revise
