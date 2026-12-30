@@ -12,7 +12,7 @@ People picking a place need nearby businesses, ranked and reviewed. Nothing runs
 
 ## Problem Statement
 
-Searches rank up to 20,000 matches by ratings that saves and hides keep moving, and must outlive the database taking those writes. The forcing question is how to rank from copies while every rating equals a recount.
+Searches rank up to 20,000 matches by ratings that keep moving, and must outlive the database taking writes. The forcing question is how to rank from copies while every rating equals a recount.
 
 ## Requirements
 
@@ -32,7 +32,7 @@ Searches rank up to 20,000 matches by ratings that saves and hides keep moving, 
 | --- | --- |
 | NFR1 | **Speed at scale.** At a peak of 17,400 searches, 10,400 business pages and 35 review saves a second (assumed), over 10 million businesses and 2 billion reviews, 99% of searches return within 500 ms at the server, and so do 99% of those with 20,000 matches in range and 99% of those that EC3 widens (assumed). |
 | NFR2 | **Ranking.** A 4.6 from 2,000 reviews at 500 m ranks above a 5.0 from one review at 500 m, a 3.0 from 2,000 at 100 m and, where EC3 reaches that far, a 4.7 from 2,000 at 20 km, and with all else equal a name that is exactly the words searched ranks higher (assumed). |
-| NFR3 | **Freshness.** Search and business pages show everything as it stood at some moment in the last minute, except that authors see their own review at once, and each rating and review count equals a recount at that moment. |
+| NFR3 | **Freshness.** Search and business pages show everything as it stood at some moment in the last minute, except that authors see their own review at once, or are told that it may be out of date, and each rating and review count equals a recount at that moment. |
 | NFR4 | **Durability.** Once the system confirms a change to a review or a business, that change survives the loss of any one machine or zone. |
 | NFR5 | **Availability.** If a zone is lost at peak, every call works again within 1 minute, with search back inside NFR1, and after that, or whenever saves or updates stop, search and business pages go on with old data until updates catch up, as an exception to NFR3 (assumed). |
 
@@ -53,48 +53,49 @@ Searches rank up to 20,000 matches by ratings that saves and hides keep moving, 
 
 ## Estimates
 
-- **Ranking.** A synthetic probe ran 10,266 dense searches/s on six cores, so NFR1's peak needs 17,400 ÷ 10,266 × 6 = 10.2 cores: one 16-core server. Six cover failures.
+- **Ranking.** A synthetic probe ran 10,266 dense searches/s on six cores, so NFR1 needs 17,400 ÷ 10,266 × 6 = 10.2 cores, one 16-core server. Six cover failures.
 - **Index.** 10 million × 1 KB (assumed) + 5.1 GB of lookups (probe) = 15 GB: every server holds the country.
 - **Disk.** 2 billion reviews × (1 KB + 0.14 KB in two indexes), assumed, = 2.3 TB: one 3.75 TB SSD, unsharded.
-- **Copies.** 10,400 pages/s × 25 rows ÷ the three copies a zone loss leaves = 87,000/s each, under an SSD's 200,000 (assumed): six database servers.
-- **Primary.** 49 changes/s (35 saves, 14 assumed decisions and edits) and 10,400 own-review lookups/s × 2 disk reads = 20,800/s, a tenth of its SSD: one suffices.
+- **Copies.** 10,400 pages/s × 25 rows ÷ three copies after a zone loss = 87,000/s each, under an SSD's 200,000 (assumed): six database servers.
+- **Primary.** 10,400 own-review lookups/s × 2 disk reads = 20,800/s, a tenth of its SSD, plus 35 saves and 14 other changes (assumed): one suffices.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines one PostgreSQL primary for changes and authors' own reviews; other reads use in-memory search indexes and database copies, seconds behind. NFR5's minute assumes a 45-second failover (Open Question 2).
+This RFC defines one PostgreSQL primary for changes and authors' own reviews; other reads use in-memory indexes and database copies, seconds behind. NFR5's minute assumes a 45-second failover (Open Question 2).
 
-*Diagram: three zones; apps calling search, page and write servers; the primary feeding five copies; page servers reading both; search servers polling the primary; reviews going to the checking service, decisions returning.*
+*Diagram: three zones; apps; search, page and write servers; the primary and five copies; who reads which; the checking service.*
 
-Deep dives: the Search Index (speed) and the Review Ledger (exact totals under retries).
+Deep dives: the Search Index (speed) and the Review Ledger (exact totals).
 
 ### API
 
-Writes carry a `request_id` and the `base_version` last seen, 0 for none. Repeating the latest applied request returns its result; another stale version gets `409` and the current record. The app then drops the change if the person has since made a newer one (EC1), else resends it, asking first unless that replaces its own earlier change.
+Writes carry a `request_id` and the `base_version` last seen, 0 for none. Repeating the latest request returns its result; otherwise a stale version gets `409` and the current record. The app drops the change if the person has since made a newer one (EC1), else resends it, asking first unless replacing its own earlier change.
 
-- `GET /search?lat&lng&category&open_now&q&cursor` (FR1): 20 of the best 200: name, category, rating, count, distance; `as_of`, the moment shown; how far it looked. `category` may be a staff-kept group.
-- `GET /businesses/{id}?cursor` (FR2): details, rating, count, 20 reviews by latest save, the caller's own marked if hidden.
+- `GET /search?lat&lng&category&open_now&q&cursor` (FR1): 20 of the best 200: name, category, rating, count, distance; `as_of`; how far it looked. `category` may be a staff-kept group.
+- `GET /businesses/{id}?cursor` (FR2): details, rating, count, 20 reviews by latest save, each with author and `version`; the caller's own, marked if hidden; `own_stale` if possibly outdated.
+- `GET /businesses/{id}/reviews/{author}` (FR5): one review for staff, even hidden, with `version`.
 - `PUT`, `DELETE /businesses/{id}/reviews/me` (FR3).
 - `PUT /businesses/{id}` (FR4): details and `closed`; `403` unless the owner. The app picks the ID, so a retried add finds its row (EC1).
-- `POST /decisions` (FR5): up to 500 of business, author, `version` judged, `hidden`, `decided_at`, each answered separately.
+- `POST /decisions` (FR5): up to 500 of business, author, `version` judged, `hidden`, `decided_at`, each with its own result: `400` for an unwritten `version` or a `decided_at` over 1 s ahead.
 
-Errors: `400` (also an unwritten `version`, or a `decided_at` over 1 s ahead), `404`, `503` without a primary.
+Errors: `400`, `404`, `503` without a primary.
 
 ### Data model and storage
 
-Access patterns: change a review and its totals, list newest visible reviews, find changed businesses:
+Access patterns: change a review and totals, list newest visible reviews, find changed businesses:
 
 ```text
 businesses  key: id. version, request_id (owner's changes only), star_sum,
-            star_count, changed_xid (last transaction to write it; indexed)
-reviews     key: business_id, author_id (FR3). stars, text, saved_at,
+            star_count, changed_xid (last writing transaction; indexed)
+reviews     key: business_id, author_id. stars, text, saved_at,
             version, request_id, deleted, hidden, judged_version, decided_at
             index: business_id, saved_at, author_id, if not deleted or hidden
-outbox      key: business_id, author_id, version
+outbox      key: id. business_id, author_id
 ```
 
-PostgreSQL, a relational database, commits all three together. A commit waits until another zone has the log; only a standby holding every confirmed commit is promoted (NFR4). A primary stops when its 30-second lease lapses; crashed, it rejoins as a standby.
+PostgreSQL, a relational database, commits all three together once another zone has the log; only a standby holding every confirmed commit is promoted (NFR4). A primary stops when its 30-second lease lapses; crashed, it rejoins as a standby.
 
 ### Search Index
 
@@ -110,13 +111,11 @@ Each server ranks from an immutable quadtree, a map split in four until leaves h
    (37+star_sum)/(10+star_count) - 0.1*km, +0.2 if the name is exactly the words
 ```
 
-**Order.** Ten imaginary 3.7-star reviews offset thin evidence. NFR2's reference scores 4.55, its rivals 3.77, 2.99 and 2.70.
+**Order.** Ten imaginary 3.7-star reviews offset thin evidence. NFR2's reference scores 4.55, rivals 3.77, 2.99 and 2.70.
 
-**Time.** The probe's costliest search took 7.1 ms (NFR1).
+**Freshness.** Every 5 s, in one snapshot, a server reads businesses whose `changed_xid` its last snapshot couldn't see (late commits) or exceeds all it has read (a promoted standby may reuse unconfirmed IDs). It rebuilds each one's old leaf, found by ID, and new one, then swaps the root once: a search sees one moment, at most 10 s old (NFR3), and a moved business once (FR4).
 
-**Freshness.** Every 5 s, in one snapshot, a server reads businesses whose `changed_xid` its last snapshot couldn't see, which catches late commits, or exceeds all it has read, since a promoted standby may reuse unconfirmed transactions' IDs. It rebuilds each business's old leaf, found by ID, and new one, then swaps the root once. So a search sees one moment, at most 10 s old (NFR3), and a moved business once (FR4). Starting servers load an hourly saved index.
-
-**Pros:** no network call. **Cons:** we build word matching; every server applies every change.
+**Pros:** no network call; 7.1 ms worst probed (NFR1). **Cons:** we build word matching; every server applies every change.
 
 ```mermaid
 sequenceDiagram
@@ -125,6 +124,7 @@ sequenceDiagram
     participant P as Page server
     participant C as Read copy
     participant DB as Primary
+    Note over S: on starting, load the hourly saved index
     loop every 5 s
         S->>DB: businesses changed since my last snapshot
         DB-->>S: whole rows, totals included
@@ -141,7 +141,7 @@ sequenceDiagram
     opt signed in
         P->>DB: this author's review
         DB-->>P: review, hidden or not
-        Note over P,DB: no answer in 100 ms: ask a read copy
+        Note over P,DB: no answer in 100 ms: ask a read copy, set own_stale
     end
     P-->>A: page
 ```
@@ -161,14 +161,14 @@ save:   1. Lock business; read review (absent: version 0, not hidden).
 delete: 1, 2; clear stars, text; set deleted, version+1; keep the decision
         (EC4); totals; commit.
 decide: 1; skip unless (judged_version, decided_at) is newer; store the
-        decision; totals; commit.
+        decision; totals; outbox row if this hides a later version; commit.
 ```
 
-**Last decision.** Version judged outranks `decided_at`, so a slow "show" of old text can't unhide newer, hidden text (FR5).
+**Last decision.** Version judged outranks `decided_at`, so old text's decisions never override newer text's (FR5). They cover newer text until it has one: an old "show" may briefly reveal it; an old "hide" resends it, as hidden, for its own (Open Question 4).
 
-**Mass hides.** 5,000 single hides at 5 ms (assumed) take 25 s, so a write server commits up to 500 per business together (EC2).
+**Mass hides.** 5,000 hides at 5 ms a commit (assumed) take 25 s, so up to 500 per business commit together (EC2).
 
-**Pros:** no repair job. **Cons:** 200 commits/s per business; apps handle `409`.
+**Pros:** no repair job. **Cons:** 200 commits/s per business.
 
 ```mermaid
 sequenceDiagram
@@ -185,48 +185,50 @@ sequenceDiagram
     Z-->>DB: flushed
     DB-->>W: committed
     W-->>A: 200, version
-    W->>DB: take outbox rows
-    W->>K: review, version, hidden or not
+    W->>DB: take outbox rows, read each review as it stands, skip deleted ones
+    W->>K: text, version, hidden or not
     K-->>W: received
-    W->>DB: delete outbox rows
+    W->>DB: delete the rows taken
     K->>W: POST /decisions, each naming the version judged
-    W->>DB: lock business, store newer decisions, move totals, commit
+    W->>DB: lock business, store newer decisions, move totals,<br/>outbox row if an old hide covers newer text, commit
     W-->>K: a result for each
 ```
 
 ### Pages and the outbox
 
-A page server reads a business and its reviews in one snapshot (NFR3), from copies under 30 s behind unless none is (NFR5). It caches first pages for 5 s, since reads rescan just-hidden entries (EC2). Authors' own reviews come from the primary, or a copy after 100 ms, queueing included (NFR5). A sender repeats outbox rows until accepted (FR5).
+A page server reads a business and its reviews in one snapshot (NFR3), from copies under 30 s behind unless none is (NFR5). It caches first pages for 5 s, since reads rescan just-hidden entries (EC2). Authors' own reviews come from the primary or, after 100 ms, queueing included, a copy plus `own_stale`, found or not (NFR3).
+
+A sender reads an outbox row's review, text and version together, sends until accepted (FR5), then deletes only that row, so a hide landing mid-send keeps its own.
 
 ## Alternatives Considered
 
 ### Search Index
 
-**Chosen:** The whole country in every search server's memory.
+**Chosen:** The whole country in each server's memory.
 
 - **Elasticsearch, one shard copied to every node.** Pro: mature word matching. Con: writes wait for every in-sync copy, so one slow copy ages all (NFR3).
-- **Shards by area.** Pro: smaller machines. Con: mealtimes load one city's shard, to split 15 GB.
+- **Shards by area.** Pro: smaller machines. Con: mealtimes load one city's shard.
 
 ### Review Ledger
 
 **Chosen:** Totals moved in the review's own transaction.
 
-- **An event log whose consumer adds up totals.** Pro: saves never wait on a lock. Con: totals trail reviews, so ratings miss a recount (NFR3).
-- **Latest client timestamp wins.** Pro: no versions, no `409`. Con: a slow phone clock drops a newer edit (EC1).
-- **Latest decision wins, whatever version it judged.** Pro: deciders send no version. Con: a slow "show" unhides newer text (FR5).
+- **An event log, totalled by a consumer.** Pro: saves never wait on a lock. Con: totals trail reviews (NFR3).
+- **Latest client timestamp wins.** Pro: no `409`. Con: a slow phone clock drops a newer edit (EC1).
+- **An old "hide" sends nothing.** Pro: one send per version. Con: newer text already passed stays hidden for good (FR3).
 
 ### Store
 
 **Chosen:** PostgreSQL, one primary, copies in three zones.
 
-- **CockroachDB, SQL replicated by majority vote.** Pro: it fails over in seconds, unaided. Con: its only stale read that outlives a stopped cluster covers one row, so page lists stop (NFR5).
+- **CockroachDB, SQL replicated by majority vote.** Pro: fails over in seconds. Con: its only stale read outliving a stopped cluster covers one row, stopping page lists (NFR5).
 
 ## Failure Modes and Observability
 
-Three failure modes matter:
+Three modes matter:
 
 - **A zone is lost.** Balancers drop its servers in 15 s (assumed); writes may await a promotion (NFR5).
-- **The primary is slow or down.** Copies age; just-hidden reviews stay public; authors may miss their latest save.
+- **The primary is slow or down.** Copies age; just-hidden reviews stay public (NFR5).
 - **A search server stops updating.** It leaves rotation at 45 s old, unless all are (NFR5).
 
 Metrics that track:
@@ -238,8 +240,8 @@ Metrics that track:
 
 1. **Does real data rank as fast?** Current design: assumed. At 1 µs a match, the peak needs 348 cores.
 2. **Does failover finish in 45 s?** Current design: assumed. If not, the lease shrinks.
-3. **Are deciders' clocks within a second?** Current design: assumed. If not, close decisions on one version misorder (FR5).
-4. **Will the review-checking service answer every hidden review sent?** Current design: assumed. If not, clean replacements stay hidden (EC4).
+3. **Are deciders' clocks within a second?** Current design: assumed. If not, close decisions misorder (FR5).
+4. **Will the review-checking service answer every review sent as hidden, even one it passed?** Current design: assumed. If not, clean replacements stay hidden (FR3, EC4).
 
 ## Work Breakdown
 
@@ -248,7 +250,7 @@ Metrics that track:
 | 1 | Search Index | Quadtree, score (FR1, NFR1, NFR2, EC3). | none |
 | 2 | Store | Schema, failover drill, load test (NFR4, NFR5). | none |
 | 3 | Review Ledger | Saves, decisions, outbox (FR3, FR5, EC1, EC2, EC4). | Task 2, **review-checking service** (external, API) |
-| 4 | Index feed | Polling, moves, saved files, promotion test (NFR3, NFR5). | Tasks 1, 2 |
+| 4 | Index feed | Polling, saved files, promotion test (NFR3, NFR5). | Tasks 1, 2 |
 | 5 | Pages, owners | Cache, owner changes (FR2, FR4, EC2). | Task 3 |
 
 ## Appendix
@@ -258,7 +260,6 @@ Metrics that track:
 | Search | Matches | Checked | Mean ms | Max ms |
 | --- | --- | --- | --- | --- |
 | Location only, dense | 21,301 | 27,750 | 0.41 | 2.1 |
-| Category group, dense | 4,275 | 5,575 | 0.27 | 1.0 |
 | Unknown word, widens | 0 | 0 | 0.94 | 2.8 |
 | Open now at 04:00, widens | 87 | 450,639 | 3.19 | 7.1 |
 
@@ -269,12 +270,12 @@ struct Index { root: Arc<Node>, as_of: Snapshot }  // swapped whole
 enum Node { Inner([Arc<Node>; 4]), Leaf(Leaf) }
 struct Leaf {  // over 500 only when they share one spot
     lat: Vec<f32>, lng: Vec<f32>, hours: Vec<Hours>,
-    base: Vec<f32>,             // (37+star_sum)/(10+star_count): 3.7 if none
-    name_hash: Vec<u64>,        // whole name, against the whole search
-    row: Vec<Arc<Business>>,    // what results show, and the exact totals
+    base: Vec<f32>,             // the score's first term
+    name_hash: Vec<u64>,        // whole name
+    row: Vec<Arc<Business>>,    // results and exact totals
     by_term: HashMap<Term, Vec<u16>>,
 }
-struct Feed {  // the updater's own; searches never read it
+struct Feed {  // the updater's own
     filed_at: HashMap<Uuid, (f32, f32)>,  // leads to the old leaf
     last: Snapshot, high: Xid8,
 }
@@ -291,7 +292,12 @@ SELECT * FROM businesses WHERE changed_xid > $high
 COMMIT;
 ```
 
-**Column types.** IDs `UUID`; `star_sum BIGINT`, `changed_xid XID8`, times `TIMESTAMPTZ`; business details `owner_id UUID, name TEXT, category TEXT, description TEXT, address TEXT, lat FLOAT8, lng FLOAT8, hours JSONB, time_zone TEXT, closed BOOL`.
+**Column types.** `UUID`: IDs, `owner_id`. `BIGINT`: `star_sum`. `XID8`: `changed_xid`. `TIMESTAMPTZ`: times. `TEXT`: `name, category, description, address, time_zone`. `FLOAT8`: `lat, lng`. `JSONB`: `hours`. `BOOL`: `closed`.
+
+**Minor rivals.**
+
+- Latest decision wins, whatever it judged: deciders send no version, but a slow "show" unhides newer text (FR5).
+- Own reviews from a copy, unmarked: simpler pages, but a latest save vanishes unexplained (NFR3).
 
 **Freshness, worst case.** Search: 5 s between polls + 5 s to apply (assumed) = 10 s. Pages: 30 s behind + 5 s cached = 35 s.
 
@@ -312,7 +318,7 @@ COMMIT;
 
 | Claim | Source | Label |
 | --- | --- | --- |
-| 21,000 matches ranked in 0.4 ms; 10,266 searches/s on six cores; 7.1 ms worst widened search; 0.5 ms leaf rebuild; 4.6 GB resident; one-thread build in 17 s | A 100-line Rust probe, rustc -O, run 12/29/26 on a Core i7-8700B (6 cores, 12 threads), 10 million synthetic businesses; the table is in the Appendix. It leaves out request parsing, live updates and the result rows; the code is not in the repository. This run has the corrected leaf, with the name hash. It is the lower of two runs, 10,266 and 10,360. The first draft's leaf gave 10,600 to 13,000 over four runs, so the machine's own noise is about a fifth | observed (synthetic data) |
+| 21,000 matches ranked in 0.4 ms; 10,266 searches/s on six cores; 7.1 ms worst widened search; 0.5 ms leaf rebuild; 4.6 GB resident; one-thread build in 17 s; a dense search of a category group, 4,275 matches, in 0.27 ms | A 100-line Rust probe, rustc -O, run 12/29/26 on a Core i7-8700B (6 cores, 12 threads), 10 million synthetic businesses; the table is in the Appendix. It leaves out request parsing, live updates and the result rows; the code is not in the repository. This run has the corrected leaf, with the name hash. It is the lower of two runs, 10,266 and 10,360. The first draft's leaf gave 10,600 to 13,000 over four runs, so the machine's own noise is about a fifth | observed (synthetic data) |
 | 0.5 GB to find a business by ID | the probe's map of 10 million IDs to positions: 14,680,064 slots × 33 bytes = 484 MB | observed |
 | Rebuilding both leaves of every changed business fits the 5 s allowed | 49 changes/s × 5 s × 2 leaves × 0.5 ms = 0.25 s, from the probe's leaf rebuild | inferred |
 | 17,400 dense searches/s need 10.2 cores | 17,400 ÷ (10,266 ÷ 6), from NFR1 and the probe | inferred |
@@ -330,6 +336,9 @@ COMMIT;
 | Every reused ID is above the highest `changed_xid` a search server has read | a row is readable only once its commit is confirmed, so the promoted standby has that commit, and replaying it moved the next ID past it (the rows above and below) | inferred |
 | The feed query misses no committed change, across promotions too | follows from the rows above, since each writer stores its own top-level transaction ID in the row and the row lock orders writers. A Python model of commits, aborts, promotions and polls, 20,000 random runs of 400 steps: this query missed a change in none, the first draft's (previous snapshot only) in 12,337, and in none without promotions. Not run on PostgreSQL, none here: Task 4 tests it | inferred |
 | Ranking decisions by version judged, then `decided_at`, meets FR5 in any arrival order | FR5 as amended 12/29/26; all 120 orders of five decisions on two versions end the same, on the newer version's latest | inferred |
+| A decision on an older version covers newer text only until that text has its own; the newer text may have been passed with no answer | the user's choice U4, `design-doc/yelp/loop.md` D2, and FR5 as amended | observed (a decision, not a measurement) |
+| An old "hide" that covers newer text always leads to a decision on that text, if the service answers every review sent as hidden | A Python walk of every order of three saves, three old decisions, deletes and reposts included, sends that a decision may interrupt, and answers, run 12/29/26. With no second send, 21 end states leave newer text hidden with nothing pending, the shortest being: v1 and v2 sent and passed, then a late "hide" of v1. With outbox rows keyed by business, author and version, 25 do, since the hide's row is taken for the one being sent and deleted with it. With a new row for each send, none in 194,212 states. The code is not in the repository | inferred |
+| The second sends add little load | at most one row a "hide": 10 decisions/s at peak, `design-doc/yelp/scoping.md:91`, against NFR1's 35 saves/s; EC2's burst adds at most 5,000 rows | assumed |
 | A commit waiting for a standby is still invisible and holds its locks | `xact.c:1543-1547`, https://github.com/postgres/postgres/blob/2ea5dd3ba0d7e7c01a352c0debd18e2d45341a55/src/backend/access/transam/xact.c, read 12/29/26 | observed |
 | A primary that restarts marks its waiting commits as committed, though no standby has them. So a crashed primary must rejoin only as a standby, or a search server could keep a change that a later failover drops | https://www.postgresql.org/docs/current/warm-standby.html, read 12/29/26 | observed (the rule is inferred) |
 | Copies ignore the hints that let the primary skip dead index entries, so they rescan hidden reviews until vacuum | `genam.c:107-119`, https://github.com/postgres/postgres/blob/2ea5dd3ba0d7e7c01a352c0debd18e2d45341a55/src/backend/access/index/genam.c, read 12/29/26 | observed |
@@ -347,5 +356,6 @@ COMMIT;
 
 - R0: first draft.
 - C1: revised to checkpoint 1. Requirements: FR5 as amended (U2). API: after a `409` an app resends only a change the person hasn't since replaced, and asks before overwriting another device's (U1, P1); decisions name the `version` judged and are answered one by one, with 1 s of clock drift allowed (U2, P7); search returns `as_of` and the name and category (P2, P7). Data model: `judged_version`. Search Index: no match past 40 km (P4); a moved business leaves its old leaf, found by ID, in the same swap (P2); the feed also reads every `changed_xid` above the highest it has read, which closes the gap at a promotion (P8). Review Ledger: decisions rank by version judged, then `decided_at` (U2). Pages: a 100 ms limit on the primary, then a copy (P6). Estimates: the disk with its indexes (P3), the primary with authors' own reads (P5), and the probe run again on the corrected leaf, 10.2 cores where the first draft had 8. Also both sequence diagrams, the Overview, Alternatives Considered (the latest decision winning whatever version it judged), Failure Modes, Open Questions 2 to 4, Work Breakdown (Tasks 1, 2 and 4), the Appendix (probe table, index types, feed query) and Evidence. No correction conflicts with a requirement.
+- C2: revised to checkpoint 2. Requirements: NFR3 as amended (U5). Review Ledger: an old "hide" that covers newer text writes an outbox row, so that text is sent again, as hidden, for its own decision; an old "show" may briefly reveal it (U4, P9). Data model: the outbox key is now `id` instead of business, author and version, because the walk in Evidence showed that a hide landing mid-send lost its second send under the old key (P9). API: `own_stale` on a business page (U5); author and `version` on the reviews it returns, and a new staff route that reads one review, hidden or not (P11); the two new `400` cases apply to one decision (P10). Pages and the outbox: a copy's answer sets `own_stale`, found or not (U5); the sender reads text and version together and deletes only the row it took (P12). Also both sequence diagrams, Alternatives Considered (an old "hide" sending nothing), Failure Modes, Open Question 4 and Evidence. Moved to the Appendix as minor rivals, for the word budget: the latest decision winning whatever it judged, and authors' own reviews from a copy, unmarked. Cut or tightened for the same budget, with no change of meaning: Problem Statement, Estimates, the Overview and its diagram brief, the PostgreSQL paragraph, the Search Index (the hourly saved index is now only in its diagram and Task 4), Mass hides, Open Question 3, Work Breakdown (Task 4), and the Appendix (one probe row, now in Evidence; the column types regrouped). No correction conflicts with a requirement.
 
 ## Objection responses
