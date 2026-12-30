@@ -115,3 +115,50 @@ Spot-checks:
 - Requirement rows, word counts, scripts, five of seven diagrams viewed | run | held
 
 Verdict: revise
+
+## Round 4
+
+12/30/26 · design-doc/whatnot/design.md
+
+Summary: Both round 3 objections are closed, nothing blocking is open, and the design is approved with risks.
+A seller's app that falls silent for 6 s now stops the clock, and a false alarm costs seconds, not the auction.
+The cancellation figure now covers the whole stop, and the staff engineer accepted it.
+One wording gap remains: a sale just after an unnoticed video drop is a known limit that the RFC's body doesn't state.
+
+Derivation (carried forward, unchanged):
+
+- One owner per auction judges in arrival order, commits, then answers.
+- The store refuses a replaced owner; stops outlive the machine.
+- Gateways push the latest versioned state, without the secret maximum.
+- Bounded queues refuse the newest; shows are isolated.
+
+Closed: R3-1 and R3-2, resolved.
+
+Objections:
+
+R4-1 | nit | An auction ending within 6 s of an undetected drop can still sell (EC1). Only Evidence says so; Failure Modes names a wrong app as the sole blind gap. D9 ordered the move. | State this limit in Failure Modes, within the word budget.
+
+Spot-checks:
+
+- 61% and 11% cancelled | own model, 62.3% and 10.4%; author's script, 60.5% and 10.9% | held
+- No rule waiting for the provider gets under 1% | recomputed, 2.5% and 5.9% | held
+- Silence stops the clock 5 to 6 s after signal is lost, outlasting a gateway change | recomputed | held
+- A silent app with healthy video pauses about 7 s, 16 at worst, never cancelled | author's script rerun | held
+- A page never resumes a show whose phone is gone | own model, 0 of 15,000 | held
+- New owner resumes on fresh word within NFR4 | walked through, 6 s; 21 s after a zone loss | held
+- 5 calls/s limit | AWS page, blocked here | unchecked
+- Requirement rows, word counts, scripts, changed diagrams viewed | run | held
+
+Residual risks:
+
+- Healthy auctions cancelled when drops run long | more than 1% of healthy stops end cancelled once live; then amend EC1's 60 s (D9).
+- A sale nobody could see | the video drops unnoticed in an auction's last 6 s.
+- Bidding goes on blind | the app wrongly says up while the provider's event or pages are lost.
+- Stops last longer and cancel more | Task 2 finds listing slower than 200 ms a call, or impossible.
+- Recovery times are simulated, not measured | Task 2's takeover or Task 4's zone drill misses NFR4 or NFR5.
+
+Unaddressed:
+
+- R4-1
+
+Verdict: approve-with-risks
