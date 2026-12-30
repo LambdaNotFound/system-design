@@ -74,3 +74,45 @@ Spot-checks:
 - Commit quorum across zones | page not read | unchecked, labeled assumed
 
 Verdict: revise
+
+## Round 3
+
+12/30/26 · design-doc/chatgpt/design.md
+
+Summary: The design holds, and round 2's three objections are closed. A live Reply Owner now commits even when idle, and a claimer counts only good reads and looks twice, so a DynamoDB pause no longer deposes everyone at once. Reconnecting devices learn of cuts and deletions by connecting first, then reloading. One overclaim in Failure Modes remains, and three measurements the design already asks for.
+
+Derivation, standing from round 2, unchanged:
+
+- Text is in two zones before it is shown; one fenced owner orders each conversation.
+- Endings, checks and shown text are separate offsets.
+- Admission is fenced, reserves token work on working servers, paid first.
+
+Closed: R2-1, R2-2, R2-3, all resolved. Regressions in round 1's fixes: none.
+
+Objections:
+
+- R3-1 | nit | Failure Modes says "live owners keep their shards" when DynamoDB slows or stops. Evidence says up to 64 of 256 lose theirs if only journal writes fail. Checkpoint 5 asked for the exception too. | Name the exception, or drop the clause; the body is at 1,500 words exactly.
+
+Spot-checks:
+
+- Pauses of 2 to 20 s depose no live owner; 64 of 256 when only journal writes fail | author's claim model, rerun | held
+- Write-once keeps shown text exact through late writes and dropped claims | my own model, 20,000 runs | held, 0 bad
+- Zone and leader lost: 109,000 replies, 99% within 29 s | author's simulation, rerun | held
+- The same with a 20 s pause at its worst moment, 51.4 s | same, rerun | held
+- Late reports added to that pause, which nobody had run | same, extended | 54.8 s if 10 s late, 66.2 s if 20 s late
+- Reload after losing a zone's API servers, 940 reads a second a shard | recomputed | held
+- Requirement rows, both scripts, the two changed drawings | run and looked at | held
+- Commit quorum across zones | page not read | unchecked, labeled assumed
+
+Residual risks:
+
+- Model servers slower than DeepSeek's, or fewer cache hits | Open Question 1's load test; the fleet can't carry the peak (NFR1).
+- Commits over 50 ms at p99, or a pause over 20 s after a zone loss | Open Question 2's measurement; gaps pass 200 ms, or recovery passes NFR4's minute.
+- A 20 s pause, then dead owners' shards reporting 20 s late | both in one zone loss; 99% takes about 66 s (NFR4).
+- The checker can't take 213,000 partial replies a second | its owners' answer to Open Question 3; all sends stop (EC3).
+
+Unaddressed:
+
+- R3-1
+
+Verdict: approve-with-risks
