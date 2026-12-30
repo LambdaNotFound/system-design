@@ -110,7 +110,7 @@ hand over: once a follower is caught up, put "handed over", stop;
         it claims at once.
 ```
 
-Each index is written once, so a deposed owner's next commit fails, and what it held was never shown. An owner 1 s past its last commit answers nothing, so nobody reads stale text.
+Each index is written once, so a deposed owner's next commit fails; what it held was never shown. An owner 1 s past its last commit answers nothing, so nobody reads stale text.
 
 ```mermaid
 sequenceDiagram
@@ -156,7 +156,7 @@ sequenceDiagram
 
 **Checking.** Until `checked_to` reaches `shown_to`, sends are refused (EC2). Once unchecked text is 2 s old, `shown_to` waits for it (EC3).
 
-**Moving.** When tokens are 3 s overdue, the owner starts a new attempt elsewhere and closes the old stream, so its words reach nobody (EC5).
+**Moving.** When tokens are 3 s overdue, the owner starts a new attempt elsewhere from the text so far and closes the old stream, so its words reach nobody (EC5).
 
 ```mermaid
 sequenceDiagram
@@ -188,7 +188,7 @@ sequenceDiagram
     N-->>D: text
 ```
 
-**Deploys** hand over a shard a second while load is under 0.1 s, so never at the peak: simulated uncached, 99% of replies restart within 1 s and 0.01% of sends are refused (NFR3).
+**Deploys** hand over a shard a second while load is under 0.1 s, never at the peak: simulated uncached, 99% of replies restart within 1 s, 0.01% of sends refused (NFR3).
 
 **Pros:** no consensus code. **Cons:** text shows in 100 ms batches plus a commit, inside NFR2's 200; a dead owner pauses its people 6 s.
 
@@ -199,8 +199,8 @@ One leader tracks running replies and unread prompt tokens on the fixed fleet (L
 ```text
 speed: 32,200×(1-running/592)    tokens/s read
 wait:  unread/speed
-pool:  servers whose last one-token probe, sent every second,
-       was answered within wait+1s
+pool:  servers answering a one-token probe every second
+       within wait+1s
 load:  pool's unread/speed, counting moved replies not yet placed
 
 1. Moved replies take free room first.
@@ -210,9 +210,9 @@ load:  pool's unread/speed, counting moved replies not yet placed
    else the least wait; none above 562 replies.
 ```
 
-**Pool.** With no server left, sends are refused at once and moved replies wait (EC1).
+**Pool.** With no server left, sends are refused and moved replies wait (EC1).
 
-**Takeover** takes 7 s (NFR4), none in a deploy:
+**Takeover** takes 7 s (NFR4), none in a deploy. By then the new leader grants with whatever has been reported, counting each silent shard as the average of those heard, spread evenly over the pool, until its real state arrives:
 
 ```mermaid
 sequenceDiagram
@@ -231,20 +231,22 @@ sequenceDiagram
     D-->>S: written
     S->>O: epoch 6, send your full state
     O-->>S: replies, unread tokens, moves waiting
-    Note over O: from here, ignores epoch 5
+    Note over O: having answered, ignores epoch 5
+    Note over S: 7 s, so shards still silent count at the average
     S->>O: grants, epoch 6
+    O-->>S: a late shard's state, replacing its estimate
     Note over A: wakes
     A--xO: late grant, epoch 5, ignored
     A--xD: renewal fails, so it becomes a standby
 ```
 
-**Any mix.** Simulated (Appendix), nothing is refused at 90% of capacity; at twice that, over 90% is accepted and no paid send refused (NFR3).
+**Any mix.** Simulated, nothing is refused at 90% of capacity; at twice that, over 90% is accepted, no paid send refused (NFR3).
 
 **First word in 1.7 s** (Appendix). The owner asks before and after the safety check (LLD3); undecided at 0.8 s, it refuses as busy (NFR2).
 
 **Draining.** A drained server empties in 4,000/25=160 s; the next waits for load under 0.1 s (FR5).
 
-**Pros:** one exact view. **Cons:** its failure stops sends.
+**Pros:** one view. **Cons:** its failure stops sends.
 
 ### Prompts, limits, deletion
 
@@ -258,8 +260,7 @@ Past 32,000 tokens, `reads_from` jumps until 24,000 remain, so later prompts kee
 
 - **Redis Streams, an in-memory log per reply.** Pro: resuming by ID built in. Con: asynchronous replication: a failover can lose shown text (NFR4).
 - **Each reply's writer appends to its own row.** Pro: a dead writer pauses only its replies. Con: 2.1 million writes a second, at 38 times the cost; slower batches break NFR2's 200 ms.
-- **Our own Raft group per shard.** Pro: faster commits and takeovers. Con: a second replicated store to run, whose speed batching hides.
-- **Cassandra, self-run.** Pro: any cloud. Con: a replica down past the deletion grace period revives deleted text (FR4).
+- **Our own Raft group per shard.** Pro: faster commits and takeovers. Con: a second store to run, whose speed batching hides.
 
 ### Dispatcher
 
@@ -273,7 +274,7 @@ Past 32,000 tokens, `reads_from` jumps until 24,000 remain, so later prompts kee
 Three modes matter:
 
 - **A model server dies or slows.** It leaves the pool in 3 s; its 300 replies move in 4.
-- **A zone is lost.** After 7 s of claims, 92,000 replies restart: simulated, 99% within 25 s, when sends return (NFR4).
+- **A zone is lost.** After the dispatcher's 7 s takeover, 92,000 replies restart: simulated, 99% within 25 s, when sends return (NFR4).
 - **DynamoDB slows or stops.** Text pauses; sends are refused within 1 s.
 
 Metrics that track:
@@ -282,7 +283,7 @@ Metrics that track:
 
 ## Open Questions
 
-1. **Do model servers reach DeepSeek's speeds, reading while writing, and 56.3% cache hits?** Current design: assumed. If not, limits change and the fleet grows.
+1. **Do model servers reach DeepSeek's speeds, reading while writing, and 56.3% cache hits?** Current design: assumed. If not, the fleet grows.
 2. **Do 99% of commits take under 50 ms, and zone losses pause them under 20 s?** Current design: assumed. If not, Raft wins.
 3. **Can the checker take 213,000 partial replies a second, and erase them within 30 days?** Current design: assumed, beyond LLD3. If not, EC2 or FR4 fails.
 
@@ -331,8 +332,7 @@ enum State {
 | Case | Sent/s | Accepted/s | Paid refused | Read p99, up to 8,000 tokens |
 | --- | --- | --- | --- | --- |
 | Peak | 12,000 | 12,000 | 0 | 0.54 s |
-| Twice, 5% paid | 24,000 | 12,800 | 0 | 0.56 s |
-| Twice, 50% paid | 24,000 | 12,800 | 0 | 0.56 s |
+| Twice, 5% or 50% paid | 24,000 | 12,800 | 0 | 0.56 s |
 | 1,600-token replies, 90% | 4,800 | 4,800 | 0 | 0.64 s |
 | 1,600-token replies, twice | 10,700 | 5,000 | 0 | 0.70 s |
 | No cache, 90% | 7,300 | 7,300 | 0 | 0.31 s |
@@ -341,7 +341,7 @@ enum State {
 
 **First word.** Decide 0.8 s, commit 0.1, read 0.7 (3 above 8,000 tokens), show 0.1.
 
-**Minor rival.** Limiting each server's wait, not fleet load: caches are lost, and 8,000/s accepted at twice the peak.
+**Minor rivals.** Limiting each server's wait, not fleet load: caches are lost, and 8,000/s accepted at twice the peak. Self-run Cassandra, for any cloud: a replica down too long revives deleted text (FR4).
 
 ## References
 
@@ -382,11 +382,13 @@ enum State {
 | Dispatcher results: every simulation number in the body and Appendix | own simulation, 5 ms steps, 722 servers; prompts lognormal (sigma 1.0, capped 32,000), replies lognormal (sigma 0.8, capped 4,000), arrivals Poisson; a server reads its queue in order at `speed` and writes 25 tokens/s a reply; 100 s warm-up, then 120 s | observed on the model, whose inputs are assumed |
 | Limiting each server's wait (free 0.3 s, paid 0.7 s, spill at 0.15 s) accepted 8,050/s at twice the peak, half paid, with 1.6% cache hits and 33% of paid refused | the same simulation; other thresholds gave 7,900 to 8,050 | observed on the model |
 | Shared reports: 48 routers, each with its own grants added to a 250 ms old view, last server first, else the better of two random: 2.8% of paid refused at twice the peak, half paid; at 1 s, 36% | the same simulation | observed on the model |
-| Zone loss: 92,463 replies restart, 64,592 whose model server died and 27,871 on surviving servers whose owner died. Dispatcher leader lost too, so nothing is placed for 7 s: 99% by 23.8 s, sends back in the 24th second, then 8,590/s; at twice the peak, half paid, 25.3 s. Leader alive and dead servers still in the pool for 3 s: 3,000 sends and moves go to them and move again, 99% by 22.0 s, 24.2 s at twice the peak | the same simulation, rerun for round 1 with dead servers staying in the pool until their probes are late, which earlier runs left out; NFR1: 192,000 ÷ 3 = 64,000, and 128,000 ÷ 3 = 42,700 less those that end within 6 s | observed on the model |
-| A zone's recovery stays inside NFR4's minute | 25.3 s + a commit pause under 20 s (Open Question 2) = 45 s | inferred from assumed inputs |
+| Zone loss: 92,463 replies restart, 64,592 whose model server died and 27,871 on surviving servers whose owner died. Dispatcher leader lost too, every shard reporting by 7 s, so nothing is placed until then: 99% by 23.8 s, sends back in the 24th second, then 8,590/s; at twice the peak, half paid, 25.3 s. Leader alive and dead servers still in the pool for 3 s: 3,000 sends and moves go to them and move again, 99% by 22.0 s, 24.2 s at twice the peak | the same simulation, rerun for round 1 with dead servers staying in the pool until their probes are late, which earlier runs left out; NFR1: 192,000 ÷ 3 = 64,000, and 128,000 ÷ 3 = 42,700 less those that end within 6 s | observed on the model |
+| Zone and leader lost together, with some shards silent when the new leader grants at 7 s: the dead owners' 85 shards reporting at 8, 12 or 17 s, or spread over 7 to 17 s, give 99% by 22.5 to 23.5 s, 23.7 to 24.7 s at twice the peak; all at 6 s, the same model gives 24.1 and 25.4 s, moving 93,335 and 99,228 replies; all at 27 s, 33.0 and 33.5 s. One shard that never reports moves it by 0.1 s at most. Sends start as early as 15 s when shards are late, stop again while the late shards' replies are placed, and are back for good in the 23rd to 26th second, or the 33rd to 34th if shards report at 27 s | the same simulation with 256 shards tracked by name (12/30/26). A silent shard gets no grants, so its people's sends are refused: 1 in 256 for one shard. The estimate counts running replies, unread tokens and waiting moves, and is recomputed as reports and grants arrive | observed on the model |
+| The average rule changes little against ignoring silent shards: read p99 over the run is the same within 0.02 s, and recovery within 0.2 s. What keeps NFR4's minute is granting at 7 s, not waiting for the last shard | the same runs, with each silent shard counted as holding nothing. A server's wait limit of 0.6 s and the reports' arrival bound the harm | observed on the model |
+| A zone's recovery stays inside NFR4's minute | 25.4 s + a commit pause under 20 s (Open Question 2) = 45.4 s; 53.5 s if the dead owners' shards also report only at 27 s | inferred from assumed inputs |
 | Losing 1 server refuses nothing at the peak, and 2 messages reach it before it leaves the pool, 23 at twice the peak; losing 10 at once refuses 4,900 sends, nearly all in the one second their 2,600 replies need the room | the same simulation, dead servers in the pool for 3 s | observed on the model |
 | A dead server leaves the pool in 3 s | a probe each second + 1 s allowed + a wait of at most 0.6 s = 2.6 s. A slow server's wait is wrong by at most 1 s, or it leaves | inferred |
-| A new dispatcher leader grants within 7 s | 4 s silence + 1 s polling + 2 s for the owners' state and its first probes; none yet, Task 2 measures it. The old leader stops at 3 s by its own clock, before the 4 s, and one frozen in mid-grant is refused by its epoch | assumed |
+| A new dispatcher leader grants within 7 s | 4 s silence + 1 s polling + 2 s for its first probes and whatever owners report by then, so no owner's silence delays it; none yet, Task 2 measures it. The old leader stops at 3 s by its own clock, before the 4 s, and one frozen in mid-grant is refused by its epoch | assumed |
 | Handing over 1 shard a second, nothing cached: at 10,000/s, where load is under 0.1 s, 0.01% of sends refused, no paid one, 99% of replies restarted within 0.91 s, 0.97 s at most; none refused at 8,000/s; 3.6% refused at 12,000/s, where the load rule stops it. 4 shards every 5 s, uncached, still refuse 3.4% at 10,000/s and 1.7% at 8,000/s, so the load rule alone is not enough | the same simulation, with 0.25 s assumed for the two commits, the follower's read and the cancel, and 2,200 tokens reread; 256 shards take 256 s | observed on the model, whose inputs are assumed |
 | Shown text stays a prefix of the journal through handovers mixed with freezes, wrong takeovers and lost answers | own random-interleaving model with the "handed over" entry: 0 of 20,000 runs bad over 39,000 handovers; with plain puts, 19,695 | observed on the model |
 | A retry can take a person past the limit by as many messages as failed and were then retried, not only by one | FR5 uncounts each failure, so each frees a send | inferred |
@@ -404,6 +406,7 @@ enum State {
 - R0: first draft.
 - C1: corrected as the staff engineer asked. (1) Endings: a cut overrides any; a stop or failure after `Finished` counts only with text still hidden (Ending, Checking, the `State` comments). (2) Planned handover: a "handed over" entry and a caught-up follower, 4 shards every 5 s, and a dispatcher standby warmed before a deploy (Reply Owner, Dispatcher, Metrics, Open Question 1, Work Breakdown). (3) Moved replies take free room first and load counts those waiting; the zone loss was rerun, now with lost owners: 99% and sends back at 25 s, not 18 and 20 (Dispatcher, Failure Modes, Appendix table). (4) A retry is never refused `429`, and recounts when it completes or is stopped (API, Prompts, limits, deletion). The two replaced rules went to Alternatives Considered; for room, the first-word sum and the per-server limit went to the Appendix, the PostgreSQL rival was cut and other sentences were shortened. No conflict with a requirement.
 - R1: all six accepted. Dispatcher: the pool rule and an empty pool (R1-1), the takeover and its sequence diagram (R1-2), LLD2 and LLD3 cited. Data model: the `shards` table holds a `dispatcher` row for the leader's lease (R1-2). Alternatives: a row for each reply's writer (R1-3); Cassandra moved into the Reply Owner group; two rivals from checkpoint 1, a takeover at every deploy and no sends while a moved reply waits, cut for words. References and Evidence: DynamoDB links repinned to bfe8e5e, the backup window read from botocore (R1-4). Open Question 1 names the 56.3% hit rate, and Deploys hand over 1 shard a second under 0.1 s of load, the suggestion in D2; the simulation shows the load rule alone, with 4 shards every 5 s, still refuses 3.4% uncached, so the batch shrank too (R1-5). Estimates: open connections (R1-6). Zone loss rerun with dead servers in the pool. changes confirmed: R1-2
+- C3: corrected as the staff engineer asked. Takeover: by 7 s the new leader grants with whatever has been reported; a silent shard counts as the average of those heard, spread evenly over the pool, until its real state arrives (Dispatcher, prose and sequence diagram). Rerun with the zone and the leader lost and the dead owners' shards reporting late: 99% within 25.4 s, or 33.5 s with reports at 27 s (Evidence), so the body's 25 s stands. Wording: Failure Modes names the dispatcher's 7 s takeover; **Moving** says "from the text so far" again. For words: Cassandra went from Alternatives Considered to the Appendix's minor rivals, two equal rows of the Appendix table were merged, the `pool` definition was shortened, "one exact view" became "one view", Open Question 1 lost "limits change", and a few words went from Reply Owner, Any mix, Pool and the Raft rival. No conflict with a requirement.
 
 ## Objection responses
 
