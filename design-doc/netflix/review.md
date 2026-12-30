@@ -135,3 +135,22 @@ Residual risks:
 Unaddressed: R4-1, R4-2, R4-3, R4-4.
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+12/30/26 · design-doc/netflix/design.md
+
+Summary: The corrections close all four of round 4's nits and change no mechanism. The damaged copy's cost is now stated in full: a viewing that starts on one may look worse until its next Play. Only the release time freezes, so a title that lost its sole copy can open late but never early. A refilled server takes viewers only once whole, as the diagram already showed. Round 4's residual risks stand; the 15-second one is now recorded as an accepted gap in FR4.
+
+Closed: R4-1 to R4-4, all resolved.
+
+Objections: none.
+
+Spot-checks:
+- Edits stay in the named sentences, step, diagram and three Evidence rows | diff against the audited rewrite | held
+- 148 nights, 26.7 h, 480 s, 0.15% | recomputed | held
+- 15-second gap worded as accepted, not permitted | D11 in loop.md | held
+- EC3's "yes", at most 24 hours old, cited where it is used | brief, Play diagram viewed | held
+- FR4 matches the amended row; 1,500 words; neither script reports an error | run | held
+
+Verdict: approve
