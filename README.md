@@ -13,6 +13,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 | [News Feed](design-doc/news-feed/) | Drafting | 12/29/26 | — |
 | [Distributed Cache](design-doc/distributed-cache/) | Scoped | 12/29/26 | — |
 | [Rate Limiter](design-doc/rate-limiter/) | Scoped | 12/29/26 | — |
+| [WhatsApp](design-doc/whatsapp/) | Scoped | 12/29/26 | — |
 
 **Status:** Scoping → Scoped (requirements settled) → Drafting (the design loop is running) → Reviewed (the bar-raiser approved, or you accepted what it left open) → Implemented (core mechanism built and tested)
 
