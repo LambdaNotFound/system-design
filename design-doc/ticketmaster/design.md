@@ -8,11 +8,11 @@
 
 ## Background
 
-A popular event draws about 1 million fans for 50,000 seats. Nothing runs today.
+A popular event draws about 1 million fans for 50,000 seats.
 
 ## Problem Statement
 
-Checking a seat, charging, then marking it sold lets two fans pay for it. The forcing question is how to decide each seat once while clocks, pauses, banks and a million fans compete.
+Checking a seat, charging, then marking it sold lets two fans pay for it. The forcing question is how to decide each seat once while clocks, banks and a million fans compete.
 
 ## Requirements
 
@@ -85,7 +85,7 @@ Joining needs sign-in and returns a signed pass, enough for later calls (LLD2). 
 
 ### Data model and storage
 
-Taking or counting seats, reading a fan, and finding next places or due payments stay in one event, so `event_id` leads every key:
+Taking or counting seats, reading a fan, finding next places or due payments stay in one event, so `event_id` leads every key:
 
 ```text
 events      opens_at, closes_at, seat_limit, cap, pay_share, paused_at,
@@ -103,7 +103,7 @@ attempts    key: account_id, attempt_id. seats, amount, state, fail_at,
             unique: one running per fan. index: fail_at; due_at
 ```
 
-PostgreSQL, a relational database, changes them in one transaction (NFR1), confirmed once a second zone has it (NFR5). Its clock times everything.
+PostgreSQL, a relational database, changes them in one call and transaction (NFR1), so lost servers hold no locks; it confirms once a second zone has the change (NFR5). Its clock times everything.
 
 ### Line
 
@@ -111,13 +111,13 @@ PostgreSQL, a relational database, changes them in one transaction (NFR1), confi
 
 **The draw.** The opening tick stores a random `seed` and `drawn`, the last number taken. Every server shuffles 1 to `drawn` the same way; later joins keep their number (FR1).
 
-**Places and maps.** Servers answer both from memory. Each second they copy `head`, the last place given a turn, and new `departures`; every 0.5 s, turns and unsold seats, free or held. Twelve servers: 24 reads a second (NFR4). Maps show the free seats; "sold out" appears only when none is unsold (EC3).
+**Places and maps.** Servers answer from memory. Each second they copy `last_tick`, `head`, the last place given a turn, and new `departures`; every 0.5 s, turns and unsold seats, free or held (NFR4). Maps show free seats; "sold out" waits until none is unsold (EC3). With no new `last_tick` for 40 s, longer than a failover, servers answer `503`: their zone may be cut off (NFR5).
 
 ```text
 tick(event, next_places):
-  1. Fail attempts past fail_at. One with a provider_id first needs a
-     look-up, answered or timed out, begun after both fail_at-5s and
-     ticking_since, when ticks last restarted.
+  1. Set last_tick. Fail attempts past fail_at. One with a provider_id
+     first needs a look-up, answered or timed out, begun after both
+     fail_at-5s and ticking_since, when ticks last restarted.
      Mark the oldest pay_share queued sent, due now.
   2. Paused: stop.
   3. End holds past hold_until with no running attempt (EC1), and turns past
@@ -147,7 +147,7 @@ sequenceDiagram
     S->>DB: tick: next places in order
     DB-->>S: turns started, head moved
     loop every 1 s, each server
-        S->>DB: head and new departures
+        S->>DB: last_tick, head, new departures
     end
     loop every 7 s, each page
         F->>S: GET me
@@ -178,7 +178,7 @@ step:  Each second, any server claims rows past due_at for up to 10 s and
        makes each one's next call.
 ```
 
-**No lost money (NFR2).** If a server dies, another looks the payment up and finishes from the row. Calls carry idempotency keys built on `pay_key`, our own random value per attempt, so repeats change nothing and no two attempts share a payment. The payment's ID is stored before authorizing, and only while the attempt runs, so a failure without one owes nothing. Once cancelled, an ID refuses late authorizations.
+**No lost money (NFR2).** If a server dies, another looks the payment up and finishes from the row. Calls carry idempotency keys built on `pay_key`, our random value per attempt, so repeats change nothing and no two attempts share a payment. The payment's ID is stored before authorizing, and only while the attempt runs, so a failure without one owes nothing. Once cancelled, an ID refuses late authorizations.
 
 ```mermaid
 sequenceDiagram
@@ -244,7 +244,7 @@ A pause first ends whatever has run out. Resuming moves hold clocks and unexpire
 
 ### Cells
 
-Quiet events share one, under per-event limits. Each event has a hostname per zone, which DNS points at its cell's load balancer there, so a crowd slows only itself (NFR3). Pages load from a CDN, a vendor's worldwide file caches, whichever zone is down. Each calls a random zone's hostname, and another's after 3 s unanswered.
+Quiet events share one, under per-event limits. DNS points an event's hostname for each zone at its cell's load balancer there, so crowds slow only themselves (NFR3). Pages load from a CDN and call a random zone's hostname, then another's after 3 s unanswered or, at random within 5 s, after a `503`.
 
 The control database takes payment shares back before regranting, so all stay within 600/s (LLD1). The primary stops unless lock servers in three zones renew its 20 s lease; only a standby with every confirmed commit replaces it (NFR5).
 
@@ -260,25 +260,25 @@ The control database takes payment shares back before regranting, so all stay wi
 
 **Chosen:** Seat rows in PostgreSQL, never freed while a payment runs.
 
-- **Redis holds that expire alone, extended when payment starts.** Pro: no ticks, few database writes. Con: failover can lose the hold or its extension, freeing the seats mid-payment (EC1, NFR5).
+- **Redis holds that expire alone, extended when payment starts.** Pro: no ticks, few writes. Con: failover can lose the hold or its extension, freeing the seats mid-payment (EC1, NFR5).
 
 ## Failure Modes and Observability
 
 Three modes matter:
 
-- **A zone is lost.** `503` for about 34 s; clocks run on; pages change zone, retrying at random within 5 s.
-- **The primary is slow.** Calls end at 2 s with `503`; a repeat gets the truth.
-- **A shared part is down.** Sales go on (NFR3). DNS, CDN, sign-in: newcomers wait; cached addresses and passes still work (LLD2). Callback servers: look-ups replace them. Control database: operators pause and resume by hand.
+- **A zone is lost, or cut off from the primary.** `503` for up to 34 s; clocks run on; pages recover within 53 s.
+- **The primary is slow.** Calls end at 2 s with `503`.
+- **A shared part is down.** Sales go on (NFR3). DNS, CDN, sign-in: newcomers wait; cached addresses and passes work (LLD2). Callback servers: look-ups replace them. Control database: operators pause and resume by hand.
 
 Metrics that track:
 
-- Per event: hold p99, tick time, map and line age, unused turns; attempts unanswered, or ended unsettled.
+- Per event and zone: hold p99, tick time, map and line age, unused turns; attempts unanswered or unsettled.
 
 ## Open Questions
 
 1. **Does cancelling block late authorizations?** Current design: assumed, as at Stripe. If not, repeat cancels for a day.
 2. **Do failover and ticks fit 34 s and 100 ms?** Current design: assumed. If not, smaller ticks.
-3. **Does LLD1's 600 count payments or calls?** Current design: assumed payments, each three calls. If calls, the last of 2,500 waits 625 s: contract for more, or cap turns at a third, missing NFR3.
+3. **Does LLD1's 600 count payments or calls?** Current design: assumed payments, each three calls. If calls, 2,500 take 625 s: contract for more, or cap turns at a third, missing NFR3.
 4. **Do scoping's defaults (8 seats an account) stand?** Current design: assumed. If not, settings change.
 
 ## Work Breakdown
@@ -294,9 +294,9 @@ Metrics that track:
 
 **Hold simulation (NFR4).** 500 attempts/s, 100 ms ticks: 99% within 101 ms with 5 ms commits, 118 with 20 ms.
 
-**Page age (NFR4).** Maps: 0.5 s copy + 1 s refresh + 0.3 s network (assumed) = 1.8 s. A new turn: 1 s tick + 1 s copy + 7 s polling + 0.3 s = 9.3 s. Place checks: 1 million ÷ 7 s ÷ 20,000/s = 8 servers, 12 with a spare zone; 10 million: ten times more.
+**Page age (NFR4).** Maps: 0.5 s copy, 1 s refresh, 0.3 s network (assumed): 1.8 s. A new turn: 1 s tick, 1 s copy, 7 s polling, 0.3 s: 9.3 s. Place checks: 1 million ÷ 7 s ÷ 20,000/s = 8 servers, 12 with a spare zone; 10 million: ten times more.
 
-**Failover (NFR5).** 20 s lease + 4 s to notice + 5 s to promote + 5 s to reconnect (assumed) = 34 s; + a 2 s call + a 5 s retry = 41 s for pages. If a server dies too, the last bank gets 70 - 34 - 10 = 26 s.
+**Failover (NFR5).** 20 s lease, 4 s to notice, 5 s to promote, 5 s to reconnect (assumed): 34 s. Pages add 2 s call, 5 s retry, 3 s in the lost zone: 44 s. Cut off: 1 s copy, 40 s, 7 s polling, 5 s retry: 53 s. If a server dies too, the last bank gets 70 - 34 - 10 = 26 s.
 
 **Draw (NFR5).** Places show only once a second zone has the seed.
 
@@ -313,9 +313,9 @@ An unanswered attempt is looked up after 10 s and 5 s before its deadline; look-
 
 **Minor rivals.**
 
-- CockroachDB, a SQL database over many machines: grows and fails over without cells, but one crowd slows others on its machines (NFR3).
-- Pushing turns: instant, but 5 million open connections.
-- Leaving each payment to the server that took it: no stored token, but it dies with that server (NFR5).
+- CockroachDB, a SQL database over many machines: grows and fails over without cells, but crowds share its machines (NFR3).
+- Pushing turns: instant, but 5 million connections.
+- Leaving each payment to the server that took it: no stored token, but dies with that server (NFR5).
 
 ## References
 
@@ -352,15 +352,22 @@ An unanswered attempt is looked up after 10 s and 5 s before its deadline; look-
 | Cached DNS answers outlast a DNS outage | an event's cell and its load balancers' addresses don't change during its sale, even when a zone is lost, since pages change hostname instead, so the answers can be cached for as long. The addresses must be fixed ones: a balancer can have one static address in each zone, while AWS's own balancer names are cached for only 60 s ([How Elastic Load Balancing works](https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/how-elastic-load-balancing-works.html), read 12/30/26). A fan whose resolver has no cached answer can't arrive until DNS is back | inferred |
 | A page can choose its zone | a load balancer has one address in each zone and a DNS name for each: [AWS: Network Load Balancers](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/network-load-balancers.html), read 12/30/26. With one name for all zones, "the client determines which IP address to use" ([How Elastic Load Balancing works](https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/how-elastic-load-balancing-works.html), read 12/30/26), and a page has no say in that. A page can give up on a call after a time it sets: [MDN: AbortSignal.timeout](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static), read 12/30/26. The three names follow from the event's ID and the zone, so no table is needed; the servers must allow calls from the CDN's hostname. Changing zone is safe for a hold or a Pay, whose repeats find the original (EC4) | observed |
 | The page itself can't come from the cell | the link would have one hostname, so a fan arriving while a zone is down would meet the same problem before any of our code ran. A CDN keeps copies in "multiple edge locations around the world": [What is Amazon CloudFront?](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Introduction.html), read 12/30/26. The files are the same for every event. At 200 KB a page (assumed), the 41,700 joins a second of all events (`scoping.md`, Moved out of the rows) are 8.3 GB/s, which the vendor must confirm it can carry. If the CDN is down, open pages go on and nobody new can open one | inferred |
-| Pages leave a lost zone inside NFR5's minute | 34 s of failover + 2 s for a call that began just before and ends with a `503` + 5 s until the retry = 41 s, the most `r3zone.py` saw in any of four cases of 200,000 pages each, fans who arrive during the loss included. Its pages use only the text's rule: a random zone's hostname, another after 3 s unanswered, a retry within 5 s of a `503`. With one hostname and an address the browser keeps, a third were still stuck at 60 s. A page waits 3 s because servers answer within 2, so a slow primary doesn't make pages change zone. The 3 s and 5 s are design choices; the 34 s is assumed. A third of the biggest event's pages, checking every 7 s, open 1,000,000 ÷ 3 ÷ 7 = 48,000 connections a second, 6,000 on each of 8 servers: not tested, so Task 1's load test must | assumed |
-| Callbacks need a shared address, and losing it loses no payment | an account can register up to 16 destinations, fewer than 50 cells: [Stripe: webhooks](https://docs.stripe.com/webhooks), read 12/30/26; failed deliveries are repeated for up to three days. At most 600 payments/s pass, whatever the crowd. Without callbacks, the look-ups at 10 s and at 293 s find any yes the bank gave by then, so an attempt still ends within NFR2's 5 minutes, only later. The hostnames come from the event that the payment names, so the servers keep no table; they try the next zone as pages do, and if none answers they return an error, so the provider repeats the callback | inferred |
+| Pages leave a lost zone, silent or cut off from the primary, inside NFR5's minute | silent: 34 s of failover + a 2 s call that ends in a `503` + 5 s until the retry + 3 s if that retry meets the lost zone = 44 s. Cut off: the last tick may be copied up to 1 s after the cut, servers there answer from an old copy for 40 s, a page asks within 7 s and gets a `503`, and calls another zone within 5 s = 53 s. `r4zone.py`, 6,000 pages of each kind (waiting in line, showing a map, making a call that needs the primary) over 5 runs, using only the text's rules, saw at most 43.7 s and 52.2 s, inside the two sums, whether the primary was in that zone or not. Under round 3's text a third were still there at 60 s. It has no network delay (0.3 s assumed), no load and no real servers. The 40, 3 and 5 s are design choices; the 34 s is assumed, so the result is. Task 1's drill must cut a zone off as well as kill it | assumed |
+| The rule leaves the line where it is in a healthy zone | `r4zone.py`: when the primary stops for 3, 10, 30 or 38 s and every zone is healthy, no page waiting in line or showing a map changes zone, since the limit is longer than the stop. With a 5 s limit, 87% of the line would change zone in a 10 s stop and all of it in a failover, with up to 41% of it connecting in one second. A page whose own call fails does change zone, and at random, so healthy zones trade such pages evenly. In a 3 s stop at the busiest minute of joining that is 8,300 × 3 = 25,000 of a million. In a 34 s failover it is 8,300 × 34 = 282,000, each calling again about every 3.5 s: 81,000 calls a second, 10,000 on each of 8 servers. Not tested; Task 1's load test must | assumed |
+| 40 s fits between a failover and the minute | a new tick shows up to 3 s after a failover ends (1 s to run, 1 s to be copied, and the last one seen was up to 1 s old), so the limit must be over 34 + 3 = 37 s; and 1 + limit + 7 + 5 + 0.3 must stay under 60, so at most 46 s. If Task 1's drill finds a failover of 37 to 43 s, the limit moves up with it; past 43 s NFR5 needs a faster failover. Leaving the limit at 40 with a 45 s failover makes 42% of the pages ask in the busiest second (`r4zone.py`): 420,000/s at the biggest event, over the 240,000 that 12 servers are sized for | assumed |
+| Servers must watch `last_tick`, not whether the primary answers | a primary cut off along with its zone still answers reads there until its 20 s lease ends. `r4zone.py`: counting any answered copy as fresh, a third of the pages were still there at 60 s, the last until 71.7. It can't confirm a tick, though, and an unconfirmed commit isn't visible to others: PostgreSQL waits for the standby while the transaction must "still show as running" ([xact.c](https://github.com/postgres/postgres/blob/2e2730908632ce3cc3a2427f3cae249242060402/src/backend/access/transam/xact.c#L1563-L1567), read 12/30/26). A server times the 40 s on its own clock from when it last saw the value change. Every tick sets it, also in a pause and outside opening hours, from the moment the line opens until the event's last payment is settled; after that `me` is read from the rows and the limit doesn't apply. A server that has no copy yet answers `503` | inferred |
+| How each other failure meets the rule | *Slow zone:* answers over 3 s count as unanswered; calls to the primary over 2 s end in `503`; copies over 2 s fail, and 40 s of failures is a zone cut off. Copies that take under 2 s leave places at most about 3 s older. *Control database out of reach:* the rule doesn't use it. *One server cut off, not its zone:* its pages change zone in the same way. *A zone that gets one copy through now and then* never reaches 40 s, so its waiting pages can see places up to 40 s old: the gap that is left. Line age for each zone shows it, and an operator can take that zone's servers out, which makes it a silent one. Reasoned from the text, not simulated | inferred |
+| Servers must give up on a slow call, not cancel it | a cancelled wait leaves the change "already committed locally, but might not have been replicated" ([syncrep.c](https://github.com/postgres/postgres/blob/2e2730908632ce3cc3a2427f3cae249242060402/src/backend/replication/syncrep.c#L311-L325), read 12/30/26), so others could see a hold, or a tick, that a failover then loses (NFR5). After 2 s the server answers `503` and lets the call finish or fail by itself; the repeat finds what happened. Task 1 | observed |
+| A lost server can't leave the gate locked | otherwise one server lost between two statements would block every tick, in every zone. Each change is one function call, which removes the "extra round trips between client and server" ([PL/pgSQL overview](https://www.postgresql.org/docs/current/plpgsql-overview.html)); if the caller disappears, "the backend will probably finish the query before noticing the disconnection", and an open transaction is rolled back ([Message flow, Termination](https://www.postgresql.org/docs/current/protocol-flow.html)), both read 12/30/26. `holds.py` already assumes no round trip while locks are held | observed |
+| What `me` and the tick must not get wrong in the build | an answer from memory has no owned seats, so it leaves that field out rather than sending it empty; the page reads the fan's row when it opens, and whenever its pass is for a place already left (FR1, FR4). Step 5 of the tick skips only places that someone has left or used, never numbers nobody has taken yet, or the next fan to join would get a number `head` has passed (FR2). Task 4 tests both, the second by letting the line run empty before a fan joins | inferred |
+| Callbacks need a shared address, and losing it loses no payment | an account can register up to 16 destinations, fewer than 50 cells: [Stripe: webhooks](https://docs.stripe.com/webhooks), read 12/30/26; failed deliveries are repeated for up to three days. At most 600 payments/s pass, whatever the crowd. Without callbacks, the look-ups at 10 s and at 293 s find any yes the bank gave by then, so an attempt still ends within NFR2's 5 minutes, only later. The hostnames come from the event that the payment names, so the servers keep no table; they try the next zone after a `503` or 3 s, as pages do, and if none answers they return an error, so the provider repeats the callback | inferred |
 | 11 payments/s for a big event; the last of 2,500 waits 228 s, or 107 s if the wave is spread over its 2 minutes | NFR3 and LLD1: 2,500 ÷ 11 = 227.3; 227.3 - 120 = 107.3 | assumed |
 | Payments stay within 600/s over all events | 50 big events (NFR3) × 11 = 550, and 50 for quiet events and test authorizations (one every 3 s). Each tick sends at most its event's stored `pay_share`, `last_tick` stops a second tick in a second, and the quiet events' cell counts its events' sends against one total of 50. A share is lowered in one cell before it is raised in another, so moving one never passes the total; with the control database down, shares stay as they are. With 12 for each big event nothing was left for quiet ones. That 50/s is enough for quiet events is assumed, since no row gives their load, but it is about 7 times the whole platform's average: 646 million tickets in 2025 (`scoping.md`, Evidence) ÷ 31.5 million s = 20.5 a second, ÷ 3 to an order = 6.8 payments/s | inferred |
 | The last bank gets 70 s, 60 if a server dies, 26 if the database also fails over | 298 - 228 = 70; - 10 s of claim = 60; - 34 s of failover = 26. `crash3.py`, 60 runs of 2,500 payments a case, each with one crash at a random time, saw at least 70 s with one server lost and 36 s with a zone and the primary lost, so the worst case is arithmetic, not observed. Call and bank times are inputs | assumed |
 | Any server can finish any attempt | `crash3.py`: with a server lost, every payment reached the bank. With the card token kept only by the server that took Pay, 4,668 of 150,000 never did; with nobody taking over a sent attempt, 11. With a zone lost, 1 yes of 150,000 was missed (the run was not traced). It did not run a database or a provider | observed |
 | Overdue attempts must be looked up after a failover | `crash3.py`: 60 runs with the database lost 1 to 28 s before a wave's deadline and half the banks taking 5 to 120 s. Failing them at the first tick failed 437 of 150,000 whose yes had come in time; waiting for a look-up after the ticks restart failed none. The longest attempt took 340 s, which NFR5 allows. Ticks count as restarted after 5 s without one (assumed) | observed |
 | A look-up that times out must count | `crash3.py`, 10 runs of 2,500 payments opened at a provider that then falls silent: counted, every attempt ends within 299 s; if only an answered look-up counted, none ended while the silence lasted. Look-ups begin by 294 s, time out by 297, and the tick after 298 fails the attempt | observed |
-| Looking up 5 s before the deadline, not 30, narrows the missed yes to those last seconds | a yes at 290 s whose callback is lost is found by a look-up at 293, not by one at 268. `crash3.py` with every callback and reply lost and half the banks slow: 192 of 50,000 missed, against 443 when look-ups start 30 s before and repeat every 10 s. The gap that is left needs both the reply and the callback lost | observed |
+| Looking up 5 s before the deadline, not 30, narrows the missed yes to those last seconds | a yes at 290 s whose callback is lost is found by a look-up at 293, not by one at 268. `crash3.py` with every callback and reply lost and half the banks slow: 192 of 50,000 missed, against 443 when look-ups start 30 s before and repeat every 10 s. The gap that is left needs both the reply and the callback lost. The last look-up goes out on time whoever has claimed the row: a claim lasts up to 10 s, and waiting for one could carry the attempt past NFR2's 5 minutes (Task 3) | observed |
 | Calls to a silent provider: up to 2,140/s, against 1,650 to 1,800 to a healthy one | each payment sent into silence makes 3: open, again after 10 s, again 5 s before its deadline. Sends are held to 550/s, so 1,100; the last look-up follows the time Pay was pressed, 50 × 2,500 ÷ 120 s = 1,040/s in NFR3's wave. If a whole wave pays in one second, its last look-ups fall in one second too; only unanswered payments make one. This corrects the first draft's claim of no more calls than usual | inferred |
 | 99% of hold attempts finish within 101 ms at 500/s, the slowest in 218 ms | `holds.py`, a discrete-event model of the gate, the seat locks, 64 connections, 1 ms of work, a 5 ms commit (1% take 100 ms) and a 100 ms tick every second, for 30 s. With 20 ms commits, 118 and 252 ms; at 5,000/s, 94 and 194. It tests queueing only. It did not run PostgreSQL, the network to the fan, or the size of a real tick; Task 1 must | assumed |
 | No paid order without its seat, no second paid order, no capture without a paid order, one payment for each attempt; from every state, servers alone can still pay a running attempt and settle every ended one | `pay3.py`, a breadth-first search in which a Pay can arrive at any time for any hold, and the server makes only the checks written in the `pay` sketch; every server action is computed from the stored row, and a crash loses every reply not yet stored: 535,134 states of 1 seat, 2 fans and 3 attempts, and 42,050 of one fan paying at two events with one page ID. Without the check that the hold still exists, two fans pay for one seat, and one fan pays twice, which `pay2.py` had hidden by assuming the check. The search also fails when the token or the owed captures and cancels live in one server's memory, and when a payment is authorized before its ID is stored; `pay2.py` failed when the page's ID was the provider's key. It did not test failover, several seats in a hold, the lengths of clocks, or `hold`'s refusal of a fan whose turn has ended, and it takes each database call as atomic, which the gate and the row locks must provide | observed |
@@ -393,6 +400,7 @@ An unanswered attempt is looked up after 10 s and 5 s before its deadline; look-
 - R1: revised to round 1, 1,449 words, Appendix 299. All six objections accepted (below), and with them all the notes on D2: P12 is R1-1, P13 and P14 are R1-3, P15 is R1-5. **Departure from a default in `scoping.md`:** a big event's share is 11 payments a second, not 12, because 50 × 12 uses all of LLD1's 600 and leaves quiet events none; the last of a wave paid all at once waits 228 s, not 208, and its bank gets 70 s, not 90. **Sections edited:** Estimates, Overview, API (wording), Data model and storage, Line (tick), Seat Ledger (sketch, prose, flow 2), Pauses, Cells, Alternatives, Open Questions, Appendix, Evidence. **Moved to the Appendix to make room:** the place-check servers and the 26 s left after a failover. **Dropped:** the rival of writing every place at the opening, the size of the maps, how far apart captures and cancels repeat (scoping sets no value), the simulated time to pause (in Evidence), the sentence about the model (in Evidence), and the 30-minute opening of lines from Open Question 4, which stays a default. No signed row and none of SO1 to SO6 changes. changes confirmed: R1-3, R1-5
 - R2: revised to round 2, 1,470 words, Appendix 298. Both objections accepted (below). Of the notes on D3, P17 is taken in the Evidence row on payment shares; P16 asks for no change. **Added:** how servers copy the map (Line, flow 2); each event's own hostname, load balancers for each cell and the callback servers, in place of a shared router (Cells, the diagram brief, Task 1); what happens when DNS or the callback servers are down (Failure Modes). **Sections edited:** Out of Scope (two bullets joined), Overview, API ("sold out" moved there from Line), Data model (a comment's wording), Line, Seat Ledger (wording, flow 2), Pauses (wording), Cells, Failure Modes, Open Question 3 (wording), Work Breakdown, Appendix, References, Evidence. **Moved to the Appendix:** the draw when a zone is lost. **Dropped to make room:** the minor rival of authorizing in one call (its reason is in R0) and the 1,800 calls a second (in Evidence). No default in `scoping.md`, no signed row and none of SO1 to SO6 changes. changes confirmed: R2-1, R2-2
 - R3: revised to round 3, 1,480 words, Appendix 300. Both objections accepted (below), and the notes on D4: P18 is R3-2 and P19 is R3-1; P20, step 4 of the tick now stops before `opens_at`; P21, in the Evidence row on map reads, as the note asks, not in the RFC; P22, sign-in is named in Failure Modes. **Added:** a hostname per zone, and a CDN for the page's files (Cells, flow 1, the diagram brief, Failure Modes); how long a page waits before it changes zone; the unsold seats among what servers copy, with the index they are read through (Data model, Line, flow 2); step 5 of the tick skips places no longer waiting, since a server's list can be a second old. **Corrected:** pages recover within 41 s, not 39, because a call can take 2 s to fail; the rival of pushing turns no longer says that a zone loss drops every connection. **Sections edited:** Problem Statement and Estimates (wording), Overview, API, Data model, Line, Seat Ledger (lead-in, flow 2), Cells, Alternatives (wording), Failure Modes, Open Question 4 (wording), Appendix, References, Evidence. **Dropped to make room:** the words "with no shared router" (the reason is in Evidence) and the cell's inner parts from the diagram brief (load balancers, servers, primary, standbys, lock servers), which the drawing still needs. No default in `scoping.md`, no signed row and none of SO1 to SO6 changes. changes confirmed: R3-1, R3-2
+- R4: revised to round 4, 1,490 words, Appendix 300. The objection accepted (below). **Added:** servers copy `last_tick` too and answer `503` after 40 s without a new one (Line, flow 1, step 1 of the tick, which now says that it sets `last_tick`); a `503` also makes a page change zone (Cells); the zone cut off from the primary, with its 53 s (Failure Modes, Appendix); metrics by zone. **Also added,** found while testing the rule: every change is one call to the database, so a server lost halfway can't hold the gate and stop the ticks (Data model). **Corrected:** pages leave a silent zone within 44 s, not 41, since a retry can now land on the lost zone. **The notes on D5:** P23, P24 and P25 are in the Evidence table with their tasks. P26 is left: the drawing starts from Cells and Data model, and R3's entry lists the parts the brief leaves out; the brief's words are needed for the legend. **Sections edited:** Background, Problem Statement, Data model, Line (prose, tick, flow 1), Seat Ledger (a word), Cells, Alternatives (a word), Failure Modes, Open Question 3 (wording), Appendix, Evidence. **Dropped to make room:** "Nothing runs today", what a CDN is (the reference says it) and that it works whichever zone is down (in Evidence), "a repeat gets the truth" (the API says that repeats find the original), and "Twelve servers: 24 reads a second" (in Evidence, with the servers in the Appendix). No default in `scoping.md`, no signed row and none of SO1 to SO6 changes. changes confirmed: R4-1
 
 ## Objection responses
 
@@ -414,3 +422,7 @@ An unanswered attempt is looked up after 10 s and 5 s before its deadline; look-
 
 - R3-1: accepted. Each event now has a hostname for each zone, so a page chooses a zone by the name it calls: one at random, then another after 3 s without an answer. The page's own files come from a CDN, because a fan who arrives during the loss would otherwise face the same problem with the link's hostname. The bound was rerun with only these means and is 41 s. With one hostname and an address the browser keeps, a third of the pages were still stuck after a minute, as the objection says.
 - R3-2: accepted. Servers copy every unsold seat, free or held, in place of the free ones. The map shows the free ones; the count includes both, so it reaches 0 only when the last seat is sold. The read is no larger than before at its peak.
+
+### Round 4
+
+- R4-1: accepted, both halves. A `503` now sends a page to another zone, as silence does. Servers stop answering from memory once they have seen no new `last_tick` for 40 s, and answer `503`. They watch the tick because a primary cut off along with its zone goes on answering reads but can't confirm a tick. The limit is 40 s, not a few, because in a failover every zone's copy stands still: a short limit would send a million pages from one healthy zone to another, and 40 s outlasts the 34 s. The last page is back within 53 s, inside NFR5's minute; a simulation that uses only the text's rules saw 52.2.
