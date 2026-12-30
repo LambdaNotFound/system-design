@@ -120,3 +120,94 @@ The dump that came with it, in the persona's words:
 > **Doubts**
 > - The core-hour figures are the weakest numbers and they carry the priority argument. If the fleet could cover peak, priority becomes simple. The order of work would still be right.
 > - I don't know the real edge hit rate. My default is 90% of bytes from the edge, which leaves 21 Tbps for the regional layer. That number sizes the second deep dive.
+
+## Round 1 of 3: Problem and core behavior
+
+> The restatement is right, with one addition: a video must also stop being served when it is withdrawn. The collapsed themes are fine, and so is logging the cited numbers as assumed.
+
+### 1.1
+Question: The boundary: what is out, and is there anything to add or bring back?
+Default: out are search, recommendations and feeds; live; comments, likes, subscriptions and notifications; public view counts; ads and payouts; captions, thumbnails, editing and downloads; DRM; resume position; how the checker works; codecs' insides; choosing sites; losing the region.
+Asked: 12/30/26
+Answer: "Agree with the list, nothing to bring back. View counts stay out because an exact, fraud-filtered counter is a separate write-heavy system that changes nothing about how a video is made or served. We need only a rough internal one." (12/30/26)
+
+### 1.2
+Question: What does an upload take, how long may it pause, and what limits does a file have?
+Default: any format up to a size limit, resumed from where the server had confirmed it, on any device.
+Asked: 12/30/26
+Answer: "Any common format, up to 100 GB and 12 hours of video. An unfinished upload can pause for 7 days, then it is dropped (all guesses). I correct "from any device": the promise covers the app that started the upload and still has the file. We can't cheaply prove that a second device holds the same bytes. If two do send, they still end in one video, never a mix. "Finished" is said only once every byte is safely stored." (12/30/26)
+
+### 1.3
+Question: What is promised about the first version and the later ones, and what does the owner see on the way?
+Default: a low quality first, the standard set later, and a state for each.
+Asked: 12/30/26
+Answer: "Agree: a low quality first, then the standard set, never above the source's own quality. The owner sees one state per version: waiting, ready or failed. For an unreadable file, the video is marked failed with a reason, "we can't read this file", after 3 tries. That is kept apart from "delayed on our side", which needs nothing from the owner. A file damaged in the middle fails as a whole. The cost is refusing some files we could have salvaged; the gain is that nobody gets a video with a hole in it." (12/30/26)
+
+### 1.4
+Question: Who can watch, and what kinds of visibility are there?
+Default: private to the owner, or public once the checker allows it.
+Asked: 12/30/26
+Answer: "Private or public, nothing between. With search and feeds out, "anyone with the link" is the same as public in this design: same checker, same play path. A release time is netflix's problem, so out. The owner can watch a private video before the checker answers." (12/30/26)
+
+### 1.5
+Question: What does delete or going private do to plays under way, and to the stored bytes?
+Default: new plays stop, running ones stop soon after, and the bytes go later.
+Asked: 12/30/26
+Answer: "Agree. Going private keeps the bytes and can be undone, and the checker's last answer still holds because the file hasn't changed. Delete can't be undone: every copy, the original included, is gone within 30 days (guess)." (12/30/26)
+
+### 1.6
+Question: The checker blocks a video, before or after it is public: what do the owner and viewers see?
+Default: the same as a delete for viewers; the owner is told why.
+Asked: 12/30/26
+Answer: "Agree that viewers see the same as a delete. Three additions:" (12/30/26)
+
+> - A block beats the owner's setting, and stops the owner's own playback too, since the material may be illegal to serve to anyone.
+> - The bytes stay while a video is blocked, so the checker can reverse itself. The last decision counts.
+> - The owner can still delete a blocked video.
+
+### 1.7
+Question: Can a video's file be replaced, or a published video change in any way?
+Default: no.
+Asked: 12/30/26
+Answer: "Agree: a new file is a new video. Files that never change make caching and retries much simpler. The cost is that a creator who fixes a typo loses the link." (12/30/26)
+
+### 1.8
+Question: Better versions for what gets watched: a requirement, or the design's?
+Default: the design's, unless a viewer would notice.
+Asked: 12/30/26
+Answer: "The design's own business, so no functional row. A viewer on a slow line would notice a better picture at the same speed, but nobody is promised it. What belongs in the requirements is the constraint that forces it: all encoding fits the fixed 500,000 cores. Raise that in round 2." (12/30/26)
+
+### 1.9
+Question: What does an operator do that the design would change for?
+Default: nothing beyond what is given.
+Asked: 12/30/26
+Answer: "Agree, none. The checker's block covers takedowns." (12/30/26)
+
+### 1.10
+Question: Which functions stay, at most five, and what check proves each?
+Asked: 12/30/26
+Answer: "Five functions:" (12/30/26)
+
+> - **Upload and resume.** Cut the connection at 95%, resume, and compare the stored file with the source byte for byte. Only unconfirmed bytes were sent again, and one video exists.
+> - **Versions.** Upload one file in each of several formats, plus one damaged file. The low quality becomes ready first, the rest follow, each plays from start to end at the source's length, and the damaged one shows failed with its reason.
+> - **Who can watch.** A stranger is refused a private video and an unchecked one, and can play it once it is both public and allowed. The owner can play it before that.
+> - **Play.** A stranger opens an allowed public video, seeks to any point, and quality follows the line speed among the versions ready at that moment. The same works for a video nobody has opened in a year.
+> - **Withdraw.** Delete one video, make one private and have the checker block one, each during a viewing. New plays are refused, the running ones stop, and a saved link to the bytes stops working. Deleted bytes are gone by day 30.
+
+### 1.11
+Question: The checker is down.
+Options: (a) new videos wait and the creator is told; (b) they go public and are checked afterwards.
+Asked: 12/30/26
+Answer: "(a). The cost is that a checker outage stops all new publishing. Videos already allowed keep playing." (12/30/26)
+
+### 1.12
+Question: A creator wants the full quality before anyone sees the video.
+Options: (a) public as soon as the first version is allowed; (b) the creator picks which version to wait for.
+Asked: 12/30/26
+Answer: "(a). A creator who wants full quality first uploads as private and switches to public when the state says ready. That gives most of (b) with no new function. The cost is a manual step, and early viewers of everyone else's videos see low quality." (12/30/26)
+
+### 1.13
+Question: One channel uploads 50,000 videos at once.
+Options: (a) all accepted, that channel's own videos wait; (b) refused past a limit.
+Asked: 12/30/26
+Answer: "(a), up to a limit on bytes. 50,000 clips of 3 minutes at 10 Mbps are about 11 TB, which is harmless. 50,000 files of 100 GB are 5 PB, more than the whole site's 4.5 PB a day. So a channel may upload 20 TB a day (guess), and is told before it sends anything past that. Its videos wait behind other channels' only when the fleet is busy. The cost is that a large archive takes days to move in." (12/30/26)

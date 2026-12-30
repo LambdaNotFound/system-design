@@ -125,3 +125,96 @@ The dump that came with it, in the persona's words:
 > **Left out, and why:** searching runs by arbitrary fields (a separate index, eventually consistent, no new idea); child workflows (a step that starts a run covers it); undo logic (it's user code); queries into live workflow memory; step priorities; a web console; worker autoscaling; encryption of payloads; the language libraries' insides, beyond the replay rule; region failover.
 >
 > **What I'd doubt.** Peak load and the 50 million open runs are invented. If runs average 2 steps, writes fall to 55,000 a second (11 × 5,000) and partitioning is less dramatic. The atomic advance is needed at any size, so lead with it and not with scale.
+
+## Round 1 of 3: Problem and core behavior
+
+> The restatement is right. "Waking it on time" is a promise about never early and a bounded lateness, not the exact second.
+
+### 1.1
+Question: The boundary: what is out, and is there anything to add or bring back?
+Default: out are a graph editor; placing work on machines by free CPU; calendars with holidays; searching runs by arbitrary fields; child runs; undo logic; questions to a running program's memory; step priorities; a web console; scaling workers; encrypting payloads; the language libraries' insides beyond the replay rule; losing the region.
+Asked: 12/30/26
+Answer: "Accepted. Child runs stay out because a step can start a run, using its stable key as the ID. Add to the out list: rewinding a run to an earlier point, changing a run's input after it starts, and time zones (schedules are in UTC)." (12/30/26)
+
+### 1.2
+Question: What does a start take and return, and for how long does a repeated start find the first run?
+Default: an ID the caller picks, the program's name and its input, now, later or on a schedule; a repeat gets the same run.
+Asked: 12/30/26
+Answer: "Accepted. IDs are unique per team. A repeated start gets the same run while it is open and for 7 days after it ends (guess), even if it failed. After that the ID is free. To run it again sooner, pick a new ID. The same ID with a different program or input is refused, because it is a caller's bug. A scheduled run's ID is the schedule's ID plus the scheduled time." (12/30/26)
+
+### 1.3
+Question: What may a program do, and what is it forbidden?
+Default: call steps in a row or in parallel, sleep up to a year, wait for a message; it may not read a clock, a random number or the network except through the engine.
+Asked: 12/30/26
+Answer: "Accepted, plus loops and branches, and any wait may have a time limit. The engine can't police the clock rule. It can only check that a resumed program asks for the same things in the same order, so word it as the developer's duty." (12/30/26)
+
+### 1.4
+Question: What is promised about how often a step runs, and what does the called service get to tell a repeat?
+Default: at least once, its result recorded once, with a stable key; a step marked never to retry runs at most once.
+Asked: 12/30/26
+Answer: "Accepted. Every retry of a step carries the same key. A result from an attempt the engine has given up on is refused. When a worker vanishes during a never-retry step, the program is told "outcome unknown", not "failed", because the charge may have happened." (12/30/26)
+
+### 1.5
+Question: Which time limits and retry rules does a step have, and what happens when it runs out of tries?
+Default: a time limit, a retry policy, a sign of life from long steps; the program gets the failure and decides.
+Asked: 12/30/26
+Answer: "Accepted. The time limit per attempt is mandatory. An overall limit, which includes time spent waiting for a worker, is optional. A step can also say "don't retry this error"." (12/30/26)
+
+### 1.6
+Question: Messages and cancelling: what is promised about order, repeats, and a message to a run that is ending?
+Default: kept once, in the order received, seen or refused, never swallowed.
+Asked: 12/30/26
+Answer: "Default accepted. Each message carries a sender's ID, so a resend counts once. Cancelling is a request: the program sees it and may run clean-up steps. The engine can't stop a running step. It tells the step at its next sign of life, and a step that sends none runs on. There is also a forced end for broken programs: immediate, no clean-up, later results refused." (12/30/26)
+
+### 1.7
+Question: A schedule: what happens when the last run is still going, or the engine was down at the time?
+Default: skipped; and run once late, not once for each missed time.
+Asked: 12/30/26
+Answer: "Accepted. The late run is for the latest missed time only, and is skipped if the previous run is still going. Skipped times are recorded. A schedule can be paused and deleted." (12/30/26)
+
+### 1.8
+Question: New code doesn't match a running program's past.
+Default: the run stops, says so, and goes on after a fix.
+Asked: 12/30/26
+Answer: "Accepted. The stopped run tries again by itself, less and less often, so deploying the fix is enough. To change code on purpose, the developer keeps both paths behind a named change. The first path a run takes is recorded, and it stays on that path. This costs old branches in the code until old runs end, up to a year for the longest sleepers. I prefer it to pinning runs to old workers, which would mean running old fleets for that year." (12/30/26)
+
+### 1.9
+Question: What can someone read about a run, for how long after it ends, and can they list runs?
+Default: its state and full history by ID, for 7 days.
+Asked: 12/30/26
+Answer: "Accepted, plus one list: a team's stuck runs with the reason (code doesn't match, or it keeps crashing its worker), and its queues with work waiting and no worker. Without it, 1.8 and 1.14 fail silently. No other list." (12/30/26)
+
+### 1.10
+Question: What does an operator do that the design would change for?
+Default: set each team's share, and nothing else.
+Asked: 12/30/26
+Answer: "Accepted. A share can be set to zero, which pauses the team's work without losing any." (12/30/26)
+
+### 1.11
+Question: Which functions stay, at most five, and what check proves each?
+Asked: 12/30/26
+Answer: "" (12/30/26)
+
+> - **Start:** send one start 100 times at once and get one run. Repeat after it ends and get the same run. A schedule whose last run overlaps skips, and records the skip.
+> - **Run a program:** use one with a loop, parallel steps, a sleep and a message. Kill its worker after each recorded event. It ends with the same result as an undisturbed run, and no step with a recorded result runs again.
+> - **Steps:** freeze a worker past its limit, let a second attempt finish, then wake the first. One result stands, and both calls carried the same key. A never-retry step calls its service at most once.
+> - **Messages and cancelling:** send messages at the moment a run finishes. Each is either in the history or refused. After a forced end, nothing more is recorded.
+> - **See and control:** deploy code that doesn't match. The run appears in the list with its reason, and leaves it after the fix. Set a share to zero and back, and nothing is lost.
+
+### 1.12
+Question: How is a program written?
+Options: (a) plain code, replayed against its history, must be deterministic; (b) a declared graph of states, simpler and safer, no loops.
+Asked: 12/30/26
+Answer: "(a), and I impose it: ordinary code with loops and branches, and the determinism rule as its price. Put the code in a functional row and the rule in the preferences. This narrows what I said in the frame: the RFC no longer chooses whether developers write plain code, but it should still argue replay against saving the program's state. Cost: a class of bugs a declared graph can't have." (12/30/26)
+
+### 1.13
+Question: A program that never ends, or a history that grows past the limit.
+Options: (a) it must restart itself with carried state, and is stopped at the limit; (b) the engine trims the history by itself.
+Asked: 12/30/26
+Answer: "(a). The engine can't know which history a program still needs. The restart is atomic, keeps the ID, and carries unread messages over. Cost: developers must write the restart. One who forgets is warned well before the limit, then the run ends as failed." (12/30/26)
+
+### 1.14
+Question: No worker has asked for a team's work for a day.
+Options: (a) the work waits, for as long as its own time limits allow; (b) it fails after a while.
+Asked: 12/30/26
+Answer: "(a). An absent worker is usually a bad deploy, and failing a day's runs turns it into data repair. Cost: a mistyped queue name waits forever unless someone reads the list in 1.9." (12/30/26)
