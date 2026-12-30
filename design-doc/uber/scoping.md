@@ -93,6 +93,8 @@ No page could be opened on 12/30/26: this environment's network blocks the hosts
 - Wording: who is chosen first in FR2, "final" in FR3, the place in line after a driver leaves, when NFR2's clock starts, and one driver at a time.
 - Left to the design: how often phones report; when the no-show clock starts and resets; what an offered driver keeps after the offer ends; a city's line; what happens while the fare or sign-in service is down; how long rides are kept.
 
+12/30/26, final check, a fresh reader on the text after the sweep: no contradiction that breaks the design. Back to the sweep as C13 to C17: when EC5's riders are told; what may be down during NFR5's minute; which free drivers FR2 counts; the rider's choice in EC2 once they are aboard; going online and offline. Left to the design: the matching window, how often phones report, when the no-show clock resets, a driver's city after a drop-off elsewhere, the load on the travel-time service.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
