@@ -48,3 +48,15 @@ Creators upload about 230 videos a second, in any format and over bad connection
 | LLD3 | The rights and policy checker is an existing service that takes a low-quality copy and answers allow or block, and sign-in exists. |
 | LLD4 | The original is kept until the video is deleted. |
 | LLD5 | At an average site, 93% of the bytes played are of pieces, in the same version, that the site also played in the ten days before (assumed). |
+
+## Amendment 12/30/26
+
+Made by the staff engineer, on the user's delegation, during the design loop and before any approval; the user has not read it.
+
+**EC4.** It now reads:
+
+| ID | Edge case |
+| --- | --- |
+| EC4 | The service that decides who may play is down, and not because one machine or zone was lost, which NFR4 covers: for up to 1 hour from the start, videos last known to be public and allowed go on starting and playing, on permission that only the control side gives and never an edge site by itself, other plays are refused, after the hour every play is refused or stopped until the service is back, uploads already started still take bytes while starting or finishing one, publishing and seeing a video's state wait until then, a withdrawal made meanwhile shows as pending until then, and after an outage of up to 1 hour NFR2 may be missed for a day, as an exception to FR1, FR2, FR3, FR4, FR5, NFR2 and NFR5 (assumed). |
+
+Why: uploads start in the same store that says who may play, so while it is down nobody can start or finish one, which FR1 forbade, and owners cannot see version states, which FR2 forbade. Letting uploads start elsewhere would need a second place for video IDs and daily totals, merged afterwards, for a rare outage. An hour of lost encoding at the peak can also push the standard set past NFR2 for up to a day.
