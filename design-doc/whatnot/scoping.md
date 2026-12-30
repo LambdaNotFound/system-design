@@ -5,6 +5,8 @@ Origin: scope-problem 12/30/26
 Frame: 12/30/26
 Grounded: 12/30/26
 Exit check: 12/30/26, not offered
+Covered: 12/30/26
+Decomposed: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -14,12 +16,31 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 | --- | --- | --- |
 | 1 | Problem and core behavior: running a show, bidding, maximums, closing, paying, the boundary | done |
 | 2 | Scale, failure and correctness: the big show, answer times, what a crash may cost, what everyone sees | done |
-| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
+| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | done |
 
 ## Coverage
 
 | Row | State | Where it landed |
 | --- | --- | --- |
+| Why now | collapsed: a design exercise with no live system | |
+| Who it serves | settled: sellers, bidders, viewers, support (F2) | FR1 to FR5 |
+| Done means | settled: a check for each function (1.10) | FR1 to FR5 |
+| Scale | settled: 5,000 shows, one of 500,000, 5,000 bids a second on one item (2.1, 3.8) | NFR1 |
+| Failure behavior | settled: a machine, a zone, a gateway, the video, the payment provider (2.3 to 2.6, 2.9, 2.12) | NFR4, NFR5, EC1, EC4 |
+| Correctness bar | settled: at most one winner, nothing answered is lost (2.4, 2.10) | NFR3, NFR4 |
+| Existing state | collapsed: greenfield | |
+| Blast radius | collapsed: greenfield; the callers are the seller's app, the viewer's app and support | |
+| Operations | collapsed: left to the RFC: answer time by show size, auctions without an owner, extensions, declined cards | |
+| Imposed constraints | settled: bought video, an outside payment provider, one region (F4) | LLD1 to LLD3 |
+| The boundary | settled (1.1) | `Out of scope:` line |
+| The null option | settled: a database row, checked before it is locked (3.6) | Problem Statement |
+
+Left to the design, by the answer that says so:
+
+- it is compared with the improved row version, not the naive one, and says at which rate of changing bids one owner per auction stops being worth it: about 200 a second (2.12, 3.9)
+- the share of bids that change the auction is measured first (3.10)
+- phones show "closing" at zero until the result arrives (2.7)
+- cancelled is for auctions, void for unpaid sales; what the history holds (1.9, 2.12)
 
 ## Evidence
 
@@ -52,11 +73,13 @@ This environment's network blocks most hosts. The persona fetched [7] and saw th
 
 | Question | Owner | Default |
 | --- | --- | --- |
+| How many bids a second does the busiest item get, and what share of them change the auction (2.12, 3.6)? | the staff engineer | 5,000, and 1 in 10, both assumed |
 
 ## Decomposition
 
 | Piece slug | Serves (parent IDs, mapped to piece IDs) | Route | Depends on | Handoff |
 | --- | --- | --- | --- | --- |
+| whatnot | all | design | none | `/new-design whatnot` |
 
 ## Reader test
 
@@ -64,5 +87,9 @@ This environment's network blocks most hosts. The persona fetched [7] and saw th
 
 | # | Between | Clash | Options | Decision | Date |
 | --- | --- | --- | --- | --- | --- |
+| C1 | NFR4, EC1 | A pause may be used up by two causes | one count; or one for each | one count for each pause (3.1) | 12/30/26 |
+| C2 | NFR5, FR4 | A lost zone cuts off a million viewers while auctions elsewhere close | | named in NFR5: they don't wait (3.2) | 12/30/26 |
+| C3 | FR1, FR3 | A cancel after the clock runs out but before the close | | by the order received, as for bids (3.4) | 12/30/26 |
+| C4 | FR2, NFR4 | A resend repeats every answer, but refused bids aren't kept | | a resend never counts twice (3.8) | 12/30/26 |
 
 ## Humanizer

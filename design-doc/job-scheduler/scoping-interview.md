@@ -218,3 +218,92 @@ Question: No worker has asked for a team's work for a day.
 Options: (a) the work waits, for as long as its own time limits allow; (b) it fails after a while.
 Asked: 12/30/26
 Answer: "(a). An absent worker is usually a bad deploy, and failing a day's runs turns it into data repair. Cost: a mistyped queue name waits forever unless someone reads the list in 1.9." (12/30/26)
+
+## Round 2 of 3: Scale, failure and correctness
+
+> I read the draft. Two losses:
+> - FR3 should say that a never-retry step whose worker vanished comes back as "outcome unknown", not failed.
+> - 1.8's rule needs an edge case: a run stays on the code path it first took.
+>
+> Five NFR rows: scale and limits (2.1, 2.7); speed (2.2, 2.3); failure (2.4, 2.10); one history (2.5); fairness (2.6, 2.8, 2.11). All numbers are guesses.
+
+### 2.1
+Question: Which scale numbers are requirements, which does the design derive, and is there growth to hold?
+Default: 5,000 starts a second at peak, 10 steps a run, 50 million runs open.
+Asked: 12/30/26
+Answer: "Requirements: 5,000 starts a second at peak, 100 million a day, 10 steps a run on average, 50 million open, and growth to four times that by adding machines, without stopping. The design derives writes, partitions and storage. A fixed partition count is allowed if it's sized for the growth." (12/30/26)
+
+> I correct my 68 TB, which left out payloads. With 22 payloads of 1 KB, a run is 54.5 KB: 5.45 TB a day × 7 days × 3 copies = about 114 TB.
+
+### 2.2
+Question: How soon does a ready step reach a waiting worker?
+Default: 99% within 200 ms.
+Asked: 12/30/26
+Answer: "Accepted, for steps and for a program's next turn, measured from being recorded as ready. It holds up to 50,000 ready steps a second. Beyond that, work waits by share." (12/30/26)
+
+### 2.3
+Question: How late may a timer be, alone and when a million are due at once?
+Default: never early; 99% at most 1 second late, and a million due together all within a minute.
+Asked: 12/30/26
+Answer: "Accepted. The engine's clock decides, never a worker's. A sleep of N seconds lasts at least N real seconds, whichever machine wakes it. Assume engine clocks agree within 100 ms and make the design absorb that. Of the million, at most 100,000 are scheduled starts: a million starts in a minute is 16,667 a second, over three times 2.1's peak." (12/30/26)
+
+### 2.4
+Question: Losing a machine or a zone: how long does a run stand still, and what may be lost?
+Default: nothing acknowledged is lost, and work goes on within 1 minute.
+Asked: 12/30/26
+Answer: "Accepted, at peak load, as an exception to 2.2 and 2.3. Running steps carry on, and workers resend results until answered. A time limit that runs out while the engine is away gets one more minute. Otherwise every long step looks dead at once and is retried together. Cost: a worker that really died is noticed a minute later." (12/30/26)
+
+### 2.5
+Question: An engine machine is only paused or cut off, and wakes: what must be impossible?
+Default: two owners writing one run's history.
+Asked: 12/30/26
+Answer: "Accepted. Test: freeze the owner after its checks but before its write, let another take over and advance the run, then wake it. The write must be refused and the history must be one unbroken sequence. The old owner may confirm nothing and may hand out no work: a hand-over is recorded first, or a never-retry step could run twice. It may not answer reads by ID from memory either, because those must show every acknowledged change." (12/30/26)
+
+### 2.6
+Question: One team queues 10 million steps: what is promised to the others?
+Default: 2.2 and 2.3 still hold for a team within its share.
+Asked: 12/30/26
+Answer: "Accepted. With a 10% share, that team gets 5,000 steps a second, so its 10 million take about 33 minutes. That is its own problem." (12/30/26)
+
+### 2.7
+Question: What limits do a run, a payload, a queue and a team have?
+Default: 5,000 steps a run, 256 KB a payload.
+Asked: 12/30/26
+Answer: "I change this one: 5,000 steps at 256 KB each way is 2.56 GB, which nobody can replay. The limit is 5,000 steps, sleeps and messages together, or 50 MB of history, whichever comes first." (12/30/26)
+
+> - **Oversized payload:** the start or message is refused. A step with one fails and isn't retried.
+> - **At four fifths of the limit:** the program is warned, and new messages are refused, so a sender can't kill a run.
+> - **At the limit:** the run ends as failed.
+> - **Unread messages:** at most 1,000, then refused.
+>
+> Put the first sentence in the row and the behaviour in an edge case.
+
+### 2.8
+Question: How is a team's share counted, and may a team use what others leave idle?
+Default: yes, until they want it back.
+Asked: 12/30/26
+Answer: "Accepted. Count recorded changes, because writes are what runs out and steps alone miss timers and messages. The operator sets a percentage, and lent capacity returns within 10 seconds. At zero, starts are refused and nothing is handed out, but results and messages are still recorded." (12/30/26)
+
+### 2.9
+Question: A run crashes its worker every time: what keeps it from taking the team's workers down in turn?
+Asked: 12/30/26
+Answer: "Both. The library catches ordinary errors, but only the engine survives a worker's death. After three failed turns in a row, the run is stuck. A queue's stuck runs are then tried one at a time, with growing gaps up to 10 minutes. Once one succeeds, the rest are released. Without "one at a time", 1,000 bad runs retried every 10 minutes still crash 1.7 workers a second." (12/30/26)
+
+### 2.10
+Question: What may be lost for good, and what may be out of date for a moment?
+Asked: 12/30/26
+Answer: "Nothing acknowledged is lost, except by the 7-day expiry. Reads by ID are current. FR5's list may be a minute old." (12/30/26)
+
+### 2.11
+Question: The store can't keep up.
+Options: (a) refuse new starts and let open runs go on; (b) slow everything alike.
+Asked: 12/30/26
+Answer: "(a), starting with teams over their share. Scheduled starts wait instead of being refused. Cost: callers must retry, which the caller-chosen ID makes safe." (12/30/26)
+
+### 2.12
+Question: A schedule and a million timers fall on the same full hour.
+Options: (a) all wait their turn within a stated lateness; (b) starts on a schedule are spread over some minutes.
+Asked: 12/30/26
+Answer: "(a). Spreading silently changes the time a developer asked for. Cost: at the full hour, a 5-second sleep may last a minute longer." (12/30/26)
+
+> **Least sure: 1.8**, keeping old and new code paths side by side. Teams may not keep that discipline for sleepers of up to a year. If I'm wrong, runs must be pinned to a code version. Queues would then be split by version, the engine would route by it, and teams would keep old workers running. A cheap hedge: record the code version with every turn from the first day, so pinning can be added without touching old histories. The load is also invented, but at a tenth of it only the partition count shrinks.

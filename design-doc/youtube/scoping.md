@@ -13,7 +13,7 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 | Round | Theme | State |
 | --- | --- | --- |
 | 1 | Problem and core behavior: uploading, first and later versions, going public, watching, deleting, the boundary | done |
-| 2 | Scale, failure and correctness: the peak, how soon a video is watchable, the viral case, what may be lost, what survives | |
+| 2 | Scale, failure and correctness: the peak, how soon a video is watchable, the viral case, what may be lost, what survives | done |
 | 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
 
 ## Coverage

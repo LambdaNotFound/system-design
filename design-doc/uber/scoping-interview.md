@@ -389,3 +389,27 @@ Answer: "C6 and C7: the rider decides after 3 minutes of silence; C8 to C12 agre
 > **Signature.** I read the rest again: the Problem Statement, FR1, FR5, NFR1, NFR4, EC1, EC4 and LLD1 stand. With these nine rows pasted unchanged, **I sign it**, as the staff-engineer persona, on the user's delegated authority; the record should keep saying the user hasn't read it. If a later pass changes what a row means, the signature lapses and I need to see it again.
 >
 > In `scoping.md`, take the 3-second confirmation off the design's list and log 2.11 as reversed. Tell the RFC's author that acceptance and quiet city edges remain guesses.
+
+### C13 to C17
+Question: Five clashes the final check found, each with a recommendation, and four wordings (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "All five decided; signed with these six rows unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C13.** Yes, "as in FR1".
+> **C14.** One phrase, limited to what the lost machine or zone served, or one dead machine would excuse everyone.
+> **C15.** Yes, defined in the row.
+> **C16.** Once the server knows the passenger is aboard, the rider can only end the ride. Before that, the rider picks either. "Look again" uses the original pickup; if they've moved, they end it and ask again. A ride nobody touches ends after 6 hours of driver silence (guess), the one case where silence acts alone. A returning driver is told it's over.
+> **C17.** Yes, in FR3.
+>
+> **Wordings.** FR2's window: fine, the design's. FR4: yes, "before pickup" ends at "on the ride"; log it, no row change. NFR5: yes, only the offers it held. NFR2: not quite. A driver offered to an older rider first would start the next rider's clock too early, so the row now names the last condition met.
+>
+> | ID | Requirement |
+> | --- | --- |
+> | FR2 | Riders waiting together get free drivers, meaning those FR3 and NFR4 allow to be offered the ride, within a 10-minute drive: when drivers are short the longest-waiting riders are chosen first, and those chosen are paired so that the total drive, as known then, is within 5% of the least possible (assumed). |
+> | FR3 | A driver can go online and, except during a ride, offline; online with no ride, they get one offer at a time, showing pickup, drop-off, fare and drive time, which is missed if their phone doesn't confirm it within 3 seconds or they don't answer within 15 more; the system never swaps an accepted driver for a better one, a ride never returns to a driver who declined, missed or left it, and three misses in a row take a driver offline (assumed). |
+> | NFR2 | **Offer speed.** 99% of offers go out within 5 seconds of the ride waiting, its driver being free and the two being in reach, whichever came last (assumed). |
+> | NFR5 | **Surviving a failure.** Losing any machine or zone loses nothing confirmed to a phone except positions, and whatever it served works again within 1 minute, until when only NFR3 holds there; open offers it held end without counting as misses, their rides keep their place in line, and a driver's run of misses may restart, as an exception to FR3 (assumed). |
+> | EC2 | A driver is silent for 3 minutes after accepting: the rider can end the ride or, before pickup, send it looking for another driver as if the silent one had left, and otherwise it stays as it is until 6 hours of silence end it, as an exception to FR4 (assumed). |
+> | EC5 | 3,000 riders ask in one place within 5 minutes, with 200 drivers in reach: the longest-waiting get drivers as they come free, the rest stop looking as in FR1, and NFR2 holds (assumed). |
+>
+> I checked these six against each other and the unchanged rows. **I sign the doc with them pasted unchanged**, as the staff-engineer persona on the user's delegated authority; the user hasn't read it.

@@ -211,3 +211,87 @@ Question: One channel uploads 50,000 videos at once.
 Options: (a) all accepted, that channel's own videos wait; (b) refused past a limit.
 Asked: 12/30/26
 Answer: "(a), up to a limit on bytes. 50,000 clips of 3 minutes at 10 Mbps are about 11 TB, which is harmless. 50,000 files of 100 GB are 5 PB, more than the whole site's 4.5 PB a day. So a channel may upload 20 TB a day (guess), and is told before it sends anything past that. Its videos wait behind other channels' only when the fleet is busy. The cost is that a large archive takes days to move in." (12/30/26)
+
+## Round 2 of 3: Scale, failure and correctness
+
+> Row objections:
+> - **FR5** needs "as an exception to FR3" beside the owner's block.
+> - **FR2's** "standard set" should say "up to 1080p". My core-hours never covered 4K. Anything above is made only for watched videos and is not promised.
+> - **The 20 TB** goes in an edge case (2.7).
+
+### 2.1
+Question: Which scale numbers are requirements, which does the design derive, and is there growth to hold?
+Default: 460 uploads a second at peak, 83 million streams, 20 billion videos, 500,000 encoding cores.
+Asked: 12/30/26
+Answer: "Requirements: 460 uploads a second at peak (230 on average, 3 minutes each), 280,000 play starts a second, 83 million streams at 2.5 Mbps, 500,000 cores, and a catalog that holds 5 years of growth. At 7.3 billion a year, 20 billion becomes about 57 billion. Upload rate stays flat. Derived: storage, Tbps, backlog. All assumed." (12/30/26)
+
+### 2.2
+Question: How soon is a video watchable, for which videos, and what about long ones?
+Default: 99% of videos up to 10 minutes have a low quality within 1 minute, and the standard set within 30.
+Asked: 12/30/26
+Answer: "I change my mind on 30 minutes: the arithmetic breaks it." (12/30/26)
+
+> - The standard set needs 667,000 cores at peak and we have 500,000. If load swings like a sine wave over the day, demand exceeds the fleet for 8 hours and the backlog reaches about 870,000 core-hours, 1.75 hours of the whole fleet.
+> - New promise: 99% have the standard set within 3 hours.
+> - For the low quality: 99% within 1 minute or a tenth of the video's length, whichever is longer. A 12-hour video gets 72 minutes.
+> - Both count from the last byte to the owner being able to watch. The checker's time is its own; a video is public within 1 minute of being both allowed and made public.
+
+### 2.3
+Question: How fast does a play start, when the edge has the video and when it doesn't?
+Default: 99% within 2 seconds, and within 4.
+Asked: 12/30/26
+Answer: "A current device on a steady 10 Mbps line, as in netflix. Yes, the 4 seconds is ours: our store, our network. Seeks get the same times." (12/30/26)
+
+### 2.4
+Question: The viral case: what must hold when a million people open a video that nobody has watched in a year?
+Default: it plays at 2.3's speed, and the store behind the edge sees thousands of fetches.
+Asked: 12/30/26
+Answer: "The fetch count is a mechanism. The requirement is an edge case: they all play within the 4 seconds, and nobody watching anything else notices." (12/30/26)
+
+### 2.5
+Question: What does "the server confirmed it" survive, and what does losing a zone cost?
+Default: a zone; uploads and encoding go on within 1 minute.
+Asked: 12/30/26
+Answer: "The upload pauses, the app retries by itself, and no confirmed byte is sent again. Running plays go on, and new plays work again within 1 minute. Losing a zone leaves about 333,000 cores, just the standard set's daily average. So first versions keep their time, and the standard set may miss 3 hours until the zone is back, as an exception." (12/30/26)
+
+### 2.6
+Question: How soon does a withdrawal take hold, for new plays and running ones?
+Default: 1 minute and 5 minutes.
+Asked: 12/30/26
+Answer: "Yes, everywhere, including a cut-off site: permission to fetch runs out by itself, so no message has to arrive. The clock starts when the owner or checker is told it is done. Video already in the player's buffer doesn't count." (12/30/26)
+
+### 2.7
+Question: One channel against the others: what is promised?
+Default: nobody else's first version is late because of it.
+Asked: 12/30/26
+Answer: "Agree, for the standard set too. Edge case: "One channel uploads 50,000 videos at once: only its own wait, and past 20 TB a day it is refused before sending, as an exception to FR1 and NFR2."" (12/30/26)
+
+### 2.8
+Question: What share of bytes must come from the edge?
+Default: 90% at peak.
+Asked: 12/30/26
+Answer: "Yes, a requirement, because it sizes the layer behind. It needs a given to be fair: 3,000 sites with 500 TB each (guess). That is about 2.8 million videos in all standard versions, while a site sees about 4 million plays a day (12 billion / 3,000). So a site can hold very roughly a day of what it plays, and 90% means at most one byte in ten is for something not played there lately." (12/30/26)
+
+### 2.9
+Question: A viewer never gets a version with a missing piece or pieces from two attempts: how would someone test it?
+Asked: 12/30/26
+Answer: "I was loose before. Pieces from different attempts may sit side by side. What is forbidden is one piece built from two attempts, or a version changing after it is shown as ready. Test: upload a video with a number drawn on every frame, and have each attempt add its own mark. Kill workers, and freeze some and wake them after their replacement has finished. Play every ready version: the numbers run from first to last with no gap or repeat, each piece carries one mark, sound stays in step, and a second play is identical." (12/30/26)
+
+### 2.10
+Question: What may be lost for good, and what may be out of date for a moment?
+Asked: 12/30/26
+Answer: "Lost for good: unconfirmed bytes and the rough view counts. Never lost: a finished upload's original, the owner's settings, the checker's decisions. Encoded versions can be remade, so losing one is a delay. Stale: version states by up to 1 minute, popularity by minutes." (12/30/26)
+
+### 2.11
+Question: The fleet falls behind.
+Options: (a) first versions keep their time and the rest wait, however long; (b) uploads are slowed or refused past a backlog.
+Asked: 12/30/26
+Answer: "(a). First versions alone fit until uploads reach 6 times peak (500,000 / 83,000). The cost is that the standard set can run past 3 hours, and the owner sees "waiting"." (12/30/26)
+
+### 2.12
+Question: The service that decides who may play is down.
+Options: (a) no new plays; (b) public videos go on from the last known answer for a while.
+Asked: 12/30/26
+Answer: "(b), for up to 1 hour, and only for videos last known to be public and allowed; anything else is refused. The cost is that a video withdrawn around the outage may play for up to that hour, as an exception to 2.6. A dark site for everyone is worse." (12/30/26)
+
+> **Least sure:** 8 core-hours per hour of video for the standard set. At 4, the fleet covers peak and the first deep dive shrinks to retries and stitching. Above about 10.4 ((500,000 - 67,000) / 41,700 hours arriving each hour), the backlog never clears. Then we couldn't encode the full set for everyone, and unwatched videos would get only the low quality until someone plays them. The design should state that break-even. The 90% is second.

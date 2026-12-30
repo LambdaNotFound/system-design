@@ -111,6 +111,11 @@ No page could be opened on 12/30/26: this environment's network blocks the hosts
 | C10 | NFR5, NFR1 | A zone is shared by many cities | | NFR1 is among the exceptions | 12/30/26 |
 | C11 | EC5, NFR1 | 3,000 riders inside a minute pass the biggest city's rate | over 5 minutes; or on top of NFR1 | over 5 minutes | 12/30/26 |
 | C12 | FR3, FR1 | An offer that never arrives has no end | in the row; or the design's | missed after 3 seconds without the phone's confirmation, in FR3 | 12/30/26 |
+| C13 | EC5, FR1, FR4 | "Told at 5 minutes" ignores an open offer and a driver who leaves | | as in FR1 | 12/30/26 |
+| C14 | NFR5, FR1, FR4, FR5 | More is down in the lost minute than the exceptions named | a list; or one phrase | one phrase, for what the lost machine or zone served | 12/30/26 |
+| C15 | FR2, FR3, NFR4 | "Free drivers" includes those who can't be offered the ride | | defined in FR2 | 12/30/26 |
+| C16 | EC2, FR1, NFR3 | With the passenger aboard there is no pickup to send another driver to, and an untouched ride never ends | | the rider can only end it then, and 6 hours of silence end it | 12/30/26 |
+| C17 | FR3 | No row let a driver go online or offline | | in FR3 | 12/30/26 |
 
 ## Humanizer
 

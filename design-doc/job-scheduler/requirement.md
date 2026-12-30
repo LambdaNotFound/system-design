@@ -15,7 +15,7 @@ Backend teams run programs of many steps that wait for seconds or months and mus
 | --- | --- |
 | FR1 | A caller can start a program under an ID it picks, now, later or on a schedule, and a repeated start gets the same run until 7 days after it ended (assumed). |
 | FR2 | A program in ordinary code can call steps in a row or in parallel, sleep for up to a year and wait for messages, and after any crash goes on from what was recorded, without running again a step whose result was. |
-| FR3 | A step has a time limit and a retry policy, runs at least once with the same key on every try, or at most once if marked never to retry, and has one result recorded. |
+| FR3 | A step has a time limit and a retry policy, runs at least once with the same key on every try, or at most once if marked never to retry, and has one result recorded, which is "outcome unknown" when the worker of a never-retry step vanished. |
 | FR4 | A caller can send a run messages, each kept once and seen in order or refused, ask it to cancel, which lets it clean up, or end it at once. |
 | FR5 | A team can read a run's state and history until 7 days after it ended and list its stuck runs and unserved queues with the reason, and an operator can set each team's share, down to zero (assumed). |
 
@@ -23,11 +23,21 @@ Backend teams run programs of many steps that wait for seconds or months and mus
 
 | ID | Requirement |
 | --- | --- |
+| NFR1 | **Scale.** All rows hold at 5,000 starts a second at peak and 100 million a day, with 10 steps a run on average, 50 million runs open and payloads up to 256 KB, and grow to four times that by adding machines without stopping (assumed). |
+| NFR2 | **Speed.** Up to 50,000 a second, 99% of steps and program turns reach a waiting worker within 200 ms of being recorded as ready; by the engine's clock no sleep ends early, and 99% end at most 1 second late, or within a minute when a million end in the same second (assumed). |
+| NFR3 | **One history.** No two machines ever both extend one run's history: one that was paused or cut off and has been replaced records nothing, confirms nothing and hands out no work, and a read by ID shows every acknowledged change. |
+| NFR4 | **Surviving a failure.** Losing any machine or zone loses nothing acknowledged, and at peak all work goes on within 1 minute, as an exception to NFR2, with one more minute for any time limit that ran out meanwhile (assumed). |
+| NFR5 | **Fairness.** A team within its share, a percentage of the changes recorded, gets NFR2 whatever the others do, and what it leaves idle others may use until it wants it back, within 10 seconds (assumed). |
 
 ## Edge Cases
 
 | ID | Edge case |
 | --- | --- |
+| EC1 | New code doesn't match a run's history: the run stops, is listed as stuck, tries again less and less often, and goes on once the code is fixed, while code changed on purpose leaves each run on the path it first took. |
+| EC2 | A run nears 5,000 steps, sleeps and messages or 50 MB of history: at four fifths it is warned and new messages are refused, and at the limit it ends as failed (assumed). |
+| EC3 | A run crashes its worker three times in a row: it is listed as stuck, and a queue's stuck runs are tried one at a time with growing gaps, until one succeeds (assumed). |
+| EC4 | The store can't keep up: new starts are refused, teams over their share first, scheduled starts wait, and open runs go on, as an exception to FR1 and NFR2. |
+| EC5 | A scheduled time comes while the schedule's last run is still going, or passed while the engine was down: the first is skipped and recorded, and of the missed ones only the latest runs, once. |
 
 ## Low-level Design Preferences
 

@@ -290,3 +290,80 @@ Asked: 12/30/26
 Answer: "(a), with the same 60 seconds as the video freeze, so there is one rule: any freeze longer than that cancels the auction, with no winner and no order. If nothing can record the cancellation yet, it is the first thing recorded on return. The cost is that a leader loses an item they were winning; the seller can run it again. Say "cancelled" here and keep "void" for unpaid sales." (12/30/26)
 
 > **Least sure:** 5,000 bids a second on one item. Most of those taps lose, and a price check before taking the lock would refuse them cheaply. So the row-lock version is weaker in our Problem Statement than a good engineer would build it. If the real peak is 500, a database row with that check may be enough, and the single-owner path is overbuilt. If it's 50,000, losing bids must be refused at the gateways. Recovery, one winner and fan-out stand either way. The RFC must compare against the improved row version, not the naive one.
+
+## Round 3 of 3: Trade-offs and walk-back
+
+> I'd sign with the corrections below. I'll read the final text again before I do.
+
+### 3.1
+Question: NFR4 lets a zone take 30 seconds, and EC1 cancels a pause after 60: how much of the 60 may a failure use?
+Asked: 12/30/26
+Answer: "One count per pause, whatever the causes. Bidders see one stopped clock and don't care why. Cost: some double failures cancel a sale that could have recovered." (12/30/26)
+
+### 3.2
+Question: A zone is lost and a third of the viewers with it, while auctions elsewhere go on and may close without them: is that said in a row?
+Asked: 12/30/26
+Answer: "Name it in NFR5: 1 million back within 30 seconds, and auctions don't wait for them. Cost: some lose an item they'd have fought for." (12/30/26)
+
+### 3.3
+Question: A leader whose maximum is hidden is told "leading", and everyone sees the price move when a rival bids: does anything told to others give away that a maximum is in play?
+Asked: 12/30/26
+Answer: "Fine. The secret is how high it goes, not that it exists." (12/30/26)
+
+### 3.4
+Question: The seller cancels as the last bid lands, or after the clock has run out but before the close is announced: which wins?
+Asked: 12/30/26
+Answer: "Order received, as for bids: a cancel received before zero wins, a later one is too late. Cost: a seller's last-moment tap can miss." (12/30/26)
+
+### 3.5
+Question: A buyer under a ban leads another auction already: they may win it while they owe.
+Asked: 12/30/26
+Answer: "Fine as a consequence. Three words in FR5: "and can win"." (12/30/26)
+
+### 3.6
+Question: The Problem Statement argues against a row lock that a good engineer would improve: which obvious version does it name?
+Asked: 12/30/26
+Answer: "Honest version: look at the price, refuse low bids, lock the row for the rest, recheck price and deadline under the lock, and close the same way. That is **correct**, and enough for most shows. It fails on bids that change the auction: 200 a second at 5 ms. Same-price taps don't count, but different amounts and maximums do. I guess 1 in 10, so 500 a second. It also tells none of the 500,000 watchers. Replace the second and third sentences of the Problem Statement with:" (12/30/26)
+
+> "The obvious version is a database row: refuse low bids after a look at the price, then lock the row and recheck. It is correct, and enough for most shows, but at 5 ms a commit it takes 200 changes a second where the biggest may bring 500 (assumed), and it tells none of the people watching (inferred)."
+>
+> Also change "in one second" to "a second".
+
+### 3.7
+Question: Which five edge cases earn a row?
+Asked: 12/30/26
+Answer: "Drop EC5 and use the leader bidding again, which no row covers. Today FR2 lets a leader bid against themselves. The other left-outs stay out." (12/30/26)
+
+### 3.8
+Question: Every row: keep, reword or cut.
+Asked: 12/30/26
+Answer: "Keep FR1, FR3, NFR3, EC3, EC4 and the LLDs. Two rewordings fix real errors. FR2 has a resend repeat every answer, though we never promised to keep refused bids. NFR5 counts from reconnecting, which hides the wait it should limit." (12/30/26)
+
+> | ID | Wording |
+> | --- | --- |
+> | FR2 | A signed-in viewer with a saved card, not the seller, can bid the first price or more, then at least a step above the price, or set a maximum, which can only be raised, bids a step above rivals up to its amount, and beats a later equal one; each bid is answered (leading, outbid, too late, or refused and why), and a resend never counts twice. |
+> | FR4 | Everyone watching, however late they join or return, sees the latest price, leader, time left and result, but not how high an unbeaten maximum goes while the auction runs. |
+> | FR5 | The winner is charged in the background, never twice; after a decline they have 10 minutes to pay before the sale is void, and until then can't place new bids, though standing ones stay and can win; the seller sees pending, paid or void (assumed). |
+> | NFR1 | **Scale and isolation.** All rows hold with 5,000 shows and 3 million viewers at once, one show of 500,000, and 5,000 bids a second for 10 seconds on one item, 500 of them changing the auction; that show, busy or failing, slows no other (assumed). |
+> | NFR2 | Keep, adding "as an exception, not during NFR4 or NFR5". |
+> | NFR4 | **Surviving a failure.** Losing a machine or zone loses no accepted bid, cancel, close or charge, and its auctions go on within 10 seconds, or 30 for a zone, with at least 10 left on the clock (assumed). |
+> | NFR5 | **Coming back.** When a machine's loss cuts off 50,000 viewers, 99% see the current price and can bid within 5 seconds, or 30 for a zone's 1 million, and auctions elsewhere don't wait for them (assumed). |
+> | EC1 | The seller's video drops, or the auction can't take bids: the clock stops and no bid is taken until it goes on with at least 10 seconds left, or is cancelled after 60 in all, whatever the causes, as an exception to NFR4 (assumed). |
+> | EC2 | A bid or cancel received before the clock runs out is answered before the close; one received after is too late, whatever the phone showed. |
+> | EC5 | The leader bids again: only a higher maximum is taken, it moves neither price nor clock, and it counts for ties from then. |
+
+### 3.9
+Question: The deciding trade-offs, stated back, with the bid rate at which the design would change.
+Asked: 12/30/26
+Answer: "" (12/30/26)
+
+> - More time over a predictable end: late bids extend.
+> - Correct over available: pause, then cancel, never guess a winner.
+> - Latest price over every price: that makes 500,000 viewers affordable.
+> - A lost sale over reopening a result: no runner-up.
+> - One owner per auction stops being worth it below about 200 **changing** bids a second on one item, whatever the total. It rests on two guesses, 5 ms and 1 in 10, so the RFC must say so.
+
+### 3.10
+Question: Is there anything else, that nobody asked?
+Asked: 12/30/26
+Answer: "One thing: nobody has measured any of this. The first thing to measure is the share of bids that change the auction, because it decides the bid path. Also, some places may license auctioneers; I don't know the rules, and it doesn't change the design." (12/30/26)
