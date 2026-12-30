@@ -186,3 +186,81 @@ Asked: 12/30/26
 Answer: "(a), wait up to 5 minutes. Fair order is 1.3's rule: oldest request first among those a free driver can reach. Cost: we hold waiting state and must bound the retry work ourselves. With (b), phones hammer us at the worst moment, and the winner is whoever taps fastest. A rider with nobody in reach still waits, since drivers come online and finish rides." (12/30/26)
 
 > Basis: judgment throughout, except batching, which follows the excerpt of Uber's matching page [4]. Confidence: high on 1.5, 1.8, 1.11 and 1.12; medium on 1.3 and 1.13; low on the exact 10 minutes, 5 minutes and three timeouts.
+
+## Round 2 of 3: Scale, failure and correctness
+
+> The split is fine, but the draft lost three decisions. FR4 needs the no-show: after 5 minutes at the pickup the driver can end the ride, and it doesn't look again. FR3 needs "three timeouts in a row put the driver offline" and "going offline is refused during a ride". FR2's 5% should be judged "by the positions and drive times known then".
+
+### 2.1
+Question: Which scale numbers are requirements, which does the design derive, and is there growth to hold?
+Default: 1,000 requests a second, 2 million drivers online reporting every 4 seconds, 1 million rides under way, a biggest city of 70,000 drivers and 35 requests a second.
+Asked: 12/30/26
+Answer: "Requirements: 1,000 requests/s, 2 million drivers online, and a biggest city of 70,000 drivers and 35 requests/s, which decides whether one machine can own a city. Derived: rides under way, and the 4-second reporting, which is how the design meets 2.4. Take "every 4 seconds" out of the Problem Statement. No growth row; the RFC says in one line what doubling the biggest city changes." (12/30/26)
+
+### 2.2
+Question: How fast is a match, and is a driver within 1 minute ours to promise?
+Default: where free drivers are within reach, 99% get a first offer within 5 seconds and 95% a driver within 1 minute.
+Asked: 12/30/26
+Answer: "I'm changing F3: drop "95% within 1 minute", since we can't promise people's answers. Ours: "while a free driver is in reach, 99% of offers, first or next, go out within 5 seconds of the request or the last miss." Test with simulated drivers. At 70% acceptance, 97.3% match within three tries, roughly a minute. That's a forecast." (12/30/26)
+
+### 2.3
+Question: Does "never two live offers or rides" cover the seconds when a phone still shows an offer that has ended?
+Default: never, whatever crashes.
+Asked: 12/30/26
+Answer: ""Never" is about the server's record, where an offer is live until answered, timed out or withdrawn. A phone may show a dead offer for seconds; tapping it gets "gone". A driver has a ride only once the server says so; until then the app says "checking", and a repeated accept gets the same answer. Test: kill machines at random, then check that no intervals overlap." (12/30/26)
+
+### 2.4
+Question: How old may a position be, and what happens to a driver whose phone goes quiet?
+Default: 99% at most 10 seconds old, for matching and on the rider's map.
+Asked: 12/30/26
+Answer: "I'm changing my 30 seconds, which clashed with this row. A driver silent for 10 seconds gets no new offer until they report, so for matching the limit is absolute. Riders see positions under 10 seconds old 99% of the time while the phone has signal, and otherwise see the age. Count age from arrival at our server; phone clocks lie. After 5 minutes' silence with no ride, they're offline (guess)." (12/30/26)
+
+### 2.5
+Question: What does losing a machine or a zone cost, and what happens to the offers open at that moment?
+Default: no accepted ride and no told answer is lost; new requests work again within 1 minute.
+Asked: 12/30/26
+Answer: "Take it, for a machine or a zone. Open offers may die: the ride looks again with its original request time, and the driver isn't charged a miss. An accept that got no answer isn't an accept, unless a retry finds it was saved. The 5-minute clock keeps running; cost: some riders lose up to a minute of it." (12/30/26)
+
+### 2.6
+Question: Cities are kept apart: what is a city at its edge, where the best driver is across the line?
+Default: trouble or a crowd in one city changes nothing in another.
+Asked: 12/30/26
+Answer: "A city is an area operators draw, with borders where few people ride; a joined-up metro is one city. Matching doesn't cross the line, as an exception to FR2. Cost: a rider at the edge may miss the closest car. A driver belongs to the city they're in, but an open offer or ride stays where it began until it ends. The handover must not break 2.3." (12/30/26)
+
+### 2.7
+Question: A stadium empties, 3,000 riders ask in one place and 200 drivers are near: which rows still hold for them, and for the rest of the city?
+Asked: 12/30/26
+Answer: "FR2, FR3 and 2.3 to 2.5 hold for everyone. 2.2 holds as worded: each freed driver gets an offer within 5 seconds. Most of the crowd gets no car: 200 drivers on 20-minute rides free up about 10 a minute, so roughly 250 of 3,000 are served in 5 minutes. Elsewhere in the city, speed holds where drivers are free, but neighbours in reach of the same drivers queue behind the crowd. That's fair, not a fault." (12/30/26)
+
+### 2.8
+Question: What does the arrival time promise?
+Default: nothing; it is the maps service's estimate, refreshed with the car.
+Asked: 12/30/26
+Answer: "Take it. If the maps service is down, show the car without a time." (12/30/26)
+
+### 2.9
+Question: What may be lost for good, and what may be wrong for a few seconds?
+Asked: 12/30/26
+Answer: "Lost for good: positions, unanswered offers, miss counts. Never lost: a confirmed request, accept, ride move or cancel. Wrong for seconds: the car, the arrival time, and one phone's view of what the other did, 5 seconds at 99% while connected (guess)." (12/30/26)
+
+### 2.10
+Question: The travel-time service is slow or down: what does matching do?
+Options: (a) use straight-line distance until it returns, worse pairings; (b) stop matching.
+Asked: 12/30/26
+Answer: "(a). Wait 1 second for travel times, then estimate from distance (guess), as an exception to FR2. Cost: a car across a river looks close." (12/30/26)
+
+### 2.11
+Question: A driver accepts, then goes silent before pickup: who ends it, and when?
+Options: (a) the system after some minutes, may drop a driver who only lost signal; (b) only the rider, told that the driver is silent.
+Asked: 12/30/26
+Answer: "(a), 3 minutes (guess). Before that the rider sees the silence and can cancel. Cost: a driver who only lost signal may arrive to find the ride gone. The clock stops while we are the ones down. With a passenger aboard, silence never ends a ride." (12/30/26)
+
+### 2.12
+Question: When do an offer's 15 seconds start?
+Options: (a) when it is sent, a slow network eats the driver's time; (b) when the phone confirms it, up to a limit.
+Asked: 12/30/26
+Answer: "(b), with a twist: the phone must confirm within 3 seconds, or the offer is withdrawn and counts as a timeout. Then 15 seconds run on the server's clock from that confirmation. Cost: one more message and state, and 18 seconds at worst. Gain: dead phones cost 3 seconds, not 15." (12/30/26)
+
+> **Five rows:** scale, with isolation between cities (2.1, 2.6, 2.7); offer speed (2.2); one promise (2.3); freshness (2.4, 2.9); surviving a failure (2.5). 2.6's border, 2.10 and 2.11 are edge cases.
+>
+> **Least sure:** 70% acceptance, a pure guess, and showing the drop-off pushes it down. At 40%, three tries match only 78%. Then asking one driver at a time is too slow, and we'd offer a ride to several at once. "One live offer per ride" goes, accepting becomes a race with losers, and the first deep dive changes. The driver's side, one offer each, survives. So have the RFC state the acceptance rate at which it would switch. Second: the city line, if real metros have no quiet edges.
