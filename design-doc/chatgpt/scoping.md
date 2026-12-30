@@ -10,6 +10,7 @@ Decomposed: 12/30/26
 Reader test: 12/30/26
 Swept: 12/30/26
 Humanized: 12/30/26
+Final check: 12/30/26, capped after two runs
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -116,6 +117,10 @@ This environment's network blocks most hosts. The persona fetched the pages at r
 | C15 | EC2, EC3, NFR4, FR3, FR4 | Exceptions unnamed, and hidden text at a stop or a finish | | NFR4 covers what a failure does; EC3 and NFR4 name the rows; hidden text is dropped on a stop | 12/30/26 |
 | C16 | FR1, LLD3 | What the checker does with the person's own message | refuse; or accept and cut | refused before any GPU work, in FR1 | 12/30/26 |
 | C17 | NFR3 | Whether paid people go first | | they do | 12/30/26 |
+| C18 | FR1, NFR1, EC4 | 32,000 characters can be more than the model reads | | 8,000 tokens a message, as the model counts them | 12/30/26 |
+| C19 | EC2, FR1, FR3 | A cut can come after the reply ended and the next message was sent | the next send waits for the check; or the cut follows it | the next send waits | 12/30/26 |
+| C20 | NFR4, FR1, FR2, FR5 | A failure also slows opening and sending | | FR1 to FR5 named, for as long as the move may take | 12/30/26 |
+| C21 | EC3 | One slow check could refuse everybody's sends | | for one reply its own text hides; above 1% of replies, sends are refused | 12/30/26 |
 
 ## Humanizer
 

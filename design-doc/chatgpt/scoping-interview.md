@@ -421,3 +421,22 @@ Answer: "All five decided, C13 with a larger fleet; signed with these seven rows
 > Problem Statement, replacing the sentence that starts "When more is asked": "When more is asked than the GPUs can write, the queue grows, everyone's first word is late, and people who give up and send again make it longer."
 >
 > I reread the whole file. With these pasted unchanged, I sign, as the staff engineer the user delegated signing to; the user hasn't read it. My doubts stay the traffic mix and the 2 seconds.
+
+### C18 to C21
+Question: Four gaps the second final check found, each with a recommendation (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "All four decided; signed with these four rows unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C18** Yes: 8,000 tokens, which also keeps new messages in every script under one limit. The app needs a way to count.
+> **C19** (a). A stopped reply is stopped at once, but the next send waits for its check, and a late cut may still replace its text.
+> **C20** Named. Opening may be slow for that long, never wrong. New sends may be refused.
+> **C21** Per reply, as you recommend. "In general" is 1% of running replies (guess).
+>
+> | ID | Final wording |
+> | --- | --- |
+> | FR1 | A person can send a text message of up to 8,000 tokens, as the model counts them, in a new or existing conversation where no reply is being written, and gets one reply however often the app repeats that send, or a refusal that says why, such as busy, too long, over the limit or unsafe by the safety checker, and keeps nothing; an accepted message is kept, and a reply that shows nothing new for 2 minutes fails, keeps its shown text for the model to read from then on, and can be retried from there while it is the last in the conversation (assumed). |
+> | NFR4 | **Surviving a failure.** Losing any one machine or zone never itself loses or changes an accepted message, shown text, a stop or a delete, and 99% of the replies it interrupts go on within 10 seconds, or 1 minute for a zone; for that long the service may be slow or refuse sends, as an exception to FR1 to FR5, NFR2 and NFR3 (assumed). |
+> | EC2 | Text is shown without waiting for the safety checker, but until all of a reply's shown text is checked the reply isn't complete and the conversation takes no new send or retry; a cut, even after a stop or a failure, ends the reply, replaces its text with a notice on every device, and keeps that text from the model for good, as an exception to FR1, FR2 and FR3. |
+> | EC3 | A reply's check is more than 2 seconds behind: its new text stays hidden until checked, and is dropped if the person stops the reply or it fails as in FR1; while more than 1% of running replies are that far behind, or the checker is down, all sends are refused, as an exception to EC2, FR2, NFR2, NFR3 and NFR4 (assumed). |
+>
+> I reread the file and checked these four against every other row. With them pasted unchanged, I sign, as the staff engineer the user delegated signing to; the user hasn't read it. My doubts are unchanged: the traffic mix and the 2 seconds.
