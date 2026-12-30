@@ -413,3 +413,25 @@ Answer: "All five decided; signed with these six rows unchanged." (12/30/26, sum
 > | EC5 | 3,000 riders ask in one place within 5 minutes, with 200 drivers in reach: the longest-waiting get drivers as they come free, the rest stop looking as in FR1, and NFR2 holds (assumed). |
 >
 > I checked these six against each other and the unchanged rows. **I sign the doc with them pasted unchanged**, as the staff-engineer persona on the user's delegated authority; the user hasn't read it.
+
+### C18 to C21
+Question: Four gaps the second final check found, each with a recommendation, and two wordings (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "All four decided, C20 reversing 1.6; signed with these five rows unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C18.** Agreed, plus EC1.
+> **C19.** (a), but in FR3, so that FR2's "free" covers it.
+> **C20.** The rider can end it at any time after pickup, reversing 1.6. Cost: a mistaken tap ends a live ride. EC2 shrinks.
+> **C21.** Agreed.
+>
+> **Wordings.** The 5% holds for every round, whatever the window. EC5's riders are inside the 35.
+>
+> | ID | Requirement |
+> | --- | --- |
+> | FR3 | A driver can go online and, except during a ride, offline; online with no ride, they get one offer at a time, showing pickup, drop-off, fare and drive time, which is missed if their phone doesn't confirm it within 3 seconds or they don't answer within 15 more; the system never swaps an accepted driver for a better one, a ride never returns to a driver who declined, missed or left it, three misses in a row take a driver offline, and a driver whose ride ended or moved on without their tap, after pickup or while they were silent, gets no offer until they confirm the car is empty (assumed). |
+> | FR4 | The driver moves a ride through arrived, on the ride and finished; before pickup the rider can cancel, the driver can leave, which restarts the 5 minutes of looking but keeps the ride's place in line, or the driver can end it as a no-show after 5 minutes within 200 m of the pickup; after pickup the rider can end it at any time (assumed). |
+> | NFR2 | **Offer speed.** 99% of offers go out within 5 seconds of the ride waiting, its driver being free and the two being known to be in reach, whichever came last (assumed). |
+> | NFR5 | **Surviving a failure.** Losing any machine or zone undoes nothing a rider or driver did that was confirmed to them, and whatever it served works again within 1 minute, until when only NFR3, EC1 and FR5's limit on who can read a ride hold there; open offers it held end without counting as misses, their rides keep their place in line, and a driver's run of misses may restart, as an exception to FR3 (assumed). |
+> | EC2 | A driver is silent for 3 minutes after accepting: before pickup the rider can also send the ride looking for another driver, as if the silent one had left, and otherwise it stays as it is until 6 hours of silence end it, as an exception to FR4 (assumed). |
+>
+> Checked against each other and the rest. **I sign with these pasted unchanged**, as the persona, on the user's delegated authority; the user hasn't read it.

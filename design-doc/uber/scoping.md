@@ -10,6 +10,7 @@ Decomposed: 12/30/26
 Reader test: 12/30/26
 Swept: 12/30/26
 Humanized: 12/30/26
+Final check: 12/30/26, capped after two runs
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -118,6 +119,10 @@ No page could be opened on 12/30/26: this environment's network blocks the hosts
 | C15 | FR2, FR3, NFR4 | "Free drivers" includes those who can't be offered the ride | | defined in FR2 | 12/30/26 |
 | C16 | EC2, FR1, NFR3 | With the passenger aboard there is no pickup to send another driver to, and an untouched ride never ends | | the rider can only end it then, and 6 hours of silence end it | 12/30/26 |
 | C17 | FR3 | No row let a driver go online or offline | | in FR3 | 12/30/26 |
+| C18 | NFR5, FR5, EC1 | The lost minute also suspends privacy and the same answer for a repeat | | NFR3, EC1 and FR5's limit on readers hold throughout | 12/30/26 |
+| C19 | EC2, FR3, NFR3 | A silent driver whose ride was ended comes back with the passenger aboard, and counts as free | no offers until they confirm; or the design's | no offers until they confirm the car is empty, in FR3 | 12/30/26 |
+| C20 | FR4, FR1 | A ride that nobody finishes has no end, and the rider can't ask again | the rider ends it; or support does | the rider, at any time after pickup, which reverses 1.6 | 12/30/26 |
+| C21 | NFR2, NFR4 | An offer is due before the system can know the driver is in reach | | known to be in reach | 12/30/26 |
 
 ## Humanizer
 
