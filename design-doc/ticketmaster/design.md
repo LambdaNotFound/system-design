@@ -12,7 +12,7 @@ A popular event draws about 1 million fans for 50,000 seats. Nothing runs today.
 
 ## Problem Statement
 
-Checking a seat, charging, then marking it sold lets two fans pay for one seat, or one pay for none. The forcing question is how to decide each seat once while clocks, pauses, banks and a million fans compete.
+Checking a seat, charging, then marking it sold lets two fans pay for one seat. The forcing question is how to decide each seat once while clocks, pauses, banks and a million fans compete.
 
 ## Requirements
 
@@ -49,18 +49,16 @@ Checking a seat, charging, then marking it sold lets two fans pay for one seat, 
 ### Out of Scope
 
 - Search, the event's public page: fans arrive by a link.
-- General admission, resale, transfers, dynamic pricing, promo codes, taxes, currencies, accessible seating, notices, barcodes, creating or changing events, cancellations, disputes: none is needed to sell a seat.
-- Payments without prior authorization (NFR2).
-- Sign-in (LLD2), telling bots from people, second regions, region loss.
+- General admission, resale, transfers, dynamic pricing, promo codes, taxes, currencies, accessible seating, notices, barcodes, creating or changing events, cancellations, disputes, payments without prior authorization, telling bots from people, second regions, region loss: none is needed to sell a seat.
+- Sign-in: an existing service (LLD2).
 
 ## Estimates
 
 Inputs are assumed.
 
-- **Joins.** 500,000 in the last minute = 8,300/s; at 5 ms a commit, 42 share each.
-- **Place checks.** 1 s tick + 1 s copy + 7 s polling + 0.3 s network = 9.3 s (NFR4). 1 million ÷ 7 s ÷ 20,000/s a server = 8 servers; 12 survive a lost zone.
-- **Maps.** 50,000 bits × 5,000 fans/s = 250 Mbit/s: no deltas.
-- **Payments.** 600/s ÷ 50 events = 12/s. 2,500 ÷ 12 = 208 s: the last still leaves its bank 90 s.
+- **Joins.** 500,000 in the last minute = 8,300/s: 42 share a 5 ms commit.
+- **Place checks.** 1 million ÷ 7 s ÷ 20,000/s a server = 8 servers; 12 survive a lost zone.
+- **Payments.** 600/s ÷ 50 events = 12/s (LLD1), so the last of 2,500 waits 208 s. Failing at 298 s leaves its bank 90 s, 80 if a server dies, 46 if the database fails over too.
 
 ## Proposed Solution
 
@@ -68,9 +66,9 @@ Inputs are assumed.
 
 This RFC gives each big event a cell: one PostgreSQL database and its servers, deciding line, seats and payments, if the provider honors cancels and failover takes 34 s (Open Questions 1, 2).
 
-*Diagram: fans and operators, through a router, to a cell: twelve servers, primary, two standbys, lock servers, three zones; provider calls and callbacks; sign-in; control database.*
+*Diagram: fans, operators, router, sign-in, provider, control database; one cell over three zones: servers, primary, standbys, lock servers.*
 
-A **tick**, one database call a second per event, alone starts turns and ends anything by time. Whatever else changes a hold, turn or attempt shares a per-event lock, the **gate**; ticks and pauses take it alone.
+A **tick**, one database call a second per event, alone starts turns and ends anything by time; `last_tick` stops a second one in the same second. Whatever else changes a hold, turn or attempt shares a per-event lock, the **gate**; ticks and pauses take it alone.
 
 Deep dives: Line (a million fans, one draw) and Seat Ledger (clocks against banks).
 
@@ -79,27 +77,30 @@ Deep dives: Line (a million fans, one draw) and Seat Ledger (clocks against bank
 Joining needs sign-in and returns a signed pass, enough for later calls (LLD2). Pages pick `hold_id` and `attempt_id`, so repeats find the original (EC4).
 
 - `POST /events/{id}/line` (FR1): a repeat keeps its place. `409 AT_LIMIT`, `410 ENDED`.
-- `GET /events/{id}/me` (FR1, FR4): fans ahead, unsold count, clocks, hold, payment, owned seats.
+- `GET /events/{id}/me` (FR1, FR4): fans ahead, unsold count, clocks, hold, payment, the bank's request, owned seats.
 - `GET /events/{id}/map` (FR2): `403 NO_TURN`.
-- `POST /events/{id}/holds {hold_id, seats}` (FR3): `403 NO_TURN`, `409 TAKEN` naming seats, `HOLDING`, `OVER_LIMIT`, `PAUSED`, `503` if unsure.
-- `DELETE` on a line or hold gives it up: `409 PAYING`.
-- `POST /holds/{hold_id}/payments {attempt_id, card_token}` (FR4): `202`, `410 ENDED`.
-- `PUT /admin/events/{id} {cap, paused}` (FR5): operators only.
-- `POST /provider/callback`, signed.
+- `POST /events/{id}/holds {hold_id, seats}` (FR3): `403 NO_TURN`, `409 TAKEN` naming seats, `HOLDING`, `OVER_LIMIT`, `PAUSED`, `410 ENDED`, `503` if unsure.
+- `DELETE /events/{id}/line`, `DELETE /events/{id}/holds/{hold_id}`: `409 PAYING`.
+- `POST /events/{id}/holds/{hold_id}/payments {attempt_id, card_token}` (FR4): `202`, `410 ENDED`.
+- `PATCH /admin/events/{id} {cap?, paused?}` (FR5): operators only; either field alone.
+- `POST /provider/callback`, signed, naming the event.
 
 ### Data model and storage
 
-Access patterns: take named seats, read a fan, find next places, count free seats and turns. All stay inside one event, so `event_id` leads every key:
+Taking seats, reading a fan, finding next places or due payments, and counting free seats and turns stay in one event, so `event_id` leads every key:
 
 ```text
 events      opens_at, closes_at, seat_limit, cap, pay_share, paused_at,
-            operator_paused, provider_paused, seed, drawn, next_seq, head
+            operator_paused, provider_paused, resumed_at, last_tick,
+            ticking_since, seed, drawn, next_seq, head
 seats       key: seat_id. price, state, account_id. index: free; account_id
 fans        key: account_id. seq, state, turn_until, hold_id, hold_until, owned
             index: seq; in a turn
-departures  key: n. seq
-attempts    key: attempt_id. account_id, seats, amount, state, provider_id,
-            fail_at. unique: one running per fan
+departures  key: n. seq (of a fan who left while waiting)
+attempts    key: account_id, attempt_id. seats, amount, state, fail_at,
+            card_token (the provider's stand-in, not card data), pay_key,
+            provider_id, bank_step, due_at, checked_at, settled
+            unique: one running per fan. index: fail_at; due_at
 ```
 
 PostgreSQL, a relational database, changes them in one transaction (NFR1), confirmed once a second zone has it (NFR5). Its clock times everything.
@@ -108,13 +109,16 @@ PostgreSQL, a relational database, changes them in one transaction (NFR1), confi
 
 **Joining.** Servers commit joins in batches, numbered from `next_seq` under a row lock: arrival order without clocks.
 
-**The draw.** The opening tick stores a random `seed` and `drawn`, the last number taken. Every server shuffles 1 to `drawn` into the same places, a million in 14 ms; later joins keep their number (FR1). If a zone dies mid-draw, another has the seed or nobody saw it (NFR5).
+**The draw.** The opening tick stores a random `seed` and `drawn`, the last number taken. Every server shuffles 1 to `drawn` the same way; later joins keep their number (FR1). A zone lost mid-draw leaves the seed, or no draw anyone saw (NFR5).
 
-**Fans ahead.** Each second, servers copy `head`, the last place given a turn, and `departures`, fans who left waiting. The waiting places before mine, counted in memory, never rise.
+**Fans ahead.** Each second, servers copy `head`, the last place given a turn, and new `departures`, then count in memory. The number never rises.
 
 ```text
-tick(event, next_places):      -- gate held alone
-  1. Fail attempts past fail_at; send the oldest pay_share queued.
+tick(event, next_places):
+  1. Fail attempts past fail_at; those with a provider_id only once
+     looked up after both fail_at - 30 s and ticking_since, when ticks
+     last restarted.
+     Mark the oldest pay_share queued sent, due now.
   2. Paused: stop.
   3. End holds past hold_until with no running attempt, and turns past
      turn_until with no hold.
@@ -122,7 +126,7 @@ tick(event, next_places):      -- gate held alone
   5. Start min(cap - turns, free seats - turns without hold) turns.
 ```
 
-The gate keeps those counts exact (FR2). With every seat held, nobody gets a turn; `me` says "sold out" once all are sold (EC3).
+The gate keeps those counts exact (FR2). `me` says "sold out" only once all are sold (EC3).
 
 ```mermaid
 sequenceDiagram
@@ -158,23 +162,22 @@ sequenceDiagram
 
 ### Seat Ledger
 
-The fan's row lock orders one account's clicks; seat locks order fans:
+The fan's row lock orders one account's clicks. Seat locks, taken in one order, decide between fans without deadlock (EC5). Simulated holds meet NFR4 (Appendix). Both calls share the gate:
 
 ```text
-both:  Share the gate; lock the fan.
-hold:  Same hold_id or seats held: return it.
-       Refuse if paused, closed, turnless, holding or over the limit.
+hold:  Lock the fan. Same hold_id or seats held: return it, or 410 if ended.
+       Refuse if paused, closed, past turn_until, holding or over the limit.
        Lock seats in seat order. Any not free: change nothing, name them.
-       Mark them held; hold_until = now + 10 min.
-pay:   Attempt running, or same attempt_id: return it.
-       Hold live: queue one, fail_at = now + 4 min 58 s.
+       Mark them held; hold_until: now+10:00.
+pay:   Lock the fan. Attempt running, or this account's attempt_id: return it.
+       Not paused and past hold_until: 410. Else queue one, fail_at: now+4:58.
+step:  Each second, any server claims rows past due_at for 10 s and makes
+       each one's next call, in the order drawn below.
 ```
 
-**Overlap (EC5).** One lock order can't deadlock. Simulated, not load-tested, 99% of 500 attempts/s finish within 101 ms (NFR4).
+**Late answers (EC1).** Ticks spare a hold while its attempt runs. A yes after that is cancelled.
 
-**Late answers (EC1).** If the attempt fails, the next tick frees the seats. A yes sells them only while the attempt runs; a later one is cancelled.
-
-**No lost money (NFR2).** A server opens a payment with `attempt_id` as idempotency key, stores its ID, then authorizes that ID; once cancelled, the ID refuses even a late authorization. It looks up lost replies, and any attempt in its last 30 s. `paid` is captured, `failed` cancelled, until confirmed. A small model, searched exhaustively, broke neither this nor NFR1.
+**No lost money (NFR2).** A step needs only the row: if its server dies, another looks the payment up and goes on 10 s later. Calls carry idempotency keys built on `pay_key`, a random value our server makes for each attempt, so repeats change nothing and no two attempts share a payment, whatever ID a page sends. The payment's ID is stored before authorizing, and only while the attempt runs, so a failure without one owes nothing. Once cancelled, an ID refuses even a late authorization. A small model with crashes, searched exhaustively, broke neither this nor NFR1.
 
 ```mermaid
 sequenceDiagram
@@ -189,22 +192,34 @@ sequenceDiagram
     S->>DB: attempt queued, fails at +4:58
     S-->>F: 202, being checked
     DB-->>S: tick marks it sent, 12 a second per event
-    S->>P: open payment, key attempt_id
+    Note over S,DB: any server takes it, another if that one dies
+    S->>P: open payment, key from pay_key
     P-->>S: payment ID
-    S->>DB: store the ID
-    S->>P: authorize the ID
+    S->>DB: store the ID, if the attempt still runs
+    S->>P: authorize the ID with card_token
+    opt bank wants a second step
+        P-->>S: the bank's request
+        S->>DB: store it
+        F->>S: GET me
+        S-->>F: the bank's request
+        F->>P: approve at the bank
+    end
     Note over DB: 10:00, tick leaves the seats: attempt running
     alt yes before +4:58
         P-->>S: yes, in the reply or a callback
         S->>DB: paid, seats sold, turn over
         S->>P: capture, repeated until confirmed
+        S->>DB: settled
     else no
         P-->>S: declined
         S->>DB: failed, next tick frees the seats
+        S->>P: cancel, repeated until confirmed
+        S->>DB: settled
     else no final answer
         S->>P: look the ID up, last 30 s
         DB-->>S: tick marks it failed and frees the seats
         S->>P: cancel, repeated until confirmed
+        S->>DB: settled
         P-->>S: a late yes changes nothing
     end
     F->>S: GET me
@@ -215,13 +230,13 @@ sequenceDiagram
 
 ### Pauses
 
-The gate lets nothing slip past a pause (FR5). Resuming moves hold clocks and unexpired turn clocks on by its length, to at least 2 minutes left.
+The gate lets nothing slip past a pause, which first ends whatever has run out (FR5). Resuming moves hold clocks and unexpired turn clocks on by its length, to at least 2 minutes left.
 
-**Provider silence (EC2).** Cells report attempts sent, and those unanswered after 10 s, to a shared control database. Over half of 20 or more in a minute pauses every cell, 51 s into a simulated silence. Any reply, even "too many requests", is an answer. Test authorizations every 3 s keep counting: a minute mostly answered lifts all but operators' pauses. An operator can resume sooner, until silence pauses again.
+**Provider silence (EC2).** Servers report payments sent, and those unanswered after 10 s, to a shared control database. Over half of 20 or more in a minute pauses every event; any reply, even a refusal, is an answer. Test authorizations go out every 3 s; a minute mostly answered lifts all but operators' pauses. An operator can resume an event sooner, which restarts its count.
 
 ### Cells
 
-Quiet events share one under per-event limits, so a crowd slows only itself (NFR3). Payment shares never total over 600/s (LLD1). The primary stops unless lock servers in three zones renew its 20 s lease; only a standby with every confirmed commit replaces it (NFR5). 20 s + 14 s to notice, promote and reconnect (assumed) = 34 s.
+Quiet events share one under per-event limits, so a crowd slows only itself (NFR3). The primary stops unless lock servers in three zones renew its 20 s lease; only a standby with every confirmed commit replaces it (NFR5).
 
 ## Alternatives Considered
 
@@ -233,34 +248,28 @@ Quiet events share one under per-event limits, so a crowd slows only itself (NFR
 
 ### Seat Ledger
 
-**Chosen:** Seat rows locked in order, freed only by ticks.
+**Chosen:** Seat rows in one PostgreSQL primary per cell, locked in order, freed only by ticks.
 
 - **Redis holds that expire alone, late payers refunded.** Pro: no ticks. Con: expiry can't see a running payment, so a yes finds the seats gone (EC1, NFR2).
-
-### Store
-
-**Chosen:** PostgreSQL, one primary per cell.
-
-- **CockroachDB, SQL spread over many machines.** Pro: grows and fails over without cells. Con: events share machines, so one crowd slows others (NFR3).
 
 ## Failure Modes and Observability
 
 Three modes matter:
 
-- **A zone is lost.** `503` for about 34 s; clocks run on, pages retry at random, overdue attempts are looked up before failing.
-- **The primary is slow.** Calls end at 2 s with `503`; a repeat tells the truth.
-- **A crowd outgrows its cell.** Checks spread out, so places age. 10 million fans need ten times the servers.
+- **A zone is lost.** `503` for about 34 s; clocks run on, and pages retry at random.
+- **The primary is slow.** Calls end at 2 s with `503`; a repeat gets the truth.
+- **The control database is down.** Sales go on; only operators can pause or resume (NFR3).
 
 Metrics that track:
 
 - Per event: hold p99, tick time, map and line age, unused turns.
-- Attempts unanswered; failed not cancelled; paid not captured.
+- Attempts unanswered; paid or failed, not settled.
 
 ## Open Questions
 
-1. **Does cancelling block late authorizations?** Current design: assumed, as at Stripe. If not, cancels repeat for a day.
+1. **Does cancelling block late authorizations?** Current design: assumed, as at Stripe. If not, repeat cancels for a day.
 2. **Do failover and ticks fit 34 s and 100 ms?** Current design: assumed. If not, smaller ticks.
-3. **Do scoping's defaults stand?** Current design: assumed: 8 seats at most, lines opening 30 minutes early, closing times, unsold counts, absent fans using turns.
+3. **Do scoping's defaults stand?** Current design: assumed: 8 seats at most, lines opening 30 minutes early. If not, settings change.
 
 ## Work Breakdown
 
@@ -273,33 +282,32 @@ Metrics that track:
 
 ## Appendix
 
-**Hold simulation.** 50,000 seats, a 7-second-old view, 1 to 8 adjacent seats, 1% of commits at 100 ms; times in ms:
+**Hold simulation (NFR4).** 500 attempts/s, 100 ms ticks: 99% within 101 ms with 5 ms commits, 118 with 20 ms.
 
-| Attempts/s | Commit | Tick | p50 | p99 | Max |
-| --- | --- | --- | --- | --- | --- |
-| 500 | 5 | 30 | 1 | 38 | 167 |
-| 500 | 5 | 100 | 1 | 101 | 218 |
-| 500 | 20 | 100 | 1 | 118 | 252 |
-| 5,000 | 5 | 100 | 1 | 94 | 194 |
+**Page age (NFR4).** Maps: 0.5 s copy + 1 s refresh + 0.3 s network (assumed) = 1.8 s. Whole maps cost 50,000 bits × 5,000 fans/s = 250 Mbit/s. A new turn: 1 s tick + 1 s copy + 7 s polling + 0.3 s = 9.3 s. 10 million fans need ten times the servers.
 
-**Map age (NFR4).** 0.5 s copy + 1 s refresh + 0.3 s network (assumed) = 1.8 s.
+**Failover (NFR5).** 20 s lease + 4 s to notice + 5 s to promote + 5 s to reconnect (assumed) = 34 s.
 
 **Attempt states.**
 
 | State | Meaning |
 | --- | --- |
-| queued | Waiting for its event's 12/s; never sent, so failing it needs no cancel |
+| queued | Waiting for its event's 12/s; never sent |
 | sent | The provider may have it; carries the hold |
-| paid | Seats sold; capture until confirmed, within 7 days; if refused, the fan keeps them |
-| failed | Final; cancel until confirmed, within 15 minutes of the start or the provider's return |
+| paid | Seats sold; capture within 7 days; if refused, the fan keeps them |
+| failed | Final; cancel within 15 minutes of the start or the provider's return |
+
+Unanswered attempts are looked up after 10 s and in their last 30 s; captures and cancels repeat up to 5 minutes apart.
+
+**Provider silence (EC2).** At 60 payments/s, simulated sales pause 51 s after it starts.
 
 **Minor rivals.**
 
-- Writing every place at the opening: plain columns, but a million updates at 50,000/s (assumed) take 20 s, past NFR4's 10.
-- One in-memory process per event, its log replicated: no locks, but a hand-built failover, when locks already meet NFR4.
-- Pushing turns over open connections: instant, but 5 million connections, all reconnecting after a zone loss.
-- Lending idle payment shares: shorter waits, but one event's burst could use another's (NFR3).
-- Authorizing in one call: two calls a payment, but a cancel can overtake the authorization and find nothing.
+- Writing every place at the opening: simple, but a million updates at 50,000/s (assumed) take 20 s.
+- CockroachDB, a SQL database spread over many machines: grows and fails over without cells, but events share machines, so one crowd slows others (NFR3).
+- Pushing turns: instant, but 5 million open connections, all reconnecting after a zone loss.
+- Leaving each payment to the server that took it: no stored token, but the attempt dies with its server (NFR5).
+- Authorizing in one call: cheaper, but a cancel can overtake the authorization.
 
 ## References
 
@@ -307,6 +315,7 @@ Metrics that track:
 - [PostgreSQL: Log-Shipping Standby Servers](https://www.postgresql.org/docs/current/warm-standby.html), commits that wait for a standby.
 - [Patroni: Replication modes](https://patroni.github.io/latest/replication_modes.html), promoting only a standby with every confirmed commit.
 - [Stripe: How Payment Intents work](https://docs.stripe.com/payments/paymentintents/lifecycle), opening, authorizing and cancelling a payment.
+- [Stripe: Idempotent requests](https://docs.stripe.com/api/idempotent_requests), repeating a call without doing it twice.
 - [Stripe: Place a hold on a payment method](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method), authorizing now and capturing within 7 days.
 - [Stripe: Rate limits](https://docs.stripe.com/rate-limits), limits that count calls, and testing against an imitation.
 - [Redis replication](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/), confirmed writes a failover can lose.
@@ -326,9 +335,14 @@ Metrics that track:
 | The number ahead equals a recount with 50,000 departures | the same probe, 300 of 300 random fans | observed |
 | 250 Mbit/s of maps an event | NFR3: 5,000 fans × 50,000 bits, once a second | inferred |
 | A map is at most 1.8 s old | 0.5 + 1 + 0.3 s; the 0.3 s of network is assumed | assumed |
-| 12 payments/s an event; the last of a wave waits 208 s, or 88 s if the wave is spread over its 2 minutes | LLD1: 600 ÷ 50; NFR3: 2,500 ÷ 12 = 208; 208 - 120 = 88; `times.py` gives 207 and 88. 298 - 208 = 90 s left for the bank | assumed |
-| 99% of hold attempts finish within 101 ms at 500/s | `holds.py`, a discrete-event model of the gate, the seat locks, 64 connections, 1 ms of work, a 5 ms commit (1% take 100 ms) and a 100 ms tick every second, for 30 s. It tests queueing only. It did not run PostgreSQL, the network to the fan, or the size of a real tick; Task 1 must | assumed |
-| No paid order without its seat, no second paid order, no capture without a paid order, no reserved money without a cancel on its way | `pay.py`, a breadth-first search of all 23,716 states of 1 seat, 2 fans and 3 attempts, with messages lost, repeated, delayed and reordered, and pauses. The same checks fail when a fan may give up a hold mid-payment, when time frees a paying hold, when capture comes before the record, and when opening and authorizing are one call. It did not test failover, several seats, or the lengths of clocks, and it takes each call as atomic, which the gate and the row locks must provide | observed |
+| 12 payments/s an event; the last of a wave waits 208 s, or 88 s if the wave is spread over its 2 minutes | LLD1: 600 ÷ 50; NFR3: 2,500 ÷ 12 = 208; 208 - 120 = 88; `times.py` gives 207 and 88 | assumed |
+| The last bank gets 90 s, 80 if a server dies, 46 if the database also fails over | 298 - 208 = 90; - 10 s of claim = 80; - 34 s of failover = 46. `crash.py`, 60 runs of 2,500 payments a case, each with one crash at a random time, saw at least 89 s with one server lost and 55 s with a zone and the primary lost, so the worst case is arithmetic, not observed. Call and bank times are inputs | assumed |
+| Any server can finish any attempt | `crash.py`: with a server lost, every payment reached the bank. With the card token kept only by the server that took Pay, 4,195 of 150,000 never did; with nobody taking over a sent attempt, 12. With a zone lost, one yes that came 6 s before its deadline was missed, its callback lost and its last look-up already made: the attempt failed, and the money is released. It did not run a database or a provider | observed |
+| Overdue attempts must be looked up after a failover | `crash2.py`: 60 runs with the database lost 1 to 28 s before a wave's deadline and half the banks taking 5 to 120 s. Failing them at the first tick failed 234 of 150,000 whose yes had come in time; waiting for a look-up after the ticks restart failed none. The longest attempt took 331 s, which NFR5 allows. Ticks count as restarted after 5 s without one (assumed) | observed |
+| A silent provider gets no more calls than a healthy one | each payment sent into silence makes 3: open, again after 10 s, again in its last 30 s; 600 × 3 = 1,800/s. A bank slower than 10 s costs one or two look-ups more | inferred |
+| 99% of hold attempts finish within 101 ms at 500/s, the slowest in 218 ms | `holds.py`, a discrete-event model of the gate, the seat locks, 64 connections, 1 ms of work, a 5 ms commit (1% take 100 ms) and a 100 ms tick every second, for 30 s. With 20 ms commits, 118 and 252 ms; at 5,000/s, 94 and 194. It tests queueing only. It did not run PostgreSQL, the network to the fan, or the size of a real tick; Task 1 must | assumed |
+| No paid order without its seat, no second paid order, no capture without a paid order, one payment for each attempt; from every state, servers alone can still pay a running attempt and settle every ended one | `pay2.py`, a breadth-first search in which every server action is computed from the stored row and a crash loses every reply not yet stored: 369,154 states of 1 seat, 2 fans and 3 attempts, and 42,050 of one fan paying at two events with one page ID. The same checks fail when the page's ID is the provider's key, when the token or the owed captures and cancels live in one server's memory, and when a payment is authorized before its ID is stored. It did not test failover, several seats in a hold, or the lengths of clocks, and it takes each database call as atomic, which the gate and the row locks must provide | observed |
+| A fan can't give up a hold mid-payment, time can't free a paying hold, capture follows the record, and opening is a call of its own | `pay.py`, the first draft's search of 23,716 states: its checks fail when any of the four is dropped | observed |
 | Pay must share the gate too | PostgreSQL re-checks only the updated row after a lock wait, not other rows, so a tick that waited on the fan's row could miss a new attempt: [Transaction Isolation](https://www.postgresql.org/docs/current/transaction-iso.html), read 12/30/26 | inferred |
 | A per-event lock can be shared or exclusive and ends with its transaction | [PostgreSQL: System Administration Functions](https://www.postgresql.org/docs/current/functions-admin.html) and [Explicit Locking](https://www.postgresql.org/docs/current/explicit-locking.html), read 12/29/26 | observed |
 | A steady run of holds can't starve a pause or a tick | conflicting lock requests are granted in order of arrival: [PostgreSQL lock manager README](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/storage/lmgr/README), a branch, not a pinned commit, read 12/29/26 | observed |
@@ -338,11 +352,13 @@ Metrics that track:
 | Only a standby with every confirmed commit is promoted; with no standby, writes stop | [Patroni: Replication modes](https://patroni.github.io/latest/replication_modes.html), read 12/29/26 | observed |
 | Failover takes 34 s | a 20 s lease, Patroni's [documented minimum](https://patroni.github.io/latest/dynamic_configuration.html), read 12/29/26; 4 s to notice, 5 s to promote and 5 s to reconnect are assumed. Task 1's drill settles it | assumed |
 | A payment is opened, then authorized by ID; cancelling it blocks later attempts, releases the money and can't be undone | [Stripe: How Payment Intents work](https://docs.stripe.com/payments/paymentintents/lifecycle), read 12/29/26. LLD1 doesn't promise it of the provider: Open Question 1 | observed |
-| A lost reply is looked up rather than resent | a repeated key returns the saved reply, `500` included: [Stripe: Idempotent requests](https://docs.stripe.com/api/idempotent_requests), read 12/29/26. If opening failed, no ID exists and nothing was authorized | observed |
+| Repeating a call with its key does nothing twice; a repeated open returns the same payment | [Stripe: Idempotent requests](https://docs.stripe.com/api/idempotent_requests), read 12/30/26: keys are kept at least 24 hours, a key reused with other parameters is refused, and a saved reply can be a `500`, so the payment is looked up before anything is repeated. LLD1 promises keys, not these details | observed |
+| A card token can wait 298 s and be stored | Stripe's [ConfirmationToken](https://docs.stripe.com/api/confirmation_tokens/object), read 12/30/26, stands for the fan's payment details and lasts 12 hours unused. LLD1 doesn't name a token's life | observed |
+| A payment can name its event, and a bank's second step shows as a state of the payment | [Stripe: Metadata](https://docs.stripe.com/api/metadata) and [How Payment Intents work](https://docs.stripe.com/payments/paymentintents/lifecycle), read 12/30/26. Without the name, callbacks can't be routed, and the two look-ups still find the answer | observed |
 | Callbacks repeat and arrive out of order | [Stripe: webhooks](https://docs.stripe.com/webhooks), read 12/29/26 | observed |
 | An online card authorization lasts 7 days | [Stripe: Place a hold on a payment method](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method), read 12/29/26 | observed |
 | 600 payments/s are 1,800 calls/s, and limits count calls | open, authorize, capture; [Stripe: Rate limits](https://docs.stripe.com/rate-limits), read 12/29/26 | inferred |
-| Sales pause 51 s after the provider goes silent | `times.py`: at 60 payments/s over all events, 30 s for half the minute's window, 10 s until an attempt counts, up to 10 s to report and act. At 1/s, up to 60 s; at 0.5/s, up to 73 s; near 20 a minute, minutes, since EC2 needs 20 attempts. A steady rate only | inferred |
+| Sales pause 51 s after the provider goes silent | `times.py`: at 60 payments/s over all events, 30 s for half the minute's window, 10 s until an attempt counts, up to 10 s to report and act. At 1/s, up to 60 s; at 0.5/s, up to 73 s; near 20 a minute, minutes, since EC2 needs 20 attempts. A steady rate only. The count restarting after an operator's resume was not simulated | inferred |
 | Redis can lose confirmed writes in a failover | [Redis replication](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/), read 12/29/26 | observed |
 | The usual answer uses expiring Redis locks and refunds the buyer who loses the seat | [Hello Interview: Ticketmaster](https://www.hellointerview.com/learn/system-design/problem-breakdowns/ticketmaster), read 12/30/26 | observed |
 | CockroachDB spreads events over shared machines | ranges are distributed among the cluster's nodes: [Architecture Overview](https://docs.cockroachlabs.com/docs/stable/architecture/overview), read 12/30/26; that one event's crowd then slows others follows, not measured | inferred |
@@ -351,6 +367,7 @@ Metrics that track:
 ## Revision log
 
 - R0: first draft, 1,468 words. Departures from the defaults in `scoping.md`: seats come back at the next tick, up to 1 s after a hold ends, not at once, so that one step a second does everything time does; an attempt fails at 4 min 58 s, not 5 min, so that the tick lands inside NFR2; a payment takes three provider calls, not two, so that a cancel can't miss an authorization still on its way. Defaults kept but not written in the body: orders kept 7 years, and the page's warning that a failed first card may still reserve the money.
+- C1: revised to D1, 1,469 words, Appendix 300. **Blocking.** P1: `attempts` stores the card token, the payment's ID, when its next call is due and whether its capture or cancel is confirmed, so any server can finish it from the row. P2: attempts are keyed by event, account and `attempt_id`, and the provider's key is a random one our server makes for each attempt. **Notes, all taken.** P3: `pay` compares `hold_until` with the clock, except in a pause, when every hold can still pay. P4: every fan path carries the event, and the payment names it for callbacks. P5: `PATCH`, each field alone. P6: a resume restarts the event's count. P7: `me` and flow 2 show the bank's request. P8: `last_tick`. P9: a repeat of an ended hold gets `410`; only the account's latest `hold_id` is remembered, so a copy of an older one can still take seats. P10: in Failure Modes. P11: a sent attempt fails only once looked up after the ticks restart. **Sections edited:** Problem Statement, Out of Scope, Estimates, Overview, API, Data model and storage, Line (tick), Seat Ledger (sketch, prose, flow 2), Pauses, Cells, Alternatives, Failure Modes, Open Questions, Appendix, References, Evidence. **Moved to the Appendix to make room:** the CockroachDB comparison, the page-age, map and failover arithmetic, and the simulated times of holds and silence. **Dropped:** two minor rivals (one in-memory process per event, lending idle payment shares). The replaced option, a payment left to the server that took it, is now a minor rival there. Kept from scoping but no longer named in Open Questions: closing times, unsold counts, absent fans using up their turns. No signed row and none of SO1 to SO6 changes.
 
 ## Objection responses
 
