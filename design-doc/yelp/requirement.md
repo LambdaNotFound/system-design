@@ -51,3 +51,17 @@ FR5 now reads:
 The Problem Statement's second sentence now reads: "With 100 million people a day in one country (assumed), search has to survive losing a machine or a zone, and stay up when review writing alone goes down, which rules out one database server for both (inferred)."
 
 Why: FR5, because the slow check of an old text could show a newer text that had already been hidden. The Problem Statement, because the ranking probe put the peak at about 8 cores on synthetic data. The load itself stays, as the user confirmed.
+
+## Amendment 12/29/26, second
+
+Made on the user's instruction during the design loop, before any approval.
+
+NFR3 now reads:
+
+| ID | Requirement |
+| --- | --- |
+| NFR3 | **Freshness.** Search and business pages show everything as it stood at some moment in the last minute, except that authors see their own review at once, or are told that it may be out of date, and each rating and review count equals a recount at that moment. |
+
+Why: when the review database is slow but still saving, a business page opens with an older copy of the author's review and says so, instead of waiting for the database.
+
+The first amendment's "about 8 cores" is about 10.2 with the corrected index, still within one 16-core machine, so its conclusion stands.
