@@ -36,3 +36,45 @@ Spot-checks:
 - Scripts: 0 errors; 1,499 words | run | held
 
 Verdict: revise
+
+## Round 2
+
+12/29/26 · design-doc/yelp/design.md
+Summary: The design is ready. All six round 1 gaps are closed, and nothing new breaks a requirement.
+Closed businesses now leave search in the same swap that applies other changes, a hung copy costs a page 100 ms before another is asked, and three lock servers survive a zone.
+The new path, starting search from a database copy while the primary is down, is sound because the server loads everything again once the primary returns.
+What remains is measurement: real ranking speed and failover time are assumed, and Open Questions 1 and 2 say so.
+
+Derivation, standing from round 1 and unchanged:
+- One record, replicated across zones, fails over (NFR4, NFR5).
+- Search and pages read copies fed in commit order (NFR3, NFR5).
+- Hidden state outlives deletes, ordered by version, then decision time (FR5, EC4).
+- Every write checks a caller-held version (EC1).
+- Exact totals; mass hides grouped (EC2).
+- Damped rating minus distance, widening (NFR1, NFR2, EC3).
+
+Objections: none.
+
+Closed from round 1:
+- R1-1 | resolved | both rivals are answered, with a cost and an extra failover.
+- R1-2 | resolved | the feed drops closed businesses and adds back reopened ones.
+- R1-3 | resolved | a second copy is asked after 100 ms, for up to 1 s, which fits EC2's page.
+- R1-4 | resolved | a majority of three lock servers grants the lease.
+- R1-5 | resolved | the stronger rival loses on confirming saves it later drops.
+- R1-6 | resolved | the saved index is gone.
+
+Spot-checks:
+- Rows verbatim, both amendments included | requirement.md | held
+- NFR2 scores, all four estimates, second-read load | recomputed | held
+- Reloading after a copy start misses nothing; following on does | own model, 20,000 runs: 0 and 5,752 mismatches | held
+- A copy's snapshot omits running transactions | PostgreSQL source | held
+- Copies can be ahead of the promoted standby | PostgreSQL source | held
+- A new lock leader restarts the lease | etcd source | held
+- Losing the lock majority stops the primary | Patroni FAQ | held
+- 0.2 µs a row | PostgreSQL manual | held
+- Lucene replicas, crashed writer left out | Yelp's Nrtsearch post | held
+- CockroachDB stale reads cover one row | concepts/follower-reads.md | held
+- Failover in 50 s; processor cost of own-review reads | none yet | unchecked, Task 2 measures both
+- Scripts: 0 errors; 1,497 words, Appendix 300; both diagrams viewed | run | held
+
+Verdict: approve
