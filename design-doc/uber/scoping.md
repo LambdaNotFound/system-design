@@ -7,6 +7,9 @@ Grounded: 12/30/26
 Exit check: 12/30/26, not offered
 Covered: 12/30/26
 Decomposed: 12/30/26
+Reader test: 12/30/26
+Swept: 12/30/26
+Humanized: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -38,7 +41,6 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 Left to the design, by the answer that says so:
 
 - "free" defined once: online, no live offer or ride, heard from within 10 seconds (3.10)
-- an offer the phone doesn't confirm within 3 seconds is withdrawn and counts as a miss (2.12)
 - two phones on one driver account, the latest sign-in taking over; and a driver who crosses a city's line mid-offer (1.8, 2.6)
 - going offline is refused during a ride (1.8)
 - one city's crowd can't use up the travel-time lookups of the others (3.6)
@@ -85,6 +87,12 @@ No page could be opened on 12/30/26: this environment's network blocks the hosts
 
 ## Reader test
 
+12/30/26, a fresh reader with eight questions. It would build the right system. What it found:
+
+- For the sweep, as C6 to C12: a passenger aboard whom the server doesn't know of; a ride that can't finish; exceptions that EC3 and NFR5 didn't name; a decline lost in a crash; the stadium's rate; an offer that never arrives.
+- Wording: who is chosen first in FR2, "final" in FR3, the place in line after a driver leaves, when NFR2's clock starts, and one driver at a time.
+- Left to the design: how often phones report; when the no-show clock starts and resets; what an offered driver keeps after the offer ends; a city's line; what happens while the fare or sign-in service is down; how long rides are kept.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
@@ -94,5 +102,14 @@ No page could be opened on 12/30/26: this environment's network blocks the hosts
 | C3 | NFR5, NFR2, NFR4 | Offers and positions stop during the lost minute | | NFR5 names the exception (3.3) | 12/30/26 |
 | C4 | NFR3, FR3 | An offer whose delivery is unknown may be on a phone while the next goes out | | live from the server's record, before sending (3.4) | 12/30/26 |
 | C5 | F2, FR2 | Least total wait can pass over one rider every round | | longest-waiting first when drivers are short (1.3) | 12/30/26 |
+| C6 | EC2, FR4 | The server can't know whether the passenger is aboard when the driver's phone is silent | ask the rider; or never drop a driver who has arrived | silence never moves a ride: after 3 minutes the rider chooses, which reverses 2.11 | 12/30/26 |
+| C7 | EC2, FR1 | A driver's phone that dies for good leaves a ride that never finishes | the rider ends it; or it ends by itself | the rider ends it, in EC2 | 12/30/26 |
+| C8 | EC3, FR3, FR5 | Without travel times there is no drive time to offer and no arrival time to show | | EC3 names all three, with an estimate in the offer | 12/30/26 |
+| C9 | NFR5, FR3 | A decline lost in a crash sends the ride back to that driver | keep declines; or except FR3 | nothing confirmed to a phone is lost except positions | 12/30/26 |
+| C10 | NFR5, NFR1 | A zone is shared by many cities | | NFR1 is among the exceptions | 12/30/26 |
+| C11 | EC5, NFR1 | 3,000 riders inside a minute pass the biggest city's rate | over 5 minutes; or on top of NFR1 | over 5 minutes | 12/30/26 |
+| C12 | FR3, FR1 | An offer that never arrives has no end | in the row; or the design's | missed after 3 seconds without the phone's confirmation, in FR3 | 12/30/26 |
 
 ## Humanizer
+
+12/30/26, by the lead, with no humanizer skill in the session. The rows are the staff engineer's final wording, pasted unchanged; the Problem Statement was read again and not changed.
