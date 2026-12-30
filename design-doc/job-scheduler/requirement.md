@@ -47,3 +47,15 @@ Backend teams run programs of many steps that wait for seconds or months and mus
 | LLD2 | The answer isn't Cadence, Temporal or a hosted workflow service. |
 | LLD3 | A program must ask for the same things in the same order when it is run again on its history; that is the developer's duty, and the engine stops a run that breaks it. |
 | LLD4 | One region with three zones, engine clocks within 100 ms of each other, no transaction across the whole store, and an existing sign-in service that says which team a caller is in (assumed). |
+
+## Amendment 12/30/26
+
+Made by the staff engineer, on the user's delegation, during the design loop and before any approval; the user has not read it.
+
+**NFR5.** It now reads:
+
+| ID | Requirement |
+| --- | --- |
+| NFR5 | **Fairness.** Only a team within its share, a percentage of the changes the engine can record, is promised NFR2, whatever the others do, and only for the first 20,000 steps and program turns a second in any one queue, a limit that adding machines doesn't raise; others may use what it leaves idle, except that NFR2 may fail it for up to 10 seconds while it takes that back (assumed). |
+
+Why: a queue has one home machine, so a team within its share that puts more than that in one queue is late until it splits the queue. Lifting the limit would mean passing workers' requests between machines, to help only a team that puts about a fifth of the engine's hand-outs in one queue.
