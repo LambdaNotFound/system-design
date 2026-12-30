@@ -7,6 +7,7 @@ Grounded: 12/30/26
 Exit check: 12/30/26, not offered
 Covered: 12/30/26
 Decomposed: 12/30/26
+Reader test: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -81,6 +82,12 @@ This environment's network blocks most hosts. The persona fetched the pages at r
 | chatgpt | all | design | none | `/new-design chatgpt` |
 
 ## Reader test
+
+12/30/26, a fresh reader with eight questions. It would build the right system. What it found:
+
+- For the sweep, as C5 to C12: whether text is shown before it is checked; how long a zone's exception lasts; what the model reads after a stop; the paid promise against the plan's limit; exceptions that EC1 and EC2 didn't name; an end for EC3 and for replies that can't go on.
+- Wording: what makes two sends the same, a different message during a reply, what a retry is subject to, what FR3's 99% covers, "at once" in FR4, and whether three years is a size or a rule.
+- Left to the design: servers and places; what a unit of load is; how a drain moves replies; how text already shown differs between devices.
 
 ## Conflicts
 

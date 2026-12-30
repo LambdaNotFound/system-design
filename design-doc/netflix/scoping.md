@@ -45,6 +45,7 @@ Left to the design, by the answer that says so:
 - what a refusal looks like when a site is full, and who measures "full" (2.11)
 - the headroom that LLD1's premise implies for each site (3.1)
 - old players on old TVs: what Play returns stays backward compatible (1.3)
+- a region that can't reach most regions accepts no submission, pull or drain, and a pull shows as complete only once every region has it (C12)
 
 ## Evidence
 
@@ -113,6 +114,13 @@ No page could be opened on 12/30/26: this environment's network blocks every hos
 | C9 | NFR4, FR1, FR3 | With every region lost, no play starts and no position is kept | in the row; or the design's | in the row | 12/30/26 |
 | C10 | NFR1, NFR4 | 30,000 Play calls a second read as the normal peak leaves no room for a backlog | | about twice the usual peak | 12/30/26 |
 | C11 | FR4, NFR5 | One release time, or one for each country | | one for each country; a pulled title comes back only as a new submission | 12/30/26 |
+| C12 | NFR4, EC2 | A lost region and one that is cut off look the same from outside | the side that reaches most regions carries on; or the design's | the side that reaches most regions, which needs at least three | 12/30/26 |
+| C13 | NFR4, FR4, FR5 | With every region lost, submitting, pulling and draining stop too | | with more than one lost, only a short list is promised | 12/30/26 |
+| C14 | EC2, FR4, FR5, EC5 | A cut-off region starts pulled titles and misses drains, with no end | | all named, and it ends after 24 hours | 12/30/26 |
+| C15 | NFR4, NFR1 | The backlog can't clear in a minute at 30,000 Play calls a second | | at the usual peak | 12/30/26 |
+| C16 | EC4, EC1, FR1 | A surprise hit can fill every site, and only EC1 allows a refusal | EC1 covers it; or EC4 names it | EC1 starts from sites running out of room, and EC4 points to it | 12/30/26 |
+| C17 | EC4, NFR3 | One title can't miss a share counted over all viewers | | EC4 promises quality instead | 12/30/26 |
+| C18 | FR1, FR3, EC5 | What counts as a new Play | | every start on a device; an un-pause doesn't, in FR1 | 12/30/26 |
 
 ## Humanizer
 

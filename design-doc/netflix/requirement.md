@@ -13,7 +13,7 @@ Members press Play on TVs, phones and browsers, and in the evening peak about 50
 
 | ID | Requirement |
 | --- | --- |
-| FR1 | A member can play a title that their plan, their country and its release time allow, in a version their device supports; any other Play is refused with its reason, and no key is given. |
+| FR1 | A member can play a title that their plan, their country and its release time allow, in a version their device supports; any other Play is refused with its reason, and no key is given; every start of a title or episode on a device is a Play, also after reopening the app or changing device, but an un-pause is not. |
 | FR2 | While a title plays, the player lowers or raises quality as the connection changes, and moves to another server when its own fails, without the viewer doing anything. |
 | FR3 | Any device on a profile can resume a title from the position, at most 1 minute out of date, of the viewing that last started or un-paused, by the system's clock. |
 | FR4 | The content team can submit a finished title with a release time for each country, see for each whether checked copies cover 95% of its first evening's forecast demand, change a country or its time until that release, and pull the title afterwards everywhere or by country, for good unless submitted again; a release goes ahead with fewer copies, as an exception to NFR3, but waits for one full copy at a site serving the country, as an exception to NFR5. |
@@ -26,18 +26,18 @@ Members press Play on TVs, phones and browsers, and in the evening peak about 50
 | NFR1 | **Scale.** All rows hold with 50 million streams at once at 5 Mbps on average, 30,000 Play calls a second (about twice the usual peak, retries included), 30,000 hours of titles (540 TB) and 3,000 given sites, where one title can be half of a site's streams (assumed). |
 | NFR2 | **Speed.** 99% of Play calls are answered within 300 ms at the server, 99% of plays show a picture within 2 seconds on a current device with a steady 10 Mbps line, and 99% of viewing hours have no stall on a line that holds twice the lowest quality (assumed). |
 | NFR3 | **Locality.** Across all viewers together, at least 95% of the bytes sent to players at peak come from a site inside the viewer's provider or one whose network links directly to it (assumed). |
-| NFR4 | **Surviving a failure.** Losing any one server or site at peak moves its viewers within 10 seconds, without a stall for anyone holding 10 seconds of video; losing control regions, even all, leaves running streams alone; after losing one, new plays start again within 1 minute, the backlog clears within another, and positions may be 2 minutes out of date; while all are lost, no play starts and new positions may be lost; both as exceptions to FR1, FR3, NFR2 and NFR5's 1 minute. |
+| NFR4 | **Surviving a failure.** Losing any one server or site at peak moves its viewers within 10 seconds, without a stall for anyone holding 10 seconds of video; losing one control region leaves running streams alone, and everything else works again within 1 minute, with held-back plays cleared within another at the usual peak and positions up to 2 minutes out of date, as an exception to FR1, FR3 to FR5, NFR2 and NFR5's 1 minute; with more regions lost, only running streams, EC2 and NFR5's "never before" are promised. |
 | NFR5 | **Release and pull.** A title is playable in each of its countries within 1 minute of its release time and never before, and new plays are refused within 1 minute of a pull. |
 
 ## Edge Cases
 
 | ID | Edge case |
 | --- | --- |
-| EC1 | A provider's only site is down at peak: quality drops for its viewers first, then at the sites taking over; a viewer's new play is refused, as an exception to FR1, only when no site they can use has room at the lowest quality; no other site fails under the load. |
-| EC2 | A control region is cut off from the others: it resumes from the positions it has and keeps starting titles that were open in the viewer's country when the cut began, even if pulled since, as an exception to FR3 and NFR5, and sends players to another region for any other title. |
+| EC1 | Sites run out of room at peak, as when a provider's only site is down: quality drops first for the viewers of the sites that are down or full, then at the sites taking over; a new Play is refused, as an exception to FR1, only when no site the viewer can use has room at the lowest quality; no other site fails under the load. |
+| EC2 | A control region can't reach most of all the regions, itself counted: for up to 24 hours it starts titles that were open in the viewer's country when the cut began, going by the positions, pulls and drains it knew then, as an exception to FR1, FR3 to FR5, NFR5's 1 minute and EC5, and it sends every other Play to another region; the regions that can reach most carry on as if it were lost (assumed). |
 | EC3 | The entitlement service is down: if its last answer about a member's plan was "yes" and is at most 24 hours old, a play still starts, as an exception to FR1 (assumed). |
-| EC4 | A title is far more popular than forecast: it may miss NFR3, at lower quality, for up to 1 hour after demand passes the forecast. |
-| EC5 | A title is pulled while someone watches: that viewing may go on, pauses included, until 12 hours after its Play, and the next Play, on any device, is refused (assumed). |
+| EC4 | A title is far more popular than forecast: for up to 1 hour after demand passes the forecast its quality may drop, and new Plays may be refused as in EC1 (assumed). |
+| EC5 | A title is pulled while someone watches: that viewing may go on, pauses included, until 12 hours after its Play, and any new Play is refused as in NFR5 (assumed). |
 
 ## Low-level Design Preferences
 

@@ -402,3 +402,33 @@ Answer: "C7 b; C8 to C11 agreed; four wordings corrected." (12/30/26, summed up 
 > | EC5 | A title is pulled while someone watches: that viewing may go on, pauses included, until 12 hours after its Play, and the next Play, on any device, is refused (assumed). |
 >
 > With these pasted unchanged, I sign as the persona. The user hasn't read it, and the doc should keep saying so.
+
+### C12 to C18
+Question: Seven clashes the final check found, each with options and a recommendation, and two wordings (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "C12 a, the rest agreed; signed with these six rows unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C12 (a).** Cost: it forces at least three control regions, and if most are lost, the survivor behaves as cut off.
+> **C13** Agree. Exactly one lost region gets times; with more lost, a short list of what still holds covers every case.
+> **C14** Name them all, with an end: 24 hours (guess), then it starts nothing. By then a person should have acted. Cost: if most regions stay lost for a day, plays stop; a pulled title can run 36 hours at worst (24 + 12).
+> **C15** Agree.
+> **C16** EC1 covers it, starting from "sites run out of room"; EC4 points to it.
+> **C17** Agree. EC4 drops the NFR3 exception: a surprise hit still comes from linked sites, just at lower quality. FR4 keeps its exception, because its one full copy may be at a site that isn't linked.
+> **C18** Defined in FR1. Any start on a device is a Play, so reopening the app or moving to the phone is checked afresh; an un-pause isn't. Cost: after a pull, someone whose app crashes mid-film loses the ending.
+>
+> **Your two wordings:** "both" is gone. Two of several lost: no times are promised, only the list in NFR4.
+>
+> | ID | Final wording |
+> | --- | --- |
+> | FR1 | A member can play a title that their plan, their country and its release time allow, in a version their device supports; any other Play is refused with its reason, and no key is given; every start of a title or episode on a device is a Play, also after reopening the app or changing device, but an un-pause is not. |
+> | NFR4 | **Surviving a failure.** Losing any one server or site at peak moves its viewers within 10 seconds, without a stall for anyone holding 10 seconds of video; losing one control region leaves running streams alone, and everything else works again within 1 minute, with held-back plays cleared within another at the usual peak and positions up to 2 minutes out of date, as an exception to FR1, FR3 to FR5, NFR2 and NFR5's 1 minute; with more regions lost, only running streams, EC2 and NFR5's "never before" are promised. |
+> | EC1 | Sites run out of room at peak, as when a provider's only site is down: quality drops first for the viewers of the sites that are down or full, then at the sites taking over; a new Play is refused, as an exception to FR1, only when no site the viewer can use has room at the lowest quality; no other site fails under the load. |
+> | EC2 | A control region can't reach most of all the regions, itself counted: for up to 24 hours it starts titles that were open in the viewer's country when the cut began, going by the positions, pulls and drains it knew then, as an exception to FR1, FR3 to FR5, NFR5's 1 minute and EC5, and it sends every other Play to another region; the regions that can reach most carry on as if it were lost (assumed). |
+> | EC4 | A title is far more popular than forecast: for up to 1 hour after demand passes the forecast its quality may drop, and new Plays may be refused as in EC1 (assumed). |
+> | EC5 | A title is pulled while someone watches: that viewing may go on, pauses included, until 12 hours after its Play, and any new Play is refused as in NFR5 (assumed). |
+>
+> **For the design, not the doc:** a region that can't reach most regions should accept no submission, pull or drain, so two sides never hold different truths. The content team should see a pull as complete only when every region has it.
+>
+> **Signature:** I sign as the persona with these six rows pasted unchanged and every other row as it stands now. The user hasn't read the doc, and it should keep saying so.
+>
+> If your last check finds only unclear wording, fix it and keep my signature, as long as no number, exception or refusal changes. If it finds two rows that can't both be met, the signature is off until I've decided that one.
