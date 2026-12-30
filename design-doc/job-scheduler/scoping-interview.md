@@ -432,3 +432,43 @@ Answer: "All six decided, C10 b against the earlier 2.9; signed with these nine 
 > | EC5 | A scheduled time that comes while the schedule's last run is still going is skipped and recorded, and of the times missed while the engine was down or the team was paused only the latest starts, once, unless that run is still going. |
 >
 > **Signature.** I read the doc again. With these nine rows pasted unchanged, I sign it as the staff engineer, on the user's delegation; the user hasn't read it. What I still doubt: the load is invented, and teams may not keep old code paths for a year.
+
+### C13 to C18
+Question: A contradiction and five gaps the first final check found, each with a recommendation, and four wordings (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "All six decided; planned starts added to NFR2; a repeated start with other input is refused; signed with these ten rows unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C13** Accept. FR1 also never said that a schedule can be paused and deleted (1.7), so I add that.
+>
+> **C14** Accept. NFR4 names the rows that wait but not NFR3: in that minute calls may be refused, never answered wrongly. EC1's longest gap is 10 minutes, against 1 minute in EC3. A mismatch crashes no worker, but one deploy can stop many runs: a million retried every minute is 16,667 turns a second, and every 10 minutes is 1,667. Cost: up to 10 minutes' wait after the fix.
+>
+> **C15** Yes, program turns only. Steps follow FR3, whose policy the developer sets. Cost: a step that kills its worker can disturb other work there until its tries run out.
+>
+> **C16** Accept, as a guess.
+>
+> **C17** The first. A share of what is recorded now would shrink when the engine is quiet.
+>
+> **C18** Not refused. They go to the restarted part, though EC2's refusal at four fifths holds until the restart.
+>
+> **Wordings**
+> - **FR4:** confirmed.
+> - **FR5:** both confirmed.
+> - **EC4:** confirmed. Only the latest starts.
+> - **FR1:** no. As I said in 1.2, a different program or input is refused. Silently returning the old run would hide a caller's bug.
+>
+> I also found one gap myself: NFR2 promised nothing about starts planned for later. They now get the same second as sleeps, but not the million, because NFR1 caps starts at 5,000 a second.
+>
+> | ID | Final wording |
+> | --- | --- |
+> | FR1 | A caller can start a program now or later under an ID it picks, where a repeated start gets the same run, through any restarts of itself, until 7 days after it ended, or is refused if its program or input differs, and can set, pause and delete a schedule, where each due time makes its own run, named by the schedule and the time (assumed). |
+> | FR4 | A caller can send a run messages, each refused or kept once by the name its sender gives it, remembered for 7 days from then, and handed to the program in order before it finishes, ask it to cancel, which lets it clean up, or end it at once; once the program asks to finish, but not when it restarts itself, new messages are refused, and a run that fails or is ended at once leaves its unseen ones marked in its history (assumed). |
+> | FR5 | A team can read a run's state and history until 7 days after it ended, or after each part ended if it restarted itself, and list its runs stuck by EC1 or EC3 and its queues with work waiting and no worker asking, and an operator can set each team's share, where zero refuses its starts and hands out none of its work, as an exception to FR1, FR2, FR3 and FR4 (assumed). |
+> | NFR1 | **Scale.** All rows hold at a peak of 5,000 starts a second, scheduled ones included, and 100 million a day, with 10 steps a run on average, 50 million runs open and payloads of 1 KB on average and at most 256 KB, and the engine grows to four times that by adding machines without stopping (assumed). |
+> | NFR2 | **Speed.** 99% of steps and program turns reach a waiting worker within 200 ms of being recorded as ready; by the engine's clock no sleep ends and no planned start happens early, and 99% are at most 1 second late, or all sleeps within a minute when a million end in the same second, though one team's million never delays another team's (assumed). |
+> | NFR4 | **Surviving a failure.** Losing any machine or zone loses nothing acknowledged, and at peak everything works again within 1 minute, until when calls may be refused and work may wait, as an exception to FR1 to FR5, NFR2 and NFR5, and no step's time limit runs out until a minute after its run is back, as an exception to FR3 (assumed). |
+> | NFR5 | **Fairness.** Only a team within its share, a percentage of the changes the engine can record, is promised NFR2, whatever the others do, and others may use what it leaves idle, except that NFR2 may fail it for up to 10 seconds while it takes that back (assumed). |
+> | EC1 | New code doesn't match a run's history: the run stops, is listed as stuck, tries again with gaps that grow to 10 minutes, as an exception to NFR2, and goes on once the code is fixed, while code changed on purpose leaves each run on the path it first took (assumed). |
+> | EC3 | A run's turn crashes its worker or gets no answer three times in a row: the run is listed as stuck, and a queue's runs stuck this way are tried one at a time, longest untried first, with gaps that grow to a minute after failures and vanish after a success, as an exception to NFR2 (assumed). |
+> | EC5 | A scheduled time that comes while the schedule's last run is still going is skipped and recorded, and of the times missed while the engine was down, the team was paused or starts waited under EC4 only the latest starts, once, unless that run is still going, as an exception to FR1. |
+>
+> **Signature.** With these ten rows pasted unchanged, I sign as the staff engineer, on the user's delegation; the user hasn't read it. My doubts stand: the invented load, and old code paths kept for a year.

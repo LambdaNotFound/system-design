@@ -106,6 +106,12 @@ This environment's network blocks most hosts. The persona fetched [1], [2], [3] 
 | C10 | EC3 | Releasing all stuck runs after one success may crash 2,997 workers | release all; or one at a time without gaps | one at a time, gaps up to a minute, which reverses part of 2.9 | 12/30/26 |
 | C11 | NFR4, FR3 | A limit that ran out early in an outage leaves a worker no time | from the old limit; or from recovery | no limit runs out until a minute after the run is back | 12/30/26 |
 | C12 | FR4 | A program that never reads its messages could never finish | | seen means handed over, and new ones are refused once it asks to finish | 12/30/26 |
+| C13 | FR1, EC5 | One ID for a schedule means one run a week | | each due time makes its own run, named by the schedule and the time | 12/30/26 |
+| C14 | FR5, NFR4, EC1 | A pause, a failure and growing gaps break more rows than they name | | named; EC1's gaps grow to 10 minutes | 12/30/26 |
+| C15 | FR3, EC3 | Which rule tries a step again that crashes its worker | | FR3's; EC3 is about program turns | 12/30/26 |
+| C16 | NFR1 | Only the largest payload was given | | 1 KB on average, a guess | 12/30/26 |
+| C17 | NFR5 | A share of what is recorded now, or of what can be | | of what can be | 12/30/26 |
+| C18 | FR4, EC2 | Messages while a run restarts itself | | not refused | 12/30/26 |
 
 ## Humanizer
 
