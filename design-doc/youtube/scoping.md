@@ -7,6 +7,7 @@ Grounded: 12/30/26
 Exit check: 12/30/26, not offered
 Covered: 12/30/26
 Decomposed: 12/30/26
+Reader test: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -87,6 +88,8 @@ This environment's network blocks most hosts. The persona fetched [4] and [7] an
 | youtube | all | design | none | `/new-design youtube` |
 
 ## Reader test
+
+12/30/26, a fresh reader with eight questions. It would build the right system. To the staff engineer as C6 to C10: how long the peak lasts against a fleet that can't carry it, which rule wins at a site that can't tell a cut from an outage, what EC4 breaks besides NFR5, whether a file sent twice is one video, and whether a try lost with a machine counts. Wording: what a withdrawal is, a seek or a reconnect, EC4's hour, the first minute after a failure. Left to the design: which resolution is low, the order inside the backlog, a day that rolls or not, how attempts are told apart.
 
 ## Conflicts
 

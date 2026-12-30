@@ -7,6 +7,7 @@ Grounded: 12/30/26
 Exit check: 12/30/26, not offered
 Covered: 12/30/26
 Decomposed: 12/30/26
+Reader test: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -82,6 +83,8 @@ This environment's network blocks most hosts. The persona fetched [1], [2], [3] 
 | job-scheduler | all | design | none | `/new-design job-scheduler` |
 
 ## Reader test
+
+12/30/26, a fresh reader with eight questions. It would build the right system. To the staff engineer as C7 to C12: lent capacity against NFR2, teams within their share when the store is behind, messages kept by a run that fails at its limit, what a stuck queue does after one success, where the extra minute starts, and whether a program that never reads its messages can finish. Wording: the million sleeps, 5,000 in all, what "stuck" covers, a missed schedule while the last run goes on, a repeated message. Left to the design: how a deliberate code change is marked, late answers, growing gaps, how a schedule is changed.
 
 ## Conflicts
 
