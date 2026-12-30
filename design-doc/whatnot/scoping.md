@@ -92,6 +92,8 @@ This environment's network blocks most hosts. The persona fetched [7] and saw th
 
 12/30/26, first final check. It would build the right system, and found nothing that makes it unbuildable. To the staff engineer as C10 to C14: the bid rate over all shows, a machine lost after the clock ran out but before the close was recorded, a burst that outlasts its 10 seconds, who is barred while the provider is down, and what refunds out of scope means for a reversal. Wording: whether viewers get every price or the latest, what an ordinary bid sets the price to, whether busy is an answer. Left to the design: how long a resend is recognized, how a dropped video is noticed, who reads the history.
 
+12/30/26, second final check, the last the skill allows. It would build the right system. To the staff engineer as C15 to C18, with no reader after that: the price when a leader raises a maximum that was capped, a cancel between the end of the clock and the close, bids that a lost machine had received but not recorded, and when the ban on a winner starts. Wording: the price an ordinary bid makes when a maximum beats it, a resend's answer, what the history holds. Left to the design: who notices a dropped video, how countdowns are corrected, where the price is read while its auction is down.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
