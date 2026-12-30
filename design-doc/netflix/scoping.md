@@ -96,6 +96,8 @@ No page could be opened on 12/30/26: this environment's network blocks every hos
 - Wording: FR3's "within 1 minute", whether NFR3 is counted over all viewers, who EC1 refuses, when a title counts as open in EC2, whose "yes" EC3 means, when EC4's hour starts, and which Play EC5 refuses.
 - Left to the design: how many control regions; the window that peak is measured over; which sites hold every file; how players learn that a region is gone; how positions merge after a cut; what a full copy is made of; who hears of a release that waits.
 
+12/30/26, final check, a fresh reader on the text after the sweep. Back to the sweep as C12 to C18: a lost region looks the same as a cut-off one; exceptions NFR4 and EC2 didn't name; the backlog against the ceiling; a surprise hit that fills every site; EC4's exception to a share counted over all viewers; what counts as a new Play. Left to the design: the regions' number, how positions merge after a cut, site sizes, clocks, how long a key lasts.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |

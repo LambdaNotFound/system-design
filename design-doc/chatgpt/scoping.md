@@ -5,6 +5,8 @@ Origin: scope-problem 12/30/26
 Frame: 12/30/26
 Grounded: 12/30/26
 Exit check: 12/30/26, not offered
+Covered: 12/30/26
+Decomposed: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -14,12 +16,33 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 | --- | --- | --- |
 | 1 | Problem and core behavior: sending, streaming, coming back, stopping, conversations, the boundary | done |
 | 2 | Scale, failure and correctness: the peak, speed, overload, what may be lost, what survives | done |
-| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
+| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | done |
 
 ## Coverage
 
 | Row | State | Where it landed |
 | --- | --- | --- |
+| Why now | collapsed: a design exercise with no live system | |
+| Who it serves | settled: free and paid people, operators (F2) | FR1 to FR5 |
+| Done means | settled: a check for each function (1.11) | FR1 to FR5 |
+| Scale | settled: 12,000 messages a second, 2,000 and 400 tokens (2.1) | NFR1 |
+| Failure behavior | settled: a model server, a zone, every model server, the checker (2.5 to 2.7, 2.11, 3.7) | NFR4, EC1, EC3, EC5 |
+| Correctness bar | settled: shown text never changes; one reply for a message (1.6, 2.8) | FR1, FR2, NFR4 |
+| Existing state | collapsed: greenfield | |
+| Blast radius | collapsed: greenfield; the callers are the web and phone apps, and operators | |
+| Operations | collapsed: left to the RFC: time to first word, share refused by plan, cache hit rate, replies moved | |
+| Imposed constraints | settled: the model server, the fixed fleet, sign-in, billing and the checker (F4, 2.10, 3.5) | LLD1 to LLD3 |
+| The boundary | settled (1.1) | `Out of scope:` line |
+| The null option | settled: one connection per reply, or a rented model (1.10) | Problem Statement |
+
+Left to the design, by the answer that says so:
+
+- the counter of messages is down: let people send (2.12, 3.7)
+- a zone that returns must not bring a deleted conversation back (3.3)
+- refusals stay cheap well past twice the peak, and tell the app when to try again (3.10)
+- which old turns are dropped, and how many at a time, since trimming one each turn defeats the cache (1.7)
+- the pace of a drain (1.9)
+- its answer at both ends of the traffic mix: long replies, and few cache hits (2.12, 3.9)
 
 ## Evidence
 
@@ -49,11 +72,13 @@ This environment's network blocks most hosts. The persona fetched the pages at r
 
 | Question | Owner | Default |
 | --- | --- | --- |
+| How long is a reply, and how often is the cache hit (2.12)? | the staff engineer | 400 tokens and 56.3%, assumed; routing by cache stops earning a deep dive above about 2,200 tokens or below about 24% (3.9) |
 
 ## Decomposition
 
 | Piece slug | Serves (parent IDs, mapped to piece IDs) | Route | Depends on | Handoff |
 | --- | --- | --- | --- | --- |
+| chatgpt | all | design | none | `/new-design chatgpt` |
 
 ## Reader test
 
@@ -61,5 +86,9 @@ This environment's network blocks most hosts. The persona fetched the pages at r
 
 | # | Between | Clash | Options | Decision | Date |
 | --- | --- | --- | --- | --- | --- |
+| C1 | NFR1, NFR3, FR5 | A fleet with no spare also needs room for drains and moved replies | | nobody is refused as busy up to 90% of what the working servers carry (3.1) | 12/30/26 |
+| C2 | NFR3, NFR4 | After a lost zone, two thirds of the GPUs can't take 90% of the peak | | the floor is counted on the working servers; the exception lasts 1 minute (3.4) | 12/30/26 |
+| C3 | NFR3, LLD3 | The 1 second includes an outside check of the message | ours; or the checker's | ours: refused as busy at 1 second, and the checker's speed is assumed in LLD3 (3.5) | 12/30/26 |
+| C4 | FR1, FR2 | Retrying a failed reply could change shown text | replaced; or continued | it goes on from its text (3.6) | 12/30/26 |
 
 ## Humanizer

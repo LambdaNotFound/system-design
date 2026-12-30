@@ -281,3 +281,79 @@ Asked: 12/30/26
 Answer: "(a). Overload refusal still protects the GPUs, and the plan comes from sign-in, not the counter. Cost: some people exceed their limit during the outage; we don't bill it back." (12/30/26)
 
 > **Least sure:** the traffic mix, meaning the 400-token reply and the borrowed 56.3% cache hit rate. If replies average 1,600 tokens, writing takes about 1,300 nodes against 326 for prompts, and cache-aware routing stops deserving a deep dive; places to write become everything. If hits are near zero, the fleet that "just carries" 12,000 a second doesn't, and everyone is refused sooner. The promises survive either way; the second deep dive might not. So the design should show its answer at both ends, not only at my guess.
+
+## Round 3 of 3: Trade-offs and walk-back
+
+> I read the whole doc. Two decisions got lost: FR3 has no 1 second, and NFR4 protects shown text but not accepted messages, stops or deletes. Fixed in 3.8.
+
+### 3.1
+Question: The fleet just carries the peak with no spare, and also needs room for replies moved from a dead server and for a drain: does something give?
+Asked: 12/30/26
+Answer: "The doc must say it. As written, no row says anything about refusals at the ordinary peak. New NFR3 floor: up to 90% of what the working servers can carry, nobody is refused as busy. The last 10% pays for moved replies, drains and uneven servers. Cost: near the peak, some free people are refused." (12/30/26)
+
+### 3.2
+Question: Text is kept in another zone before it is shown, and a zone may be lost: what happens to showing text while a zone is gone?
+Asked: 12/30/26
+Answer: "Neither. Losing one of three zones leaves two, so text is still kept in two. Showing pauses while the system switches, inside NFR4's minute. Losing a second zone is out." (12/30/26)
+
+### 3.3
+Question: A person deletes a conversation, or the checker cuts a reply: what exception does "shown text is never lost" need?
+Asked: 12/30/26
+Answer: "Not needed: NFR4 is about losing machines, not about a person's own act. The reverse matters more: a returning zone must not bring a deleted conversation back. By the same reasoning, EC2 needs only its FR2 exception." (12/30/26)
+
+### 3.4
+Question: 99.9% for paid people against a lost zone, when even paid demand may not fit for a minute.
+Asked: 12/30/26
+Answer: "One minute. The floor is now relative to the working servers, so afterwards it means 90% of about 6,600 a second, and paid sends are safe while they alone fit that. Cost: we promise less than two thirds of normal." (12/30/26)
+
+### 3.5
+Question: The safety check of the person's message sits inside the 1 second to accept or refuse: does the bar still hold?
+Asked: 12/30/26
+Answer: "Ours, as the person sees it: at 1 second we refuse as busy. Assume the checker answers 99.9% of messages within 300 ms (guess) and write that in LLD3. Slower than that in bulk is EC3. Cost: good messages refused for someone else's slowness." (12/30/26)
+
+### 3.6
+Question: A reply that failed can be retried: what happens to the text already shown?
+Options: (a) it stays and the new attempt replaces it; (b) the new attempt goes on from it.
+Asked: 12/30/26
+Answer: "(b). It keeps shown text unchanged, and it's the same mechanism as moving a reply. Cost: a reply that went wrong can't be restarted; the person sends a new message." (12/30/26)
+
+### 3.7
+Question: Which five edge cases earn a row?
+Asked: 12/30/26
+Answer: "The slow server deserves a row most: it's the one that corrupts a reply. It replaces EC5, whose rule moves into FR1. Counter down: the design's, with my preference logged (let people send). The other two are covered by FR3 and FR4." (12/30/26)
+
+### 3.8
+Question: Every row: keep, reword or cut.
+Asked: 12/30/26
+Answer: "Keep FR2, FR4, NFR2, NFR5, EC4. Cut the old EC5. Reword:" (12/30/26)
+
+> | ID | Wording |
+> | --- | --- |
+> | FR1 | A person can send a text message of up to 32,000 characters in a new or existing conversation where no reply is being written, and gets one reply however often it is sent, or a refusal that says why and keeps nothing; an accepted message is kept, and a failed reply can be retried, going on from its text (assumed). |
+> | FR3 | Any of the person's devices can stop a reply: within 1 second no device shows new text and, 99% of the time, its GPU work has ended; it ends once, as stopped or complete, with the text shown so far kept (assumed). |
+> | FR5 | Operators can set each plan's message limit over a window, with a person who reaches it told when it lifts, and can drain model servers without breaking a reply or, while the rest can carry the load under NFR3, causing a refusal. |
+> | NFR1 | Add "and three years of conversations kept" after "at most". |
+> | NFR3 | At up to twice the peak, 99% of sends are accepted or refused within 1 second, and refused before any GPU work; nobody is refused as busy until 90% of what the working servers can carry is accepted, and 99.9% of paid sends are accepted while they alone would fit in that (assumed). |
+> | NFR4 | Losing any one machine or zone never loses or changes an accepted message, shown text, a stop or a delete, and 99% of the replies it was writing go on within 10 seconds, or 1 minute for a zone, as an exception to NFR2 and NFR3 (assumed). |
+> | EC1 | Add "as an exception to NFR3 and NFR4". |
+> | EC2 | Drop "and NFR4". |
+> | EC3 | Exception to FR2, NFR2 and NFR3. |
+> | EC5 | A model server taken for dead is only slow, and writes on after its replies have moved: nothing it writes from then on is shown or kept. |
+
+### 3.9
+Question: The deciding trade-offs, stated back.
+Asked: 12/30/26
+Answer: "" (12/30/26)
+
+> - A reply belongs to the conversation, not to a connection. We pay for some text nobody reads.
+> - Keep text in two zones, then show it. We pay a round trip per piece.
+> - Refuse early, free first, rather than slow everyone. Free people may get nothing at the worst hour.
+> - Prefer the server holding the conversation's cache, but never wait for it.
+> - At my guesses the cache saves 419 nodes on a fleet of 650, or 64%. I'd drop routing as a deep dive below 20% (my judgment): replies averaging over about 2,200 tokens, or a hit rate under about 24%. That corrects round 2: at 1,600 tokens it's still 26%, so it stays.
+
+### 3.10
+Question: Is there anything else, that nobody asked?
+Asked: 12/30/26
+Answer: "One thing, for the design rather than a row: refused people press Send again, so refusals raise the load. The refusal path must stay cheap well past twice the peak, and should tell the app when to try again." (12/30/26)
+
+> With these edits I confirm the doc. I'll read the final text before signing it.

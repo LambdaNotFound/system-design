@@ -109,3 +109,100 @@ The dump that came with it, in the persona's words:
 > **If I had five functional rows:** run a show and put up one item at a time; watch and see price, leader and time; bid, with an optional private maximum; extend, close and name one winner; charge the winner and handle failure.
 >
 > **Least sure of:** the 1% tap rate, the 10-second recovery, and whether freezing on video loss lets the video provider's trouble stop every sale. I'd accept that last one.
+
+## Round 1 of 3: Problem and core behavior
+
+> The restatement is right, with one fix: **at most** one winner. An item can end unsold, cancelled or void. The collapsed defaults are fine.
+
+### 1.1
+Question: The boundary: what is out, and is there anything to add or bring back?
+Default: out are chat; sudden death; bids before the item is up; giveaways, fixed prices and offers; discovery, follows and notifications; shipping, tax, payouts, refunds and disputes; fraud detection; recordings; losing the region.
+Asked: 12/30/26
+Answer: "Keep the list. Add to "out": reserve prices (the first price does that job), several copies of one item in one auction, and co-hosts. Video delivery is bought, but reacting to its loss is in." (12/30/26)
+
+### 1.2
+Question: What does the seller do to run an item, and what can they set or change?
+Default: start the item with a first price, a step and a length; one item at a time in a show.
+Asked: 12/30/26
+Answer: "Default accepted. Nothing changes after the start; to fix a mistake, cancel and start again. The next item waits until this one is sold, unsold, cancelled or void, and never waits for payment. Tapping Start twice starts one auction." (12/30/26)
+
+### 1.3
+Question: What does a bid take and return, and who may bid?
+Default: an amount, from a signed-in viewer with a saved card who isn't the seller; the answer is leading, outbid, or too late.
+Asked: 12/30/26
+Answer: "Yes, a bid may jump: any amount at least one step above the price, or the first price if nobody has bid. A plain bid sets the price to its amount, unless a rival's maximum answers it. A fourth answer is needed: refused, with the reason (paused, no card, payment owed, own show). Resending a bid returns its first answer." (12/30/26)
+
+### 1.4
+Question: How does a private maximum behave, and what may others learn from it?
+Default: it bids one step above the rival up to its amount, the earlier one wins a tie, and nobody else ever sees it.
+Asked: 12/30/26
+Answer: "It can be raised, never lowered or withdrawn. The cost is that a typo binds, so the app should confirm large amounts." (12/30/26)
+
+> - With two maximums, the higher leads at one step above the lower, or at its own amount if that is less.
+> - Raising your own while leading moves neither the price nor the clock. For ties, the raised amount counts from when it was raised.
+> - "Nobody else ever sees it" is too strong. Once beaten, the price gives it away, and support can read it after the close. The rule: nobody else learns an unbeaten maximum while the auction runs.
+
+### 1.5
+Question: How does an auction end, and is there a limit to how long it is extended?
+Default: under 10 seconds left, a new leading bid sets the clock back to 10; when it runs out, one winner is named.
+Asked: 12/30/26
+Answer: "Correction: the clock resets when the **price rises**, not only when the leader changes. If a rival pushes against the leader's maximum, the leader stays but the rival must get time to answer. Otherwise a maximum becomes a sniping tool. There is no limit on length: every reset costs someone more money, so it ends itself. The cost is that a seller can't promise when an item finishes." (12/30/26)
+
+### 1.6
+Question: What do viewers see, and what must someone who joins late or reconnects get?
+Default: the price, the leader, the time left and the result, always the latest.
+Asked: 12/30/26
+Answer: "Yes, by public username, both leader and winner. A live auction without names loses the contest, and hidden names make bidders suspect fakes. The cost is some privacy. People get the latest state, not every price in between. Nobody is told that a maximum is in play." (12/30/26)
+
+### 1.7
+Question: What happens after the close, and what if the card fails?
+Default: the winner is charged in the background; after a decline they have 10 minutes, then the sale is void.
+Asked: 12/30/26
+Answer: "The seller sees "sold, payment pending" at the close, then "paid" or "void", and is told to ship only on "paid". After a decline:" (12/30/26)
+
+> - New bids and raises are refused everywhere until the buyer pays or the sale is void.
+> - Bids already standing elsewhere remain binding, because removing them would change prices for others.
+> - The 10 minutes run from the decline.
+>
+> The block ends when the sale is void. Punishing repeat offenders is policy, so out.
+
+### 1.8
+Question: Can a seller cancel an item, or a bidder take back a bid?
+Default: the seller until the close, a bidder never.
+Asked: 12/30/26
+Answer: "Accepted, even with bids standing. The cost is that a seller can dodge a low price. Everyone sees "cancelled", and it stays in the history. After the close the seller can't undo it here." (12/30/26)
+
+### 1.9
+Question: Who can read the history of bids, and for what?
+Default: support, bid by bid, to settle a dispute.
+Asked: 12/30/26
+Answer: "Put it in the row that ends the auction, not in its own row. It must hold every accepted bid and maximum, extension, freeze, cancel and close, in order, enough to recompute the winner and price. Refused bids aren't promised. Keep one year (guess). Upper bound: 830 bids/s x 200 bytes x 31.5 million seconds = 5.2 TB, so storage isn't the argument." (12/30/26)
+
+### 1.10
+Question: Which functions stay, at most five, and what check proves each?
+Asked: 12/30/26
+Answer: "" (12/30/26)
+
+> 1. **Run an item, or cancel it.** Start twice, then start a second item while the first runs: one auction exists and the second is refused. Cancel: no winner, no order.
+> 2. **Bid, with an optional maximum.** First price 10, step 1. A sets a maximum of 50 and leads at 10; B bids 20, so A leads at 21; C sets a maximum of 50, so A leads at 50; D bids 51 and leads. No message to anyone else carries A's maximum before 50 is reached.
+> 3. **End with one winner, on the record.** A price rise with 4 seconds left puts the clock at 10; one with 15 left changes nothing. Recomputing from the history gives the announced winner and price.
+> 4. **Watch.** Someone who joins late, or drops and returns, shows the same price, leader, time left and result as someone who never left.
+> 5. **Pay.** Card works: one order, one charge. Card declines: new bids refused. Fixed in 10 minutes: paid. Not fixed: void, never charged.
+
+### 1.11
+Question: The seller's video drops during an auction.
+Options: (a) the clock is frozen, and the sale is void after 60 seconds; (b) the auction goes on.
+Asked: 12/30/26
+Answer: "(a). Bids are refused while frozen, earlier ones stand, and the clock resumes with at least 10 seconds. The 60 seconds are per freeze (guess). The cost is that the video provider's trouble stops sales. Bidding blind is worse." (12/30/26)
+
+### 1.12
+Question: The winner's card fails for good.
+Options: (a) the sale is void; (b) the runner-up is offered it.
+Asked: 12/30/26
+Answer: "(a). The runner-up was told they lost and may have spent the money. The cost is a lost sale; the seller can run the item again." (12/30/26)
+
+### 1.13
+Question: A phone shows time left, but the bid arrives after the close.
+Options: (a) refused, by the server's order; (b) a short grace period.
+Asked: 12/30/26
+Answer: "(a). A grace period only moves the deadline and lets someone win after "sold". The cost is a few angry bidders, and the 10-second reset is their protection." (12/30/26)

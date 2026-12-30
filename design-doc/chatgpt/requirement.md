@@ -2,7 +2,7 @@
 
 Status: draft
 Slug: chatgpt
-Route: undecided
+Route: design
 Scoping record: design-doc/chatgpt/scoping.md
 
 ## Problem Statement
@@ -13,31 +13,31 @@ People send about 12,000 messages a second at peak, and a language model writes 
 
 | ID | Requirement |
 | --- | --- |
-| FR1 | A person can send a text message of up to 32,000 characters in a new or existing conversation, and gets one reply however often the same message is sent, or a refusal that says why and keeps nothing; an accepted message is always kept, and a reply that fails can be retried (assumed). |
+| FR1 | A person can send a text message of up to 32,000 characters in a new or existing conversation where no reply is being written, and gets one reply however often it is sent, or a refusal that says why and keeps nothing; an accepted message is kept, and a failed reply can be retried, going on from its text (assumed). |
 | FR2 | Any of the person's devices can open a conversation at any time, during a reply or after it, and shows exactly the reply's text so far and then the rest as it is written, with no gap or repeat. |
-| FR3 | Any of the person's devices can stop a reply, which ends its GPU work, keeps what was written, and ends it once as stopped or complete on every device. |
+| FR3 | Any of the person's devices can stop a reply: within 1 second no device shows new text and, 99% of the time, its GPU work has ended; it ends once, as stopped or complete, with the text shown so far kept (assumed). |
 | FR4 | A person can list their own conversations by latest activity, open one, and delete one, which removes it from every device at once, cancels a reply being written in it, and erases it everywhere within 30 days (assumed). |
-| FR5 | Operators can set how many messages a free and a paid person may send over a window, with a person over it told when it lifts, and drain a set of model servers without breaking a reply or, while the remaining servers can carry the load, causing a refusal. |
+| FR5 | Operators can set each plan's message limit over a window, with a person who reaches it told when it lifts, and can drain model servers without breaking a reply or, while the rest can carry the load under NFR3, causing a refusal. |
 
 ## Non-functional Requirements
 
 | ID | Requirement |
 | --- | --- |
-| NFR1 | **Scale.** All rows hold at 12,000 messages a second from 100 million people a day, with 2,000 tokens read and 400 written per reply on average and 32,000 and 4,000 at most, on a fleet that just carries that peak (assumed). |
+| NFR1 | **Scale.** All rows hold at 12,000 messages a second from 100 million people a day, with 2,000 tokens read and 400 written per reply on average and 32,000 and 4,000 at most, and three years of conversations kept, on a fleet that just carries that peak (assumed). |
 | NFR2 | **Speed.** 99% of accepted messages show a first word within 2 seconds of the send when the model reads at most 8,000 tokens and within 10 seconds above that, and 99% of the gaps between words are under 200 ms (assumed). |
-| NFR3 | **Overload.** At twice the peak, 99% of sends are accepted or refused within 1 second and before any GPU work, at least 90% of the peak rate is still accepted, and 99.9% of paid sends are accepted while paid sends alone would fit (assumed). |
-| NFR4 | **Surviving a failure.** Text once shown is never lost or changed by losing a machine or a zone; after losing a model server, 99% of its replies go on within 10 seconds, and after losing a zone, all within 1 minute, as an exception to NFR2 and NFR3 (assumed). |
+| NFR3 | **Overload.** At up to twice the peak, 99% of sends are accepted or refused within 1 second, and refused before any GPU work; nobody is refused as busy until 90% of what the working servers can carry is accepted, and 99.9% of paid sends are accepted while they alone would fit in that (assumed). |
+| NFR4 | **Surviving a failure.** Losing any one machine or zone never loses or changes an accepted message, shown text, a stop or a delete, and 99% of the replies it was writing go on within 10 seconds, or 1 minute for a zone, as an exception to NFR2 and NFR3 (assumed). |
 | NFR5 | **Privacy.** Nobody can read, or infer from its speed, another person's text: conversations open only to their owner, and a person's cached text is reused only for that person. |
 
 ## Edge Cases
 
 | ID | Edge case |
 | --- | --- |
-| EC1 | Every model server is down: conversations still list, open and delete, sends are refused within 1 second, and a reply that can't go on within 2 minutes ends as failed with its text kept (assumed). |
-| EC2 | The safety checker cuts a reply: a notice replaces its text on every device and the model never reads it again, as an exception to FR2 and NFR4. |
-| EC3 | The safety checker is more than 2 seconds behind or down: sends are refused, and running replies are written but stay hidden until checked, as an exception to NFR2 (assumed). |
+| EC1 | Every model server is down: conversations still list, open and delete, sends are refused within 1 second, and a reply that can't go on within 2 minutes ends as failed with its text kept, as an exception to NFR3 and NFR4 (assumed). |
+| EC2 | The safety checker cuts a reply: a notice replaces its text on every device and the model never reads it again, as an exception to FR2. |
+| EC3 | The safety checker is more than 2 seconds behind or down: sends are refused, and running replies are written but stay hidden until checked, as an exception to FR2, NFR2 and NFR3 (assumed). |
 | EC4 | A conversation is longer than the model can read: the oldest turns are left out of what it reads, stay on screen, and the person is told. |
-| EC5 | A send arrives while a reply is being written in the same conversation: it is refused. |
+| EC5 | A model server taken for dead is only slow, and writes on after its replies have moved: nothing it writes from then on is shown or kept. |
 
 ## Low-level Design Preferences
 
@@ -45,4 +45,4 @@ People send about 12,000 messages a second at peak, and a language model writes 
 | --- | --- |
 | LLD1 | The model server is given: it takes a prompt, returns tokens, can be cancelled, can go on from a partly written reply, and keeps a prefix cache in its own memory, apart for each key we give. |
 | LLD2 | The GPU fleet is fixed for the day, in one region of three zones. |
-| LLD3 | Sign-in, billing and the safety checker are existing services. |
+| LLD3 | Sign-in, billing and the safety checker are existing services, and the checker answers 99.9% of messages within 300 ms (assumed). |
