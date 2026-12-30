@@ -208,3 +208,37 @@ Unaddressed:
 - R5-1, R5-2
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+12/30/26
+
+Summary: Every corrected sentence keeps the approved meaning, and both open objections are resolved. A page no longer goes back to an older answer, even after a reload, and a slow failover has its own fallback. What was cut is still said elsewhere. One nit: that fallback has a limit the published text leaves out.
+
+Objections:
+
+- E1-1 | nit | Open Question 2 gives no limit to shortening waits. Only the Evidence table, which isn't exported, says nothing holds NFR5's minute past a 47 s failover. | State the 47 s limit.
+
+Closed:
+
+- R5-1, R5-2: resolved.
+
+Spot-checks:
+
+- No page goes back; the unprotected share is 4.8% and 15.9% | `e_older.py` rerun | held
+- 43 s and 47 s failovers fit the minute | `e_failover2.py` rerun, sums recomputed | held
+- Storage outlasts a reload; private windows lose it | MDN, localStorage | held
+- Ticks and pauses alone end things by time | Pauses, `tick` | held
+- Requirement rows; flows unchanged | brief, approved text | held
+- RFC and diagram checks; 1,489 words, Appendix 299 | rerun | held
+
+Residual risks: round 5's stand, with one changed and one added.
+
+- Recovery passes a minute | Task 1's drill measures a failover over 47 s, not 43
+- A second device shows an older answer for up to 40 s | it opens in a cut-off zone
+
+Unaddressed:
+
+- E1-1
+
+Verdict: approve-with-risks
