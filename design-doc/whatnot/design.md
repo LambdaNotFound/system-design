@@ -75,7 +75,7 @@ Each viewer has one WebSocket, `GET /v1/shows/{id}/live`, or briefly two: one bi
 
 - `bid`: `bid_id`, `auction`, `amount`, `is_max` (FR2). Answers `LEADING`, `OUTBID`, `TOO_LATE`, or `REFUSED` with a reason (Appendix). A resend repeats `bid_id`.
 - `PUT /v1/card`: saves the provider's `token`; `200`.
-- `PUT /v1/shows/{id}`: go live or end; `409` mid-auction.
+- `PUT /v1/shows/{id}`: go live, or end and clear the owner; `409` mid-auction.
 - `POST .../auctions`: `start_id`, `item`, `first_price`, `step`, `seconds` (FR1). `201`, also for a repeated `start_id`; `400`; `409` while one runs.
 - `POST .../auctions/{n}/cancel`: `200`, repeatable; `409 TOO_LATE`.
 - `GET .../auctions/{n}/history?after`: for support, once ended (FR3).
@@ -94,7 +94,7 @@ erDiagram
     shows {
         id show_id PK
         int version "guards every commit"
-        id owner "a server_id, none until live"
+        id owner "a server_id, none unless live"
         bool video_up
         json last_result
         json auction "current item: number, item, first, step, price, leader, limit, ends_at, stopped_since"
@@ -144,7 +144,7 @@ CockroachDB, a SQL database split into ranges, commits each write in two of thre
 
 ### Auction Owner
 
-Gateways pass a show's traffic to whoever sent its highest version. Its first owner is the least loaded server:
+Gateways pass a show's traffic to whoever sent its highest version. First owners are picked by load:
 
 ```mermaid
 sequenceDiagram
@@ -183,11 +183,10 @@ judge:    known bid_id: its first answer (FR2). Before the end: apply
           (FR3). Past it: Close first (EC2).
 commit:   one in flight, all judged since the last: shows to v+1 if still v,
           history, a Close's sale.
-release:  once committed: answers, then the state. Too low for the last
-          committed price: OUTBID at once, since it only rises (NFR3).
+release:  once committed: answers, bar an early OUTBID, then the state.
 ```
 
-**Isolation.** A loop fills one core at most. Each gateway passes on 500 bids a second a show, `BUSY` beyond, so refusing a flood costs half a core. Other shows keep the rest of eight (NFR1, assumed).
+**Isolation.** A loop fills at most one of eight cores. Each gateway passes on 500 bids a second a show, `BUSY` beyond, so refusing a flood costs half another (NFR1, assumed).
 
 **Why one winner.** Each commit names the version it follows, so a show's history is one chain. A takeover is a commit too, so the old owner's next is refused.
 
@@ -218,7 +217,10 @@ sequenceDiagram
     Note over O: the clock runs out
     O->>G: heartbeat, to every gateway
     G-->>O: echoed by most
-    Note over G,O: if not, no Close: 2 s without most echoes commits Stopped (EC1)
+    break 2 s without most echoes
+        O->>S: no Close: commit Stopped (EC1)
+        O-->>G: PAUSED, not TOO_LATE, to bids waiting behind the Close: the auction reopens (EC2)
+    end
     O->>S: commit if version is v+1, Close and sale
     alt committed
         S-->>O: v+2
@@ -251,7 +253,7 @@ sequenceDiagram
     end
 ```
 
-**Takeover.** Six auction servers, two a zone, commit a beat every second while most gateways echo their heartbeats. A server claims another's shows once that beat stays still through 3 s of its own unbroken beats. A store stall breaks both, so healthy servers keep theirs.
+**Takeover.** Six auction servers, two a zone, commit a beat every second while most gateways echo their heartbeats. A server claims another's shows once that beat stays still through 3 s of its own unbroken beats. A store stall breaks both, so condemns nobody.
 
 **Losing the gateways.** Most means over half of 60, dead ones included. After 2 s without most echoes, an owner commits Stopped and stops beating, so its shows are claimed. Once most echo, it beats again and resumes unclaimed shows. A Close waits until most echo a heartbeat sent after the end, so nothing sells during a cut (EC1); one that heals within 2 s is network delay (EC2).
 
@@ -292,7 +294,33 @@ sequenceDiagram
 
 Noticing takes 4 s, or 6 without gateways, loading 2 (assumed): inside NFR4's 10, or 30 with the store's 7.
 
-A drop reported by provider or seller's app stops the clock (LLD1). The app repeats its state every second. Video is back when both say so, or the app alone for 5 s, so a lost event cancels nothing (EC1).
+A drop reported by provider or seller's app stops the clock (LLD1). To resume, its owner asks:
+
+```mermaid
+sequenceDiagram
+    participant A as Seller's app
+    participant O as Owner
+    participant V as Video provider
+    participant S as Store
+    A->>O: video up or dropped, every second
+    V->>O: drop event, may be lost
+    O->>S: at either's drop, commit Stopped
+    loop every second, unless the app reports a drop
+        O->>V: is this show's video up?
+        alt up
+            V-->>O: up
+            O->>S: commit Resumed, at least 10 s left
+        else down
+            V-->>O: down
+            Note over A,S: stay stopped until it answers otherwise, whatever the app says
+        else no answer, or refused over the call limit
+            Note over A,S: if its last answer wasn't "down" and the app has said up for 5 s: commit Resumed
+        end
+    end
+    O->>S: still stopped at 60 s: commit Cancelled (EC1)
+```
+
+One video provider allows 5 calls a second an account, enough for a drop an hour per show (assumed). Refused calls count as unanswered: of 1,000 shows dropping together, 78% resume on the app's word (simulated).
 
 **Pros:** one guard covers order, close, failover. **Cons:** we build takeover; some losers await a commit.
 
@@ -304,9 +332,7 @@ Owners send each state (FR4, Appendix) to all gateways, at most every 200 ms. Ga
 
 **Countdown.** States carry the time left, so phones err only by message delay.
 
-**Unrecorded pauses.** Auction servers send every gateway a heartbeat a second. After 2 s without one, a gateway stops that server's countdowns and answers bids `PAUSED`, until an owner resends states (EC1).
-
-**Cut-off gateways.** A gateway can't tell a dead owner from being cut off, so its phones ask another zone:
+**Silent owners.** After 2 s without a server's heartbeat, a gateway stops its countdowns and answers `PAUSED` until an owner resends states (EC1). It may itself be cut off, so its phones ask another zone:
 
 ```mermaid
 sequenceDiagram
@@ -315,7 +341,7 @@ sequenceDiagram
     participant B as Gateway in another zone
     participant O as Owner
     O--xA: heartbeats lost, or marked as lacking most echoes: that owner may be cut off too
-    O->>B: states, heartbeats
+    O->>B: states, and a heartbeat every second
     Note over A: 2 s without a heartbeat, or a marked one: pause
     A-->>P: paused, owner unheard
     Note over P,B: its gateway's whole zone may be cut off
@@ -332,7 +358,7 @@ sequenceDiagram
     Note over P,O: an owner's pause under unmarked heartbeats, flagged or committed, never starts this,<br/>or a store outage would move everyone
 ```
 
-**Coming back.** After 2 s of silence, phones reconnect within a random second. One gateway's phones, cut off or lost, are back in 4.5 s, a zone's within 30 (NFR5).
+**Coming back.** One gateway's phones, cut off or lost, are back in 4.5 s, a zone's within 30 (NFR5).
 
 **Pros:** reconnects read no database. **Cons:** quiet shows cost a refresh a second; up to 916,000 phones retry for nothing when an owner dies.
 
@@ -376,7 +402,7 @@ sequenceDiagram
 
 **Chosen:** One owner per show, committing batches guarded by a version.
 
-- **The improved database row.** Pro: no takeover; better below 200 changes a second. Con: at 5 ms each, NFR1's 500 queue without end.
+- **The improved database row.** Pro: no takeover; better below 200 changes/s. Con: at 5 ms each, NFR1's 500 queue without end.
 - **Kafka, a replicated log, with a consumer writing each sale from its logged Close.** Pro: ordered batches, old producers fenced, repeated sales harmless. Con: sales, bans and history lookups (FR3, FR5) still need a database, which alone suffices.
 
 ### Fan-out
@@ -384,7 +410,7 @@ sequenceDiagram
 **Chosen:** Owners push the latest state to every gateway.
 
 - **A publish-subscribe broker.** Pro: owners send once. Con: joiners need another source; its failure silences every show.
-- **Polling a cache.** Pro: no connections to lose. Con: polls every 300 ms (NFR2) make 10 million requests a second.
+- **Polling a cache.** Pro: no connections to lose. Con: polls every 300 ms (NFR2) make 10 million requests/s.
 
 ### Store
 
@@ -398,16 +424,16 @@ Three modes matter:
 
 - **An auction server dies, or loses the store or most gateways.** Its 833 shows pause until claimed.
 - **The store slows or stops.** Past 75 ms a commit, busy shows refuse most bids; past 2 s, clocks stop.
-- **A video drop goes unreported, or is wrongly cleared.** Bidding goes on blind: a gap.
+- **A video drop goes unreported, or a wrong app clears it unchecked.** Bidding goes on blind: a gap. A provider's wrong "down" cancels.
 
 Metrics that track:
 
-- Answer and commit times, `BUSY` answers, ownerless shows, partial pauses, oldest unpaid sale.
+- Answer and commit times, `BUSY` answers, ownerless shows, partial pauses, app-only resumes, oldest unpaid sale.
 
 ## Open Questions
 
 1. **How many bids change the auction, and how long is a commit?** Current design: assumed 1 in 10, 5 ms. If far fewer or faster, the row wins.
-2. **How soon is a video drop reported?** Current design: assumed 5 s. If slower, bidding is blind longer.
+2. **How soon is a video drop reported, and can the provider be asked?** Current design: assumed 5 s, yes. If slower, bidding is blind longer; if not, the app's word ends a stop: at once with the provider's event, else after 5 s.
 3. **Does the provider keep keys 24 hours and find charges by sale?** Current design: assumed. If not, reversals wait.
 
 ## Work Breakdown
@@ -415,7 +441,7 @@ Metrics that track:
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
 | 1 | Auction loop | Judge, batch, close (FR1, FR2, FR3, NFR3, EC2, EC3, EC5). | Task 3 |
-| 2 | Takeover | Beats, claims, stops (NFR4, EC1). | Task 1, **video provider** (external, drop reports) |
+| 2 | Takeover | Beats, claims, stops (NFR4, EC1). | Task 1, **video provider** (external, video state) |
 | 3 | Store | Schema, node-loss drill (NFR4). | none |
 | 4 | Gateways | Fan-out, routing, card check, drills killing and cutting off gateways and zones (FR2, FR4, NFR1, NFR2, NFR5, EC1). | Task 1 |
 | 5 | Charging | Workers, barring, reversal, sales list (FR5, EC4). | Task 3, **payment provider** (external, keys) |
@@ -437,7 +463,7 @@ at or below:      OUTBID; price = min(amount + step, limit).
 
 **Refusals.** `NO_CARD`, `OWN_SHOW`, `BARRED`, `PAUSED`, `BUSY`, `NOT_HIGHER`, `TOO_LOW`, `INVALID`.
 
-**What gateways push.**
+**State pushed.**
 
 ```rust
 struct ShowState { // never the leader's limit (FR4)
@@ -452,15 +478,16 @@ struct ShowState { // never the leader's limit (FR4)
 
 **Messages.** 500,000 × 5 updates/s + 1,000 changes/s × 500 phones + 2.5 million refreshes/s = 5.5 million/s.
 
-**Measured locally.** A 200-byte TLS message costs 7.9 µs of CPU, a handshake 344 µs. 12,500 messages take four cores 25 ms; 25,000 handshakes (a lost zone's million / 40) take two 4.3 s, and 15,267 (a dead owner's 916,000 / 60) 2.6.
+**CPU, measured.** A 200-byte TLS message costs 7.9 µs, a handshake 344 µs. Two cores take 25,000 handshakes (a lost zone) in 4.3 s, 15,267 (a dead owner) in 2.6.
 
 **Simulated p99,** commits of 5 to 50 ms: at most 109 ms at 5,000 bids/s, 195 at ten times the judge's pace.
 
 **Rejected.**
 
-- **`OUTBID` at once against the judged price.** Pro: no waiting. Con: a refused commit leaves losers beaten by nothing.
+- **`OUTBID` at once against the judged price.** Pro: faster. Con: a refused commit leaves losers beaten by nothing.
 - **10 minutes from each decline.** Pro: fairer. Con: sellers may wait 24 hours.
-- **Pausing only on a committed stop.** Pro: phones see only recorded states. Con: countdowns outrun a dead owner (EC1).
+- **Pausing only on a committed stop.** Pro: phones see recorded states. Con: countdowns outrun a dead owner (EC1).
+- **The app's word alone for 5 s.** Pro: no provider calls. Con: a wrong app always resumes (EC1).
 - **Waiting out a cut-off gateway.** Pro: no spare connections. Con: a million may miss sales (NFR5).
 
 ## References
@@ -537,9 +564,15 @@ URLs under `raw.githubusercontent.com` were read at the branch head on 12/30/26;
 | Card checks cost at most 6,000 reads a second at NFR1's loads, 30,000 for one flooded show | 5,000 + 1,000 bids/s, if each were its connection's first; 60 gateways × 500 bids/s, the limit applied before the read; one row by key, spread over ranges by buyer. A connection that has shown a card isn't checked again, and no endpoint removes one; were a provider to drop a card, the charge is declined and FR5 applies. `NO_CARD` costs a phone a second's wait, as `BUSY` does | assumed |
 | A bid is stamped after its card check, so a connection's first bid arrives a few milliseconds later than a rival's | NFR3 orders bids as the auction receives them; none yet, Task 4 measures the read | inferred |
 | Each attempt must keep one card | a key reused with other parameters is an error at Stripe: "errors unless they're the same", https://docs.stripe.com/api/idempotent_requests, search excerpt 12/30/26. So the sale holds a copied token, and a card saved mid-charge waits for the next attempt | assumed |
-| One lost clear can't cancel an auction whose video is back | the app's report repeats each second, so losing one costs a second; after 5 s of it with no new drop from the provider, the clock goes on. Python model, 100,000 stops with video back by 50 s and 1 provider clear in 10 lost, 12/30/26: 0 cancelled, against 9,981 when both had to clear it; at most 6 s longer than the video was away. Video back in the last 6 s before 60 can still be cancelled | observed (the model) |
-| The app can wrongly end a stop | it reports that its connection to the provider is up; if the provider gets no picture all the same and sent only one drop event, bidding goes on blind. Stated as a gap in Failure Modes | inferred |
-| Asking the provider for the state instead doesn't scale to many stops | Amazon IVS has `GetStream`, https://raw.githubusercontent.com/boto/botocore/develop/botocore/data/ivs/2020-07-14/service-2.json, read 12/30/26, but allows 5 calls a second an account by default, not adjustable, https://docs.aws.amazon.com/ivs/latest/LowLatencyUserGuide/service-quotas.html, search excerpt 12/30/26: 1,000 stopped shows would take 200 s | assumed |
+| A stop ends when the provider says the video is up and the app reports no drop, so a lost event cancels nothing and a wrong app can't end a stop the provider denies | D6's rule. Python simulation with no call limit, 1,000 shows dropping together, video back over 50 s, the provider noticing up to 3 s after the app (assumed), 1 app in 10 wrong, 12/30/26: 0 of 906 healthy auctions cancelled, resumed at most 3.9 s after the app's first "up"; all 94 with a wrong app stayed stopped and were cancelled at 60 s | observed (the simulation) |
+| The owner asks only while the app reports no drop | an "up" can't end a stop while the app reports a drop, so the other calls would change nothing. At a drop an hour per show, a guess, with the app back in 1 to 20 s, the simulation needs 4.2 calls/s this way and 18.2 when it asks from the start of each stop | inferred (the rule), assumed (the rates) |
+| At a drop an hour per show, the 5 calls a second are enough | the same simulation, 20,000 s, 1 app in 100 wrong (assumed), 5 calls/s shared by all shows and the rest refused: 16% of calls are refused and asked again a second later; 19 of 28,018 stops end on the app's word, 0 healthy auctions cancelled, 0 wrong apps believed | assumed |
+| When many shows drop together, most resume on the app's word | the same simulation, 20 runs each. 100 shows: 0.4%. 300: 37%. 1,000: 78%, with 0.3% healthy but cancelled, since an early "down" waits for its next answer, and 148 of 197 wrong apps believed. 5,000: 95%, 0.6%, and 957 of 1,006 | assumed |
+| A refused call must count as no answer | 5 calls/s × 60 s = 300 answers before the first of 1,000 shows would be cancelled, so waiting for an answer would cancel at least 700 (EC1) | inferred |
+| The app can wrongly end a stop only while the provider gives no answer, over its limit or down | the app reports that its connection is up; the provider may get no picture all the same. Bidding then goes on blind until a new drop is reported. Stated as a gap in Failure Modes | inferred |
+| A provider can be asked for one show's state, within a limit | Amazon IVS has `GetStream`, which returns LIVE or an error that the stream is offline, and a health of HEALTHY or STARVING, https://raw.githubusercontent.com/boto/botocore/develop/botocore/data/ivs/2020-07-14/service-2.json, read 12/30/26 | observed |
+| The limit is 5 calls a second an account | Amazon IVS, `GetStream` at 5 a second by default, API call rates not adjustable, https://docs.aws.amazon.com/ivs/latest/LowLatencyUserGuide/service-quotas.html, search excerpt 12/30/26; a community answer the search summarized says support can raise it. Another provider's may differ | assumed |
+| Listing every live show, instead of asking for each stopped one, wouldn't depend on how many are stopped | the same API's `ListStreams` returns up to 100 live streams a call, with state and health; 5,000 / 100 = 50 calls = 10 s a pass at its own 5 a second (search excerpt, as above). Not adopted: D6 asks for each show, and a pass is slower than the app's 5 s | assumed |
 | A show going live gets one owner, whichever gateways and servers are asked | the claim commits only if the show has no owner, the same guard as a takeover; a server that dies after committing leaves a still beat, so its show is claimed | inferred |
 | Gateways need no directory to find an owner | every owner sends its states to every gateway, and again to one that reconnects, and a takeover raises the version, so the sender of the highest version is the latest owner a gateway has heard. A bid sent to a replaced owner gets no answer, since its commit is refused, and is sent again | inferred |
 | Providers may forget a key after 24 hours, and then run a repeated charge again | Stripe, Idempotent requests, https://docs.stripe.com/api/idempotent_requests, search excerpt 12/30/26 | assumed |
@@ -559,6 +592,7 @@ URLs under `raw.githubusercontent.com` were read at the branch head on 12/30/26;
 - R1: accepted all six. An owner that loses most gateways commits Stopped, stops beating and is replaced (R1-1). `BUSY` bounds the new bid's own wait, both commits included (R1-2). Takeover counts only through the watcher's own unbroken beats, so a store stall names nobody dead (R1-3). An owner recognizes its own landed commit by rereading the row; server IDs are new at each start (R1-4). Gateways cap a show's bids at 500 a second each, and a phone waits a second after `BUSY`, so a flood takes at most 1.5 of eight cores (R1-5). Kafka is answered in its derived-sale form (R1-6). To stay at 1,500 words, two rejected variants moved to the Appendix, the "gateway dies" mode, already under Coming back, and some restated text went, and the 24-hour resend limit moved into the charging diagram. Edited: Problem Statement, Out of Scope and Estimates (wording), Overview, API, Data model and storage, Auction Owner, Fan-out, Charging (wording), Alternatives Considered, Failure Modes and Observability, Open Questions (wording), Appendix, Evidence. changes confirmed: R1-1, R1-2, R1-3, R1-4, R1-5
 - C4: made the correction and both wordings. A gateway that pauses a show because it hears no heartbeat says so (`owner_unheard`); each phone waits a random time up to 2 s, opens a second connection, keeps the first, switches if the second shows the auction running or a higher version, and otherwise closes it and may retry after 10 s. "Most" is over half of all 60, dead ones included; an owner that stepped down beats again once most echo, and resumes unclaimed shows. Two departures, both to keep NFR5 and FR4 when a zone is cut off. (1) The second connection goes to another zone, not just another gateway: 19 of the 59 others are cut off too, so with any gateway only 96.6% are current within 30 s, short of 99%. (2) An owner without most echoes marks its heartbeats, and gateways count those as silence. It still reaches the gateways cut off with it, so its own pause would otherwise hold their phones there while a new owner sells elsewhere. An owner in a store outage still gets its echoes, so its pause moves nobody, as asked. One number differs: a dying owner of the big show also has 832 other shows, so 916,000 phones try once for nothing, 15,267 handshakes and 5.3 core-seconds a gateway, not 8,333 and 2.9. The replaced option, waiting out the pause, is in the Appendix's Rejected list. The schema, the store, the endpoints and the bid, takeover and charging flows are unchanged; `ShowState` gains one field and Fan-out one sequence diagram. To stay at 1,500 words, text that a diagram or the schema already shows went: how an owner spots its own landed commit, the resend of the flagged state, and what moves `pay_by`. The simulated p99 lost its split by commit time, kept in Evidence. Edited: API, Data model and storage (wording), Auction Owner, Fan-out, Charging (wording), Alternatives Considered (wording), Appendix, Evidence, Objection responses (R1-1 and R1-4, pointers).
 - R2: accepted all five, and made D5's wording. A Close waits until most gateways echo a heartbeat sent after the clock ran out; a cut that heals within 2 s is stated as network delay (R2-1). A `cards` table of our own holds each buyer's provider token, written by a new `PUT /v1/card` and by `pay`; gateways read it on a connection's first bid, and a sale copies the token for each attempt (R2-2). The seller's app repeats its video state, and its word alone ends a stop after 5 s, with no new drop from the provider (R2-3). A gateway asks the least loaded server to own a show going live, and passes traffic to whoever sent the show's highest version (R2-4). A bid under the first price is `REFUSED`, `TOO_LOW` (R2-5). Task 4's drills kill and cut off gateways and zones (D5). To stay within 1,500 words: "Pausing only on a committed stop" moved to the Appendix, whose storage arithmetic is now in Evidence only; the flag's rule at equal versions and why marked heartbeats count as silence moved into the diagrams; the argument that an owner's clock stops before most gateways pause, which the Close rule makes redundant, stays in Evidence. Edited: Estimates and Overview (wording), API, Data model and storage, Auction Owner, Fan-out, Charging, Alternatives Considered, Failure Modes and Observability, Work Breakdown, Appendix, Evidence. changes confirmed: R2-1, R2-2, R2-3, R2-4, R2-5
+- C6: made correction 3 and both wordings. During a video stop the owner asks the provider every second; "up" with no drop from the app resumes, "down" holds whatever the app says and is cancelled at 60 s, and only without an answer does 5 s of the app's word end the stop. Open question 2 now asks whether the provider can be asked, with the rule before this one as the fallback. Ending a show clears its owner. Bids waiting behind a Close given up for lack of echoes are answered `PAUSED`. Under the provider's call limit, which D6 was not told of (Amazon IVS: 5 calls a second for the whole account, a search excerpt): a refused call counts as no answer, because waiting for one would cancel at least 700 of 1,000 stopped shows. At a drop an hour per show (a guess) the rule fits and the app's word is almost never used. When many shows drop at once it mostly falls back to the app's word, simulated at 37% of 300 shows and 78% of 1,000, so the hole D6 closes is open again for most of a mass drop: a wrong app then resumes blind bidding (EC1). No setting of this rule avoids that at 5 calls a second. One departure: the owner asks only while the app reports no drop, since an answer then couldn't end the stop; asking from the start needs 18 calls a second on an ordinary day, against 4. One reading: "down" holds until the provider next answers, even if later calls are refused or lost; the cost is 0.3% of 1,000 stops cancelled with healthy video. Not adopted, for the staff engineer to weigh: one lister that pages through every live show, 50 calls and 10 s a pass, whatever the number stopped. The replaced option, the app's word alone for 5 s, is in the Appendix's Rejected list. The schema's columns, the store, the endpoints and the takeover and charging flows are unchanged; the bid flow gains the `PAUSED` answers, and Auction Owner a video-stop diagram. To stay at 1,500 words: Unrecorded pauses and Cut-off gateways are one paragraph, phones' reconnect wait and why an early `OUTBID` is safe are left to the diagrams and Evidence, and other wording was cut. Edited: API, Data model and storage (wording), Auction Owner, Fan-out (wording), Alternatives Considered (wording), Failure Modes and Observability, Open Questions, Work Breakdown (wording), Appendix, Evidence, Objection responses (R2-3, pointer).
 
 ## Objection responses
 
@@ -570,6 +604,6 @@ URLs under `raw.githubusercontent.com` were read at the branch head on 12/30/26;
 - R1-6 | accepted | The con was wrong: a consumer can derive each sale, keyed by show and auction, with no split write. Kafka now loses on its real cost: sales, bans and history lookups still need the database, which alone already orders and commits this load. Alternatives Considered, Auction Owner.
 - R2-1 | accepted | A Close now needs fresh proof: once the clock runs out the owner sends a heartbeat, and commits the Close only when most gateways have echoed it. No echo means Stopped, and the auction reopens elsewhere with at least 10 s. In 200,000 modeled cuts, no sale is decided inside one, against 60,287 before. The limit that remains is stated: a cut that heals within 2 s counts as network delay (EC2). Auction Owner, Losing the gateways; the bid diagram.
 - R2-2 | accepted | The check reads our own `cards` table, one row a buyer with the provider's token, on a connection's first bid. It never calls the provider, so with the provider down everyone with a saved card bids on. `PUT /v1/card` and `pay` write the table. A slow read answers `BUSY`. Each sale copies the token for its attempt, since a repeated charge must carry the same card. API; Data model and storage; the charging diagram.
-- R2-3 | accepted | The seller's app repeats its state every second, and video counts as back when both agree or when the app alone has said so for 5 s with no new drop, so a lost clear costs 5 s, not the auction. Polling the provider instead was rejected: one provider allows 5 calls a second. The cost is that a wrong report from the app ends a stop; Failure Modes says so. Auction Owner, after the takeover diagram.
+- R2-3 | accepted | The seller's app repeats its state every second, and video counts as back when both agree or when the app alone has said so for 5 s with no new drop, so a lost clear costs 5 s, not the auction. Polling the provider instead was rejected: one provider allows 5 calls a second. The cost is that a wrong report from the app ends a stop; Failure Modes says so. Auction Owner, after the takeover diagram. Since C6 the owner asks the provider after all, within its call limit, and the app's word alone counts only without an answer.
 - R2-4 | accepted | Any gateway that gets "go live" asks the server with the fewest shows, which commits itself as owner if there is none; a repeat or a second gateway finds that owner. Every owner sends states to every gateway, so each passes bids to whoever sent the show's highest version, with no directory. Auction Owner, the first diagram.
 - R2-5 | accepted | It is now `REFUSED` with `TOO_LOW`, whether or not anyone has bid. Appendix, Judging a bid and Refusals.
