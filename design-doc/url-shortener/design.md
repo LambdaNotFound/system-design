@@ -105,7 +105,7 @@ enum Claim {
 }
 ```
 
-**Why a URL never gets two codes.** Every server tries a URL's codes in one order, passing only codes another URL holds (1 in 74,000 by year 5). Rows never change, so all stop at the same code: of two people at once, one wins and the other finds that row (EC1), as does a retry after a crash (EC2).
+**Why a URL never gets two codes.** Every server tries a URL's codes in one order, passing only codes another URL holds (1 in 74,000 by year 5). Rows never change, so all stop at the same code: of two simultaneous submissions, one wins and the other finds that row (EC1), as does a retry after a crash (EC2).
 
 ```mermaid
 sequenceDiagram
@@ -330,6 +330,7 @@ pub async fn shorten<S: LinkStore + Sync>(store: &S, key: &Key, raw: &str)
 - R1: load balancers send each code to one open server per zone, with overflow past 25% over the mean (R1-1, R1-6); the fleet grows from 21 to 24 for that spare; one split of NFR4's budget (R1-2); the cap on reads in flight removed (R1-3); a key change that answers a leak (R1-4); random codes rejected in their form without a transaction (R1-5). To fit, eventually consistent reads fold into the Open Path's text, and Cassandra and the scrambled counter move to the Appendix. 1,497 of 1,500 words, Appendix 295 of 300; changes confirmed: R1-1, R1-3
 - R2: spilling now starts near a server's capacity, counted in opens a second, not 25% over the mean in flight (R2-1); the balancers become a sized tier, eight proxies a zone behind a managed balancer, with a failure answer (R2-2); NFR4's budget is re-split with 10 minutes of store outage instead of 15, which leaves 37 s for lost machines and holds down to 88% hits (R2-1, R2-2); Redis is rejected in its sharded form (R2-3); Open Question 1 asks about the store's 99.95% and Open Question 2 about proxies (R2-4, R2-2). To fit, the note on takedowns is cut and the arithmetic for reads in flight moves to the Appendix. 1,497 of 1,500 words, Appendix 299 of 300; changes confirmed: R2-1, R2-2
 - R3: the table is warmed ahead for every open, so a returning zone, or all 24 caches, can start empty (R3-1); a CDN is a rejected alternative for the Open Path (R3-2); the Overview and Open Question 1 both use 88% as the hit rate NFR4 needs (R3-3). To fit, the Problem Statement is one sentence, the Overview drops a line the Open Path repeats, and three Appendix rivals lose words. 1,499 of 1,500 words, Appendix 300 of 300.
+- editorial: adopted
 
 ## Objection responses
 
