@@ -367,3 +367,43 @@ Answer: "" (12/30/26)
 Question: Is there anything else, that nobody asked?
 Asked: 12/30/26
 Answer: "One thing: nobody has measured any of this. The first thing to measure is the share of bids that change the auction, because it decides the bid path. Also, some places may license auctioneers; I don't know the rules, and it doesn't change the design." (12/30/26)
+
+## Conflict sweep
+
+### C5 to C9
+Question: Five points a fresh reader found, each with a recommendation, and six wordings (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "C5, C7 and C8 agreed, C6 a, C9 by arrival; signed with these ten rows unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C5.** Accepted.
+>
+> **C6.** (a), it doesn't wait either. A lost zone cuts off about a third of every show's viewers, wherever the auction ran, so giving extra time only to the moved ones would be arbitrary. Cost: up to a third of an audience can miss a close.
+>
+> **C7.** Accepted: the 10 minutes stop while the provider is down. Cost: the buyer stays barred through the outage, up to 24 hours, even if their new card is good.
+>
+> **C8.** Accepted. The bids stay in the history; only the sale is lost.
+>
+> **C9.** The two loads in NFR1 are what must be carried, not a point at which to start refusing. Past either one, refuse only what can't be answered in time, latest arrivals first, whatever the amount. Picking by amount would break the order of arrival. Bids already too low are simply answered "outbid". Cost: a higher bid can be turned away, and its bidder has to tap again.
+>
+> **Wordings**
+> - FR5: confirmed, paying lifts the ban at once.
+> - FR3: confirmed, the first bid counts.
+> - EC2 and NFR3: confirmed, by the auction's own order. Time spent reaching it is the bidder's risk.
+> - NFR2: confirmed, only those the failure touched.
+> - NFR1: confirmed.
+> - EC5: drop it, you're right. While someone leads, no rival can hold an equal or higher maximum, so the raise date never decides anything.
+>
+> | ID | Final wording |
+> | --- | --- |
+> | FR3 | With under 10 seconds left, every rise in price, the first bid included, sets the clock back to 10; when it runs out the auction names at most one winner, and its history, kept for a year, is enough to work out the winner and price again (assumed). |
+> | FR5 | The winner is charged in the background, never twice; after a decline they have 10 minutes to pay before the sale is void, and until it is paid or void they can't place new bids, though standing ones stay and can win; the seller sees pending, paid or void (assumed). |
+> | NFR1 | **Scale and isolation.** All rows hold with 5,000 shows and 3 million viewers at once, one show of 500,000, and 5,000 bids a second for 10 seconds on one item, 500 of them changing the auction; that show, busy or failing, slows no other, except that auctions on the same lost machine pause as in NFR4 (assumed). |
+> | NFR2 | **Speed.** 99% of bids are answered within 200 ms at the server, and 99% of connected viewers see a new price within 500 ms and a countdown within 500 ms of the server's, except for the auctions and viewers that a failure in NFR4 or NFR5 is touching (assumed). |
+> | NFR5 | **Coming back.** When a machine's loss cuts off 50,000 viewers, 99% are connected and see the current price within 5 seconds, or 30 for a zone's 1 million, and can bid once their auction is running; no auction waits for them (assumed). |
+> | EC1 | The seller's video drops, or the auction can't take bids: the clock stops and no bid is taken until it goes on with at least 10 seconds left, or, as an exception to NFR4's promise that it goes on, is cancelled after 60 in all, whatever the causes (assumed). |
+> | EC2 | A bid or cancel that reaches the auction before the clock runs out is answered before the close; one that reaches it after is too late, whatever the phone showed. |
+> | EC3 | More bids arrive than either load in NFR1: those that can't be answered in time are refused at once as busy, latest arrivals first whatever their amount, and don't hold the auction open. |
+> | EC4 | The payment provider is down: auctions go on, and charges and FR5's 10 minutes wait for up to 24 hours, after which the sale is void, and a charge that turns out to have succeeded is reversed, as an exception to FR5 (assumed). |
+> | EC5 | The leader bids again: only a higher maximum is taken, and it moves neither price nor clock. |
+>
+> I read the whole doc again. **With those rows pasted unchanged, I sign it**, on the authority the user delegated; the user has not read it. What I'd still doubt: the 500 changes a second, the 5 ms commit, and 30 seconds to bring back 1 million viewers. All three are guesses.

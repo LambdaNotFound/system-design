@@ -109,6 +109,11 @@ This environment's network blocks most hosts. The persona fetched the pages at r
 | C10 | EC1, NFR2 | A message accepted just before misses its first word | | named in EC1 | 12/30/26 |
 | C11 | EC3 | Hidden text could wait for hours | | dropped after 2 minutes, which reverses part of 2.11 | 12/30/26 |
 | C12 | NFR4, EC1, FR1 | A reply that can't go on had no rule outside EC1 | | one rule, in FR1: 2 minutes with nothing new, and it fails | 12/30/26 |
+| C13 | NFR1, NFR3 | A fleet that just carries the peak may refuse a tenth of it | accept that; or refuse at most 0.1% up to the peak | at most 0.1%, on a fleet for which the peak is 90%: 722 nodes, not 650, since chance alone refuses 0.18% on a fleet with no spare | 12/30/26 |
+| C14 | FR2, Problem Statement | Writing for people who left was called a waste and is required | | accepted, in FR2, and dropped from the Problem Statement | 12/30/26 |
+| C15 | EC2, EC3, NFR4, FR3, FR4 | Exceptions unnamed, and hidden text at a stop or a finish | | NFR4 covers what a failure does; EC3 and NFR4 name the rows; hidden text is dropped on a stop | 12/30/26 |
+| C16 | FR1, LLD3 | What the checker does with the person's own message | refuse; or accept and cut | refused before any GPU work, in FR1 | 12/30/26 |
+| C17 | NFR3 | Whether paid people go first | | they do | 12/30/26 |
 
 ## Humanizer
 

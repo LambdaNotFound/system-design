@@ -8,6 +8,8 @@ Exit check: 12/30/26, not offered
 Covered: 12/30/26
 Decomposed: 12/30/26
 Reader test: 12/30/26
+Swept: 12/30/26
+Humanized: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -94,5 +96,12 @@ This environment's network blocks most hosts. The persona fetched [7] and saw th
 | C2 | NFR5, FR4 | A lost zone cuts off a million viewers while auctions elsewhere close | | named in NFR5: they don't wait (3.2) | 12/30/26 |
 | C3 | FR1, FR3 | A cancel after the clock runs out but before the close | | by the order received, as for bids (3.4) | 12/30/26 |
 | C4 | FR2, NFR4 | A resend repeats every answer, but refused bids aren't kept | | a resend never counts twice (3.8) | 12/30/26 |
+| C5 | NFR5, NFR4 | Viewers can bid within 5 seconds, but their auction may need 10 | | they can once it is running | 12/30/26 |
+| C6 | NFR4, NFR5 | An auction out of a lost zone may close before its own viewers are back | it doesn't wait; or 30 seconds on the clock | it doesn't wait: a third of every show is cut off, wherever its auction ran | 12/30/26 |
+| C7 | EC4, FR5 | Two deadlines for one unpaid sale | | the 10 minutes stop while the provider is down | 12/30/26 |
+| C8 | EC1, NFR4 | Which part of NFR4 a cancel breaks | | the promise that it goes on | 12/30/26 |
+| C9 | EC3, NFR1 | Busy at 5,000 bids or at 500 changes | | neither is a threshold: what can't be answered in time is refused, latest first | 12/30/26 |
 
 ## Humanizer
+
+12/30/26, by the lead, with no humanizer skill in the session. The rows are the staff engineer's final wording, pasted unchanged; the Problem Statement was read again and not changed.

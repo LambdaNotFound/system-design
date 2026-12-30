@@ -395,3 +395,29 @@ Answer: "All eight agreed, C8 with two numbers and C11 dropping hidden text; sig
 > | LLD3 | Sign-in, billing and the safety checker are existing services, and the checker answers 99.9% of messages within 300 ms and 99.99% within 600 ms (assumed). |
 >
 > I've reread the rest. With these rows pasted unchanged, I sign it, as the staff engineer the user delegated signing to; the user hasn't read it. What I'd still doubt: the traffic mix, and 2 seconds to first word, which no source supports.
+
+### C13 to C17
+Question: Five points the first final check found, each with a recommendation, and two wordings (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "All five decided, C13 with a larger fleet; signed with these seven rows and the new sentence unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C13** (b), and it needs a bigger fleet. With exactly enough places, chance alone refuses about 0.18% (Erlang's formula at 192,000 places, perfectly shared), so 0.1% can't hold. I'm dropping "no spare": the peak is now 90% of what the fleet carries, about 13,300 a second. Cost: 722 nodes instead of 650, about 580 more GPUs.
+> **C14** Accepted: we can't tell who will return, and a reply wastes at most 160 seconds. FR2 says so; the Problem Statement drops it.
+> **C15** Agreed on all four. When the person taps stop, hidden text is dropped. A finished reply isn't complete until its text is checked.
+> **C16** Refused, before any GPU work. In FR1.
+> **C17** Yes, paid first, measured by the 0.1%, not send by send.
+> **Wordings** Both confirmed, now in FR1 and NFR2.
+>
+> | ID | Final wording |
+> | --- | --- |
+> | FR1 | A person can send a text message of up to 32,000 characters in a new or existing conversation where no reply is being written, and gets one reply however often the app repeats that send, or a refusal that says why, such as busy, over the limit or unsafe by the safety checker, and keeps nothing; an accepted message is kept, and a reply that shows nothing new for 2 minutes fails, keeps its shown text for the model to read from then on, and can be retried from there while it is the last in the conversation (assumed). |
+> | FR2 | Any of the person's devices can open a conversation at any time, during a reply or after it, and shows exactly the reply's text so far and then the rest as it is written, with no gap or repeat, and a reply goes on being written when no device is connected. |
+> | NFR1 | **Scale.** All rows hold at a peak of 12,000 messages a second from 100 million people a day, with 2,000 tokens read and 400 written per reply on average and 32,000 and 4,000 at most, with room for three years of conversations, none deleted for age, on a fleet for which that peak is 90% of what it can carry (assumed). |
+> | NFR2 | **Speed.** At up to twice the peak, 99% of accepted messages show a first word within 2 seconds of the send when the model reads at most 8,000 tokens, cached or not, and within 10 seconds above that, and 99% of the gaps between words are under 200 ms (assumed). |
+> | NFR3 | **Overload.** At up to twice the peak, 99% of sends are accepted or refused within 1 second, and refused before any GPU work; at most 0.1% are refused as busy while all sends fit in 90% of what the working servers can carry, and beyond that at least that 90% is accepted, paid sends first, with at most 0.1% of paid sends refused as busy while they alone fit in it (assumed). |
+> | NFR4 | **Surviving a failure.** Losing any one machine or zone never itself loses or changes an accepted message, shown text, a stop or a delete, and 99% of the replies it interrupts go on within 10 seconds, or 1 minute for a zone, as an exception to FR3, FR4, NFR2 and NFR3 for that long (assumed). |
+> | EC3 | The safety checker is more than 2 seconds behind or down: sends are refused, and new text of running replies stays hidden until checked, with no reply complete before then, and is dropped if the person stops the reply or it fails as in FR1, as an exception to FR2, NFR2, NFR3 and NFR4 (assumed). |
+>
+> Problem Statement, replacing the sentence that starts "When more is asked": "When more is asked than the GPUs can write, the queue grows, everyone's first word is late, and people who give up and send again make it longer."
+>
+> I reread the whole file. With these pasted unchanged, I sign, as the staff engineer the user delegated signing to; the user hasn't read it. My doubts stay the traffic mix and the 2 seconds.
