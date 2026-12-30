@@ -64,7 +64,44 @@ Searches rank up to 20,000 matches by changing ratings, and must outlive the wri
 
 This RFC defines one PostgreSQL primary for changes and authors' own reviews; other reads use in-memory indexes and database copies, seconds behind. NFR5's minute assumes a 50-second failover (Open Question 2).
 
-*Diagram: three zones; apps; search, page, write and lock servers; primary and five copies; who reads which; checking service.*
+Data paths:
+
+```mermaid
+flowchart TB
+  apps(["Apps"]):::external
+  checker["Review-checking<br/>service"]:::external
+
+  subgraph region [Region, zones A B C]
+    search("Search servers ×6<br/>in every zone<br/>whole country in memory")
+    pages("Page servers<br/>in every zone")
+    writes("Write servers<br/>in every zone")
+    locks("Lock servers ×3<br/>one per zone")
+    primary[("PostgreSQL primary<br/>zone A")]:::leader
+    copies[("Read copies ×5<br/>zones A, B and C")]:::store
+  end
+
+  apps -->|GET /search| search
+  apps -->|"GET /businesses/{id}"| pages
+  apps -->|reviews, owner changes| writes
+  checker <-->|"decisions in,<br/>reviews out"| writes
+  pages -->|"business,<br/>20 reviews"| copies
+  pages -->|"own<br/>review"| primary
+  search -.->|"poll,<br/>every 5 s"| primary
+  search -.->|"start, if<br/>no primary"| copies
+  writes ==>|every change| primary
+  locks -.->|30 s lease| primary
+  primary -->|log| copies
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef leader fill:#dcfce7,stroke:#16a34a,stroke-width:3px,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** servers; **green:** databases; **gray:** external.
+- **Thick arrow:** changes; **dashed:** background.
+- **Thick outline:** primary, any zone.
 
 Deep dives: Search Index (speed), Review Ledger (exact totals).
 

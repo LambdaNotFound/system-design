@@ -64,7 +64,44 @@ Searches rank up to 20,000 matches by changing ratings, and must outlive the wri
 
 This RFC defines one PostgreSQL primary for changes and authors' own reviews; other reads use in-memory indexes and database copies, seconds behind. NFR5's minute assumes a 50-second failover (Open Question 2).
 
-*Diagram: three zones; apps; search, page, write and lock servers; primary and five copies; who reads which; checking service.*
+Data paths:
+
+```mermaid
+flowchart TB
+  apps(["Apps"]):::external
+  checker["Review-checking<br/>service"]:::external
+
+  subgraph region [Region, zones A B C]
+    search("Search servers ×6<br/>in every zone<br/>whole country in memory")
+    pages("Page servers<br/>in every zone")
+    writes("Write servers<br/>in every zone")
+    locks("Lock servers ×3<br/>one per zone")
+    primary[("PostgreSQL primary<br/>zone A")]:::leader
+    copies[("Read copies ×5<br/>zones A, B and C")]:::store
+  end
+
+  apps -->|GET /search| search
+  apps -->|"GET /businesses/{id}"| pages
+  apps -->|reviews, owner changes| writes
+  checker <-->|"decisions in,<br/>reviews out"| writes
+  pages -->|"business,<br/>20 reviews"| copies
+  pages -->|"own<br/>review"| primary
+  search -.->|"poll,<br/>every 5 s"| primary
+  search -.->|"start, if<br/>no primary"| copies
+  writes ==>|every change| primary
+  locks -.->|30 s lease| primary
+  primary -->|log| copies
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef leader fill:#dcfce7,stroke:#16a34a,stroke-width:3px,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** servers; **green:** databases; **gray:** external.
+- **Thick arrow:** changes; **dashed:** background.
+- **Thick outline:** primary, any zone.
 
 Deep dives: Search Index (speed), Review Ledger (exact totals).
 
@@ -391,6 +428,7 @@ SELECT * FROM businesses WHERE changed_xid > $high
 - R1: answered round 1, all six objections accepted. Search Index: a closed business leaves its old leaf and joins no new one, and a reopened one is added back (R1-2); the hourly saved index is gone, and a starting server loads every open business from the primary (R1-6). Data model and storage: three lock servers, one per zone, grant the lease by majority (R1-4), with the lock majority added to Failure Modes and the lock servers to the diagram brief. Pages: every database read gets 100 ms, then one copy is asked, and copies that keep timing out are skipped (R1-3); `503` now means nothing answered, and copy timeouts are a metric. Alternatives Considered: a spatial index on the read copies, and Lucene replicas copying segments in place of Elasticsearch (R1-1); the event-log rival in its strongest form (R1-5). Also the first sequence diagram, Task 4, References and Evidence. Moved to the Appendix as minor rivals, for the word budget: shards by area, the latest client timestamp, and an old "hide" sending nothing. Tightened for the same budget, with no change of meaning: Problem Statement, Estimates (index and disk are one bullet), API, Search Index, Review Ledger, Store, Failure Modes and the Appendix (the unknown-word probe row is now in Evidence). changes confirmed: R1-2, R1-3, R1-6
 - C4: revised to checkpoint 4. Search Index: a starting server loads from the primary, else from a read copy, and one that used a copy loads everything again once the primary answers, because following on from a copy's snapshot can miss changes or keep ones the promoted standby lacks (U6); this replaces the last sentence of R1-6's response. It polls until under 30 s old before it takes searches, unless every server is older (P15). Failure Modes: a search server leaves rotation at 30 s, not 45 s, so that a balancer's 15 s still fits in the minute (P16, met by a lower limit, not by the server refusing). Pages: the second read gets 1 s, twice what EC2's 5,000 hidden entries take from disk, and copies are judged by one-row probes, not by slow pages (P13); an own review that nothing returns leaves the page open with `own_stale` set (P14). API: `own_stale` when unread (P14); a save is repeated with the same request after a `503` (P17). Overview and Open Question 2: failover is 50 s, not 45 s, because losing the lock servers' leader restarts the lease, and Task 2's drill loses both (P19). Alternatives Considered: the spatial index loses on cost, and no longer cites NFR1; Evidence covers an index that carries the totals (P18). Also the first sequence diagram, Work Breakdown (Tasks 2, 4 and 5), the Appendix (search starting only from the primary, as a minor rival; the oldest data after a copy start), References and Evidence. P20: R1's list of confirmed choices changed should also have named R1-4, which changed Data model and storage; the entry above is left as written. Tightened for the word budget, with no change of meaning: Problem Statement, Estimates (Primary; its 49 changes a second are in Evidence), the diagram brief, Freshness (the leaf steps are in the diagram), the lock servers' sentence, Last decision, the Lucene rival, Open Questions 1 and 4, and the Appendix. No correction conflicts with a requirement.
 - editorial: adopted
+- diagram: embedded (Mermaid, from diagrams/architecture.md); 1,500 words of 1,500
 
 ## Objection responses
 
