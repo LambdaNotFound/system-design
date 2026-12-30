@@ -2,7 +2,7 @@
 
 Status: draft
 Slug: uber
-Route: undecided
+Route: design
 Scoping record: design-doc/uber/scoping.md
 
 ## Problem Statement
@@ -13,31 +13,31 @@ Riders ask for a car now, about 1,000 times a second at the world's peak, while 
 
 | ID | Requirement |
 | --- | --- |
-| FR1 | A rider can request a ride with a pickup, a drop-off and an accepted fare, one unfinished ride at a time, and see that it is looking, for how long, and when it stops, 5 minutes after it began. |
-| FR2 | Riders waiting together get free drivers within a 10-minute drive, longest-waiting first when drivers are short, paired so that the total drive to pickup, by the positions and drive times known then, is within 5% of the least possible (assumed). |
-| FR3 | A driver who is online with no ride gets one offer at a time, with its pickup, drop-off, fare and drive time, and 15 seconds to accept; a decline or a timeout sends the ride to a different driver, three timeouts in a row take the driver offline, and going offline is refused during a ride (assumed). |
-| FR4 | The driver moves a ride through arrived, on the ride and finished; before pickup the rider can cancel it, the driver can leave it, which sends it looking again for a fresh 5 minutes, and after 5 minutes at the pickup the driver can end it as a no-show (assumed). |
-| FR5 | From acceptance to drop-off, the rider sees the car's position and an arrival time, and only the rider and the current driver can read the ride. |
+| FR1 | A rider can request a ride with a pickup, a drop-off and an accepted fare, one unfinished ride at a time, and see how long it has been looking; after 5 minutes it stops, once any open offer ends. |
+| FR2 | Riders waiting together get free drivers within a 10-minute drive, longest-waiting first when drivers are short, paired so that the total drive, as known then, is within 5% of the least possible (assumed). |
+| FR3 | An online driver with no ride gets one offer at a time, showing pickup, drop-off, fare and drive time, and has 15 seconds from its arrival to accept, which is final; a ride never returns to a driver who declined, missed or left it, and three misses in a row take a driver offline (assumed). |
+| FR4 | The driver moves a ride through arrived, on the ride and finished; before pickup the rider can cancel, the driver can leave, which restarts the 5 minutes of looking, or the driver can end it as a no-show after 5 minutes within 200 m of the pickup (assumed). |
+| FR5 | From acceptance to drop-off the rider sees the car and an arrival time; apart from what an offer shows, only the rider and the current driver can read a ride. |
 
 ## Non-functional Requirements
 
 | ID | Requirement |
 | --- | --- |
-| NFR1 | **Scale and isolation.** All rows hold at 1,000 requests a second with 2 million drivers online, the biggest city having 70,000 drivers and 35 requests a second, and a crowd or a failure in one city changes nothing in another (assumed). |
-| NFR2 | **Offer speed.** While a free driver is in reach, 99% of offers, first or next, go out within 5 seconds of the request or the last miss (assumed). |
-| NFR3 | **One promise.** By the server's record, no driver ever has two live offers or rides at once, and no ride has two drivers, whatever fails. |
-| NFR4 | **Freshness.** A driver silent for 10 seconds gets no new offer until they report, and 99% of the positions and ride states shown to a connected phone are at most 10 and 5 seconds old (assumed). |
-| NFR5 | **Surviving a failure.** Losing any machine or zone loses no confirmed request, accept, ride move or cancel, and matching works again within 1 minute, open offers starting over with their ride's original request time. |
+| NFR1 | **Scale and isolation.** All rows hold at 1,000 requests a second with 2 million drivers online, the biggest city having 70,000 drivers and 35 requests a second, and neither a crowd nor a failure in one city slows another (assumed). |
+| NFR2 | **Offer speed.** Whenever FR2 has a free driver for a waiting ride, 99% of offers go out within 5 seconds (assumed). |
+| NFR3 | **One promise.** By the server's record, counting an offer from before it is sent, no driver ever has two live offers or rides at once, and no ride has two drivers, whatever fails. |
+| NFR4 | **Freshness.** A driver silent for 10 seconds gets no new offer until they report; while both phones are connected, 99% of positions shown are at most 10 seconds old, and of ride states 5 (assumed). |
+| NFR5 | **Surviving a failure.** Losing any machine or zone loses no confirmed request, accept, ride move or cancel, and matching works again within 1 minute, as an exception to NFR2 and NFR4, open offers starting over with their ride's original request time. |
 
 ## Edge Cases
 
 | ID | Edge case |
 | --- | --- |
-| EC1 | An accept arrives after its offer ended, or as the rider cancels: the server picks one order, and both phones hear the same answer. |
-| EC2 | A driver goes silent for 3 minutes before pickup: the ride looks for another driver, and the silent one is told it is gone (assumed). |
+| EC1 | An accept arrives late, twice, or as the rider cancels, or a request is repeated: the server picks one order, and every phone and retry hears the same answer. |
+| EC2 | A driver goes silent for 3 minutes before pickup: the ride looks for another driver, and the silent one is told it is gone; with a passenger aboard, the ride goes on (assumed). |
 | EC3 | The travel-time service is slow or down: after 1 second matching goes on by distance, as an exception to FR2, and the rider sees the car without an arrival time (assumed). |
 | EC4 | The closest free driver is across a city's line: that driver isn't offered the ride, as an exception to FR2. |
-| EC5 | A phone repeats a request or an accept after a timeout: there is one ride, and the same answer comes back. |
+| EC5 | 3,000 riders ask in one place with 200 drivers in reach: the longest-waiting get them, the rest are told at 5 minutes, and NFR2 holds (assumed). |
 
 ## Low-level Design Preferences
 

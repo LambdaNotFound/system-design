@@ -264,3 +264,86 @@ Answer: "(b), with a twist: the phone must confirm within 3 seconds, or the offe
 > **Five rows:** scale, with isolation between cities (2.1, 2.6, 2.7); offer speed (2.2); one promise (2.3); freshness (2.4, 2.9); surviving a failure (2.5). 2.6's border, 2.10 and 2.11 are edge cases.
 >
 > **Least sure:** 70% acceptance, a pure guess, and showing the drop-off pushes it down. At 40%, three tries match only 78%. Then asking one driver at a time is too slow, and we'd offer a ride to several at once. "One live offer per ride" goes, accepting becomes a race with losers, and the first deep dive changes. The driver's side, one offer each, survives. So have the RFC state the acceptance rate at which it would switch. Second: the city line, if real metros have no quiet edges.
+
+## Round 3 of 3: Trade-offs and walk-back
+
+### 3.1
+Question: The search ends 5 minutes after the request, and an offer can be open at that moment.
+Options: (a) the open offer finishes and may still win; (b) it is withdrawn at 5:00.
+Asked: 12/30/26
+Answer: "(a): no new offers after 5:00, but an open one finishes. Cost: up to 18 more seconds of waiting. A driver tapping accept in time shouldn't hear "gone"." (12/30/26)
+
+### 3.2
+Question: Can a driver who declined or missed a ride be offered it again, and is the row clear about it?
+Asked: 12/30/26
+Answer: "Fix the row. Anyone who declined, missed or left a ride never gets it again; it keeps looking for others. Cost: in a quiet town, the only driver can miss it by glancing away." (12/30/26)
+
+### 3.3
+Question: NFR2's 5 seconds can't hold in the minute after a failure: does NFR5 name the exception?
+Asked: 12/30/26
+Answer: "Yes, and to NFR4 too: positions go stale in that minute. Never to NFR3." (12/30/26)
+
+### 3.4
+Question: From which moment is an offer live for NFR3, when its delivery can't be confirmed?
+Asked: 12/30/26
+Answer: "Live from the moment the server records it, before sending, until it is withdrawn. Offers are numbered, the phone shows only the newest, and an accept names its offer, so a tap on the old one gets "gone". Cost: a card sometimes vanishes." (12/30/26)
+
+### 3.5
+Question: The driver alone says they have arrived: is a no-show accepted on their word, or checked against the car's position?
+Asked: 12/30/26
+Answer: "Check it, but only for the no-show, which ends the rider's ride. The 5 minutes count only while the car reports within 200 m of the pickup (guess). Cost: bad GPS blocks an honest driver, who can still leave the ride." (12/30/26)
+
+### 3.6
+Question: Every city shares one maps service and one sign-in: is their failure an exception to NFR1's isolation?
+Asked: 12/30/26
+Answer: "Their outage is out of our hands: maps down is EC3 everywhere, and sign-in down stops only new sign-ins. Their capacity is in our hands: one city's crowd mustn't use up every city's travel-time lookups." (12/30/26)
+
+### 3.7
+Question: Each driver who leaves restarts the 5 minutes: can a ride look forever?
+Default: fine.
+Asked: 12/30/26
+Answer: "Fine, no cap. Each round needs a person to accept and then drop out, and the rider can cancel. Cost: a rare unlucky rider loops." (12/30/26)
+
+### 3.7a, edge cases
+Question: Does one of the left-out cases (no free driver, the stadium crowd, two phones on one account, a silent driver with a passenger, crossing a city line mid-offer) deserve a row more than one that is in?
+Asked: 12/30/26
+Answer: "The stadium deserves a row: it's the load that breaks naive retrying. It takes EC5's place, and EC5 folds into EC1. A silent driver with a passenger joins EC2. FR1 covers no free driver. Two phones and crossing a line mid-offer fall under NFR3; the RFC must walk through both." (12/30/26)
+
+### 3.8
+Question: Every row: keep, reword or cut.
+Asked: 12/30/26
+Answer: "Keep the Problem Statement, EC3, EC4 and LLD1. Reword:" (12/30/26)
+
+> - **FR1** A rider can request a ride with a pickup, a drop-off and an accepted fare, one unfinished ride at a time, and see how long it has been looking; after 5 minutes it stops, once any open offer ends.
+> - **FR2** Riders waiting together get free drivers within a 10-minute drive, longest-waiting first when drivers are short, paired so that the total drive, as known then, is within 5% of the least possible (assumed).
+> - **FR3** An online driver with no ride gets one offer at a time, showing pickup, drop-off, fare and drive time, and has 15 seconds from its arrival to accept, which is final; a ride never returns to a driver who declined, missed or left it, and three misses in a row take a driver offline (assumed).
+> - **FR4** The driver moves a ride through arrived, on the ride and finished; before pickup the rider can cancel, the driver can leave, which restarts the 5 minutes of looking, or the driver can end it as a no-show after 5 minutes within 200 m of the pickup (assumed).
+> - **FR5** From acceptance to drop-off the rider sees the car and an arrival time; apart from what an offer shows, only the rider and current driver can read a ride.
+> - **NFR1** Keep, but end: "and neither a crowd nor a failure in one city slows another (assumed)."
+> - **NFR2** Whenever FR2 has a free driver for a waiting ride, 99% of offers go out within 5 seconds (assumed). *The old text failed for a rider correctly queued behind others.*
+> - **NFR3** Keep; add "counting an offer from before it is sent".
+> - **NFR4** A driver silent for 10 seconds gets no new offer until they report; while both phones are connected, 99% of positions shown are at most 10 seconds old, and of ride states 5 (assumed). *It named only the viewer's phone.*
+> - **NFR5** Keep; add "as an exception to NFR2 and NFR4".
+> - **EC1** An accept arrives late, twice, or as the rider cancels, or a request is repeated: the server picks one order, and every phone and retry hears the same answer.
+> - **EC2** Keep; add "with a passenger aboard, the ride goes on".
+> - **EC5** 3,000 riders ask in one place with 200 drivers in reach: the longest-waiting get them, the rest are told at 5 minutes, and NFR2 holds (assumed).
+>
+> "Going offline is refused during a ride" goes to the design.
+
+### 3.9
+Question: The deciding trade-offs, stated back, with the acceptance rate at which a ride would go to several drivers at once.
+Asked: 12/30/26
+Answer: "" (12/30/26)
+
+> 1. One promise per driver, none ahead: idle minutes, for a rule without exceptions.
+> 2. One driver asked at a time: slower than a race, but no losers. Below about 55% acceptance, three tries match under 90%, so switch to several.
+> 3. Batch briefly, longest-waiting first when short: some longer drives, nobody starved.
+> 4. Positions are disposable, rides are not.
+> 5. Cities are walls: a missed car at the edge, for isolation.
+
+### 3.10
+Question: Is there anything else, that nobody asked?
+Asked: 12/30/26
+Answer: "Two things. The RFC should define "free" once: online, no live offer or ride, heard from within 10 seconds. And it should measure acceptance per city from day one, since line 2 rests on a guess." (12/30/26)
+
+> With these edits I'd sign. Show me the final text first: I sign what I've read, and the record should say a persona signed.

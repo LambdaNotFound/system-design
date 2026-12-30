@@ -5,6 +5,8 @@ Origin: scope-problem 12/30/26
 Frame: 12/30/26
 Grounded: 12/30/26
 Exit check: 12/30/26, not offered
+Covered: 12/30/26
+Decomposed: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -14,12 +16,34 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 | --- | --- | --- |
 | 1 | Problem and core behavior: asking, matching, offers, the ride's life, cancelling, the boundary | done |
 | 2 | Scale, failure and correctness: the peak, one driver one ride, how old a position may be, what survives | done |
-| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
+| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | done |
 
 ## Coverage
 
 | Row | State | Where it landed |
 | --- | --- | --- |
+| Why now | collapsed: a design exercise with no live system | |
+| Who it serves | settled: riders and drivers (F2) | FR1 to FR5 |
+| Done means | settled: a check for each function (1.10) | FR1 to FR5 |
+| Scale | settled: 1,000 requests a second, 2 million drivers, a biggest city of 70,000 (2.1) | NFR1 |
+| Failure behavior | settled: a machine or a zone, a silent phone, the maps service (2.5, 2.10, 2.11) | NFR5, EC2, EC3 |
+| Correctness bar | settled: one promise per driver by the server's record (2.3, 3.4) | NFR3, EC1 |
+| Existing state | collapsed: greenfield | |
+| Blast radius | collapsed: greenfield; the callers are the rider's and the driver's apps | |
+| Operations | collapsed: left to the RFC: time to a driver, acceptance by city, drivers stuck, position age | |
+| Imposed constraints | settled: maps, sign-in and fare services (F4) | LLD1 |
+| The boundary | settled (1.1) | `Out of scope:` line |
+| The null option | settled: the nearest free driver, marked busy on accept (dump) | Problem Statement |
+
+Left to the design, by the answer that says so:
+
+- "free" defined once: online, no live offer or ride, heard from within 10 seconds (3.10)
+- an offer the phone doesn't confirm within 3 seconds is withdrawn and counts as a miss (2.12)
+- two phones on one driver account, the latest sign-in taking over; and a driver who crosses a city's line mid-offer (1.8, 2.6)
+- going offline is refused during a ride (1.8)
+- one city's crowd can't use up the travel-time lookups of the others (3.6)
+- the acceptance rate below which a ride would go to several drivers at once, about 55%, measured by city from the first day (3.9, 3.10)
+- what doubling the biggest city changes, in one line (2.1)
 
 ## Evidence
 
@@ -50,11 +74,14 @@ No page could be opened on 12/30/26: this environment's network blocks the hosts
 
 | Question | Owner | Default |
 | --- | --- | --- |
+| What share of offers do drivers accept (2.12)? | the staff engineer | 70%, assumed; below about 55% the design would change |
+| Do real metros have quiet edges to draw a city's line along (2.12)? | the staff engineer | yes, assumed |
 
 ## Decomposition
 
 | Piece slug | Serves (parent IDs, mapped to piece IDs) | Route | Depends on | Handoff |
 | --- | --- | --- | --- | --- |
+| uber | all | design | none | `/new-design uber` |
 
 ## Reader test
 
@@ -62,5 +89,10 @@ No page could be opened on 12/30/26: this environment's network blocks the hosts
 
 | # | Between | Clash | Options | Decision | Date |
 | --- | --- | --- | --- | --- | --- |
+| C1 | FR1, FR3 | An offer can be open when the 5 minutes end | it finishes; or it is withdrawn | it finishes (3.1) | 12/30/26 |
+| C2 | FR2, NFR2 | A rider queued behind longer-waiting ones could miss 5 seconds with a free driver near | | NFR2 counts only a driver FR2 gives that ride (3.8) | 12/30/26 |
+| C3 | NFR5, NFR2, NFR4 | Offers and positions stop during the lost minute | | NFR5 names the exception (3.3) | 12/30/26 |
+| C4 | NFR3, FR3 | An offer whose delivery is unknown may be on a phone while the next goes out | | live from the server's record, before sending (3.4) | 12/30/26 |
+| C5 | F2, FR2 | Least total wait can pass over one rider every round | | longest-waiting first when drivers are short (1.3) | 12/30/26 |
 
 ## Humanizer
