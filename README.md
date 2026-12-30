@@ -12,7 +12,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 | [Ticketmaster](design-doc/ticketmaster/) | Scoped | 12/29/26 | — |
 | [Netflix](design-doc/netflix/) | Drafting | 12/30/26 | — |
 | [Uber](design-doc/uber/) | Drafting | 12/30/26 | — |
-| [ChatGPT](design-doc/chatgpt/) | Drafting | 12/30/26 | — |
+| [ChatGPT](design-doc/chatgpt/rfc.md) | Reviewed | 12/30/26 | — |
 | [Whatnot](design-doc/whatnot/) | Drafting | 12/30/26 | — |
 | [YouTube](design-doc/youtube/rfc.md) | Reviewed | 12/30/26 | — |
 | [Job Scheduler](design-doc/job-scheduler/) | Drafting | 12/30/26 | — |

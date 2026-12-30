@@ -116,3 +116,26 @@ Unaddressed:
 - R3-1
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+12/30/26 · design-doc/chatgpt/design.md
+
+Summary: The author's corrections to the editorial pass keep the design's meaning. Failure Modes now names the one case where a live Reply Owner can lose its shard, which closes R3-1. The Dispatcher's overload figure now says it is a share of capacity, not of sends, which is what the simulation shows. The seven words cut to pay for this change no rule, status code or number.
+
+Closed: R3-1, resolved. The exception matches Evidence and checkpoint 5, and stays inside the sentence the objection named.
+
+Objections: none
+
+Spot-checks:
+
+- Over 90% of capacity accepted at twice the load | Appendix table, recomputed: 96.0%, 93.6%, 98.8% | held
+- "Over 90% accepted" misread as sends | recomputed: 47 to 53% of sends | held
+- Only journal writes failing costs live owners their shards | Evidence, claim model's exception | held
+- Edits beyond the audited rewrite | word diff against `design.rewritten.md` | held, only those the entry lists
+- Requirement rows verbatim | diff against `requirement.md` | held
+- Word budgets, both scripts | run: 1,500 and 300 words, 0 errors, 3 diagrams drawn | held
+
+The one warning, the architecture still being a brief, is for the loop's Close. Round 3's four residual risks stand as written.
+
+Verdict: approve
