@@ -374,3 +374,44 @@ Asked: 12/30/26
 Answer: "Keeping originals was my decision and was in no row; LLD4 fixes that. It costs about 13 EB per copy at 57 billion videos (225 MB each), more than the 10 EB of standard versions. The core-hours were missing too, and without them the design can't be checked." (12/30/26)
 
 > I confirm the doc with these changes. I'll sign after reading the corrected text.
+
+## Conflict sweep
+
+### C6 to C10
+Question: Five points a fresh reader found, each with a recommendation, and six wordings (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "All five agreed, EC3 bounded at twice the peak; signed with these nine rows unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C6.** Agree. Under a daily swing the longest wait is about 2.1 hours, not my 1.75: first versions go ahead, so the standard set's backlog drains on 417,000 cores, not 500,000. Three hours still holds. EC3 then needs a bound, because no fleet keeps first versions on time at any load. I pick twice NFR1's peak.
+>
+> **C7.** Agree, in EC4.
+>
+> **C8.** Agree, and FR5 too: a video withdrawn during the outage may play on.
+>
+> **C9.** Agree. The cost is paying twice for the same file.
+>
+> **C10.** Agree.
+>
+> **Wordings**
+> - Withdrawal: confirmed, now in NFR5.
+> - Seek: confirmed. Reconnect: corrected. A player that reconnects while its permission is still valid continues the same play. Reopening the video is a new one. NFR5's limits hold either way.
+> - EC4's hour: confirmed. It runs from the start of the outage, and running plays stop at its end.
+> - NFR4's first minute: confirmed, now in the row.
+> - 30 days: confirmed, an erasing deadline and no undo.
+> - Starts private: confirmed, now in FR3.
+>
+> | ID | Requirement |
+> | --- | --- |
+> | FR1 | A creator can upload a file in any common format, up to 100 GB and 12 hours, and after a break of up to 7 days the app goes on from what the server had confirmed; each upload a creator starts makes one video, even if the same file was uploaded before (assumed). |
+> | FR3 | A video starts private: its owner can watch it once a version is ready, and anyone else only while the owner has it public and the checker allows it; the owner sees which is missing. |
+> | FR5 | A video stops playing for everyone else when its owner makes it private, and for everyone when its owner deletes it or the checker blocks it, as an exception to FR3; only a delete can't be undone, and within 30 days of it every copy is beyond recovery (assumed). |
+> | NFR1 | **Scale.** All rows hold while uploads, 3 minutes long on average, rise to 460 a second, twice the daily average, and fall again within each day, with 280,000 plays started a second, 83 million streams at 2.5 Mbps, and a catalog that grows from 20 to 57 billion videos in five years (assumed). |
+> | NFR4 | **Surviving a failure.** Losing any machine or zone loses no confirmed upload byte, setting or decision, leaves running plays alone, and has uploads, encoding and new plays working within 1 minute, which NFR2 and NFR3 don't count, though the standard set may miss NFR2 until a day after a lost zone returns; a version shown as ready is whole and never changes. |
+> | NFR5 | **Withdrawal.** Within 1 minute of a video being confirmed as private, deleted or blocked, no new play starts for those who lost it, and within 5 minutes their running ones stop, also at an edge site that is cut off (assumed). |
+> | EC3 | Uploads run above NFR1's daily pattern, up to twice its peak: low-quality versions keep their time, and the standard set waits past its 3 hours, as an exception to NFR2 (assumed). |
+> | EC4 | The service that decides who may play is down: for up to 1 hour from the start, videos last known to be public and allowed go on starting and playing, on permission that only the control side gives and never an edge site by itself, and other plays are refused, as an exception to FR3, FR4, FR5, NFR2 and NFR5 (assumed). |
+> | EC5 | A file can't be read, or crashes the workers that try it: after 3 tries that failed because of the file, not because a machine or zone was lost, it shows as failed, and no other video misses NFR2 because of it. |
+>
+> I read the whole doc again. With these rows pasted unchanged, I sign it: **signed, 12/30/26**, by the staff engineer persona on the user's delegation. The user has not read it.
+>
+> What I still doubt: the 8 core-hours, and the 90% from the edge. Both are guesses, and the design should say what breaks if they are wrong.

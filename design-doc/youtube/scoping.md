@@ -8,6 +8,8 @@ Exit check: 12/30/26, not offered
 Covered: 12/30/26
 Decomposed: 12/30/26
 Reader test: 12/30/26
+Swept: 12/30/26
+Humanized: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -100,5 +102,12 @@ This environment's network blocks most hosts. The persona fetched [4] and [7] an
 | C3 | NFR4, NFR2 | After a zone returns the backlog still has to drain | until it is back; or a day more | a day after it returns (3.3) | 12/30/26 |
 | C4 | FR5, NFR5 | Bytes at a cut-off site or on a shelved disk can't be erased in 30 days | | no copy can be recovered (3.4) | 12/30/26 |
 | C5 | EC1 | A million viewers squeezed into a few sites need room that isn't promised | | only the spread case is (3.2) | 12/30/26 |
+| C6 | NFR1, NFR2, LLD2, EC3 | At a constant 460 uploads a second the standard set passes 3 hours after about 7 to 8 hours | | NFR1 says uploads rise and fall within a day, when the longest wait is 2.1 hours; EC3 covers more, up to twice the peak | 12/30/26 |
+| C7 | NFR5, EC4 | Which rule wins at a site that can't tell a cut from an outage | | permission comes only from the control side, in EC4 | 12/30/26 |
+| C8 | EC4 | Refusing other plays breaks more than NFR5 | | FR3 to FR5 and NFR2 named too | 12/30/26 |
+| C9 | FR1 | The same file uploaded twice | one video; or two | two: one for each upload started | 12/30/26 |
+| C10 | EC5, NFR4 | A try lost with its machine or zone could mark a good file as failed | | only tries that failed because of the file count | 12/30/26 |
 
 ## Humanizer
+
+12/30/26, by the lead, with no humanizer skill in the session. The rows are the staff engineer's final wording, pasted unchanged; the Problem Statement was read again and not changed.
