@@ -66,7 +66,45 @@ The forcing question is how to give each URL exactly one code forever (FR3), thr
 
 This RFC defines a URL shortener whose code is a keyed hash of the long URL, so one atomic insert both finds and creates a link. It meets NFR4 only if caches answer 88% of opens, the store is down at most 10 minutes a month and answers 99.95% of reads within 40 ms (Open Question 1).
 
-*Diagram: a managed balancer; per zone, eight proxies hashing codes to eight open servers with caches, two submit servers with the key, a links replica.*
+Opens and submissions have separate servers:
+
+```mermaid
+flowchart TB
+  openers(["Browsers opening links"]):::external
+  submitters(["Apps submitting URLs"]):::external
+
+  subgraph region [Region, zones A B C]
+    lb{{"Managed balancer"}}
+    proxies{{"Proxies, 8 per zone<br/>hash each code to one<br/>open server in the zone"}}
+    open("Open servers, 8 per zone<br/>52 GB cache each")
+    submit("Submit servers, 2 per zone<br/>hold the hash key")
+    subgraph table [DynamoDB links table]
+      leader[("Leader<br/>zone A")]:::leader
+      rb[("Replica<br/>zone B")]:::store
+      rc[("Replica<br/>zone C")]:::store
+    end
+  end
+
+  openers ==>|"GET /{code}"| lb
+  submitters -->|POST /v1/links| lb
+  lb ==>|both| proxies
+  proxies ==>|opens, by code| open
+  proxies -->|submissions| submit
+  open -->|strong read on a cache miss| leader
+  submit -->|insert if absent| leader
+  leader -->|write log| rb
+  leader -->|write log| rc
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef leader fill:#dcfce7,stroke:#16a34a,stroke-width:3px,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+  style table fill:#f8fafc,stroke:#94a3b8,color:#475569
+```
+
+- **Blue:** tiers in every zone; **green:** replicas; **gray:** callers.
+- **Thick arrows** carry opens; **thick outline**, each partition's leader.
 
 Deep dives: Code Assignment, where races could give two codes, and the Open Path, where sharing could hide a live link.
 
@@ -331,6 +369,7 @@ pub async fn shorten<S: LinkStore + Sync>(store: &S, key: &Key, raw: &str)
 - R2: spilling now starts near a server's capacity, counted in opens a second, not 25% over the mean in flight (R2-1); the balancers become a sized tier, eight proxies a zone behind a managed balancer, with a failure answer (R2-2); NFR4's budget is re-split with 10 minutes of store outage instead of 15, which leaves 37 s for lost machines and holds down to 88% hits (R2-1, R2-2); Redis is rejected in its sharded form (R2-3); Open Question 1 asks about the store's 99.95% and Open Question 2 about proxies (R2-4, R2-2). To fit, the note on takedowns is cut and the arithmetic for reads in flight moves to the Appendix. 1,497 of 1,500 words, Appendix 299 of 300; changes confirmed: R2-1, R2-2
 - R3: the table is warmed ahead for every open, so a returning zone, or all 24 caches, can start empty (R3-1); a CDN is a rejected alternative for the Open Path (R3-2); the Overview and Open Question 1 both use 88% as the hit rate NFR4 needs (R3-3). To fit, the Problem Statement is one sentence, the Overview drops a line the Open Path repeats, and three Appendix rivals lose words. 1,499 of 1,500 words, Appendix 300 of 300.
 - editorial: adopted
+- diagram: embedded (Mermaid, from diagrams/architecture.md). 1,499 of 1,500 words
 
 ## Objection responses
 
