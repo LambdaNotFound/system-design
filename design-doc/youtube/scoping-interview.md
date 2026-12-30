@@ -446,3 +446,36 @@ Answer: "All four decided, C13 with a smooth wave, C14 pending until the decider
 > | EC5 | A file can't be read, or crashes the workers that try it: after 3 tries that failed because of the file, not because a machine or zone was lost, the versions that can't be made show as failed, any ready one still plays, and no other video misses NFR2 because of it. |
 >
 > With these pasted unchanged, I sign: **signed, 12/30/26**, by the staff engineer persona on the user's delegation. The user has not read it.
+
+### C15 to C19
+Question: Five gaps the second final check found, each with a recommendation or options, and three wordings (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "All five decided, C15 a day after a surge of at most 3 hours, C19 as LLD5; signed with these seven rows and LLD5 unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C15.** A day after, with the surge capped at 3 hours in any 2 days. At twice the peak, wherever those hours fall in the wave, I get the backlog gone about 21 hours after the surge at worst, with extra-codec work paused. A longer surge isn't promised.
+>
+> **C16.** Agree, both named.
+>
+> **C17.** Agree. The cost is refusing a few files whose better versions might have worked.
+>
+> **C18.** Agree: 225 MB, which is 3 minutes at 10 Mbps.
+>
+> **C19.** A share of all videos wouldn't settle it; what counts is how often a site replays what it recently played. An average site plays 375 TB a day (a billion hours at 2.5 Mbps, over 3,000 sites). If 7% of that is new to the site, ten days of new bytes take about 260 TB of its 500. So I give 93% as LLD5. It is a guess and it largely grants the 90%, so the design must say what happens below it.
+>
+> **Wordings**
+> - EC4: confirmed, now in the row.
+> - NFR2: confirmed. "Ready" there means the low quality.
+> - NFR4: confirmed, now in the row.
+>
+> | ID | Requirement |
+> | --- | --- |
+> | NFR1 | **Scale.** All rows hold while uploads, 3 minutes and 225 MB on average, follow a smooth daily wave (a sine) that peaks at 460 a second, twice its average, with 280,000 plays started a second, 83 million streams at 2.5 Mbps, and a catalog that grows from 20 to 57 billion videos in five years (assumed). |
+> | NFR2 | **Ready soon.** From the last byte, 99% of readable videos are watchable by their owner in a low quality within 1 minute or a tenth of their length, whichever is longer, and in the standard set within 3 hours; a video is open to everyone within 1 minute of its low quality being ready, the checker allowing it and its owner making it public, whichever comes last, and the checker's own time counts toward no limit (assumed). |
+> | NFR4 | **Surviving a failure.** Losing any machine or zone loses no confirmed upload byte, setting or decision, leaves running plays alone, and has uploads, encoding and new plays working within 1 minute, which NFR2 and NFR3 don't count, though the standard set may miss NFR2 until a day after a lost zone returns; a version shown as ready is whole and never changes, a better one being added beside it, and the low quality and the standard set, once ready, stay until the video is deleted. |
+> | NFR5 | **Withdrawal.** Within 1 minute of a video being confirmed as private, deleted or blocked, no new play starts for those who lost it, and within 5 minutes their running ones stop, also at an edge site that is cut off, which stops every play whose permission it can't see renewed, as an exception to FR3, FR4, NFR2 and NFR4 (assumed). |
+> | EC3 | Uploads run above NFR1's daily wave, up to twice its peak for up to 3 hours in any 2 days: low-quality versions keep their time, and the standard set may miss its 3 hours until a day after the surge ends, as an exception to NFR2 (assumed). |
+> | EC4 | The service that decides who may play is down, and not because one machine or zone was lost, which NFR4 covers: for up to 1 hour from the start, videos last known to be public and allowed go on starting and playing, on permission that only the control side gives and never an edge site by itself, other plays are refused, after the hour every play is refused or stopped until the service is back, and a withdrawal made meanwhile shows as pending until then, as an exception to FR3, FR4, FR5, NFR2 and NFR5 (assumed). |
+> | EC5 | A file can't be read, or crashes the workers that try it: after 3 tries that failed because of the file, not because a machine or zone was lost, the versions that can't be made show as failed, the whole video fails if the low quality is one of them, any ready version otherwise still plays, and no other video misses NFR2 because of it. |
+> | LLD5 (new) | At an average site, 93% of the bytes played are of pieces, in the same version, that the site also played in the ten days before (assumed). |
+>
+> I checked these against every other row. With them pasted unchanged, I sign: **signed, 12/30/26**, by the staff engineer persona on the user's delegation. The user has not read it.

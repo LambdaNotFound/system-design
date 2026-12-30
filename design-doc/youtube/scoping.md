@@ -10,6 +10,7 @@ Decomposed: 12/30/26
 Reader test: 12/30/26
 Swept: 12/30/26
 Humanized: 12/30/26
+Final check: 12/30/26, capped after two runs
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -81,7 +82,7 @@ This environment's network blocks most hosts. The persona fetched [4] and [7] an
 | Question | Owner | Default |
 | --- | --- | --- |
 | How many core-hours does an hour of video take for the standard set (2.12, 3.9)? | the staff engineer | 8, assumed; the encoding deep dive changes below about 5 and above 10.4 |
-| What share of the bytes can the edge serve (2.8)? | the staff engineer | 90%, assumed |
+| What share of the bytes can the edge serve (2.8)? | the staff engineer | 90%, assumed, on LLD5's 93%; the design says what happens below it |
 
 ## Decomposition
 
@@ -115,6 +116,11 @@ This environment's network blocks most hosts. The persona fetched [4] and [7] an
 | C12 | NFR5, FR3, FR4 | A cut-off site stops viewers who are allowed | | named as an exception | 12/30/26 |
 | C13 | NFR1, NFR2 | A flat 12-hour peak with the same average waits 4.8 hours | the shape; or the longest time at peak | a smooth daily wave, and a flatter peak belongs to EC3 | 12/30/26 |
 | C14 | EC4, FR5 | A withdrawal made while the decider is down | pending; or refused | pending until it is back, which starts NFR5's clock | 12/30/26 |
+| C15 | EC3, NFR2 | The backlog outlasts the surge | a day after; or until it is gone | a day after, for a surge of up to 3 hours in 2 days; the lead's simulation clears it in 20.8 hours at worst | 12/30/26 |
+| C16 | NFR5, NFR2, NFR4 | A cut-off site breaks more than FR3 and FR4 | | named | 12/30/26 |
+| C17 | EC5, LLD3 | Without a low quality the checker has nothing to judge | | the whole video fails | 12/30/26 |
+| C18 | NFR1 | No average upload size | | 225 MB, a guess | 12/30/26 |
+| C19 | NFR3, LLD1 | The 90% from the edge rests on nothing in the doc | a figure; or the design states what it needs | LLD5: 93% of the bytes were played there in the ten days before, a guess that nearly grants the 90% | 12/30/26 |
 
 ## Humanizer
 
