@@ -12,7 +12,7 @@ Nothing runs today: finished files sit in one distant store (LLD3).
 
 ## Problem Statement
 
-Video fetched on demand crosses other networks at the busiest hour. The forcing question is how to put the right files near viewers before the evening, and keep streams alive when a server, site or region dies.
+Video fetched on demand crosses other networks at the busiest hour. The forcing question is how to put the right files near viewers before evening and keep streams alive when a server, site or region dies.
 
 ## Requirements
 
@@ -56,33 +56,31 @@ Video fetched on demand crosses other networks at the busiest hour. The forcing 
 
 All inputs are assumed.
 
-- **Misses.** A 120 TB server holds 22% of files, 86% of viewing (Zipf exponent 1). The other 14% × 250 Tbps = 35 Tbps crosses links from "full sites", which hold every file. So files are pushed early.
-- **Hot title.** Half an 800 Gbps site fills two servers, so hot files go on every server.
-- **Fill.** 300 Mbps × 6 h = 810 GB a server nightly, so fills are ranked.
-- **Room.** 200 Gbps is 28,000 streams at 5 Mbps and 70% busy, or 400,000 at the lowest quality, 0.5. So quality drops before anyone is refused.
-- **Reports.** 50 million ÷ 45 s × 1.2 (pauses, seeks) = 1.3 million/s, so none waits on another region.
+- **Misses.** A 120 TB server holds 22% of files, 86% of viewing (Zipf exponent 1). The rest, 14% × 250 = 35 Tbps, crosses links from "full sites", which hold every file. So files are pushed early.
+- **Fill.** 300 Mbps × 6 h = 810 GB a server nightly, so fills are ranked. An empty server's 120 TB, 148 nights, skips the cap: 27 hours at 10 Gbps.
+- **Room.** 200 Gbps is 28,000 streams at 5 Mbps and 70% busy, or 400,000 at the lowest quality, 0.5. So quality drops first.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines edge servers filled before the evening (LLD1), and three control regions, each sized for half the calls, that rank them for players. NFR3 and NFR4 rest on LLD1's links and spare room.
+This RFC defines edge servers filled before evening (LLD1) and three control regions, each sized for half the calls, that rank them. NFR3 and NFR4 rest on LLD1's links and spare room.
 
-*Diagram: players calling Play servers in three regions, streaming from a provider's site or its linked full site; servers reporting to every region; both stores; placement filling sites from the durable store.*
+*Diagram: players calling three regions, streaming from a provider's site or linked full site; servers reporting to every region; both stores; the durable store filling sites.*
 
-Deep dives: Placement and Fill (locality), Steering and Failover (spreading failures).
+Deep dives: Placement and Fill (locality), Steering and Failover (failures).
 
 ### API
 
 Players try regions in turn, moving on after 1 s, `421` or `503`, then jittered back-off. Repeats are safe.
 
-- `POST /v1/plays`, `play_id`, profile, title, formats (FR1): signed 12-hour grant, versions, ranked servers, position, `started_at`; `403` and reason; `409 FULL` (EC1); `421`, other region (EC2).
-- `POST /v1/plays/{id}/reports`, every 45 s, pause, un-pause, seek, stop: `started_at`, `seq`, position, `unpaused_seconds_ago`, `tried`. Returns `started_at`, servers.
+- `POST /v1/plays`, `play_id`, profile, title, formats (FR1): signed 12-hour grant, ranked servers and the versions each holds, position, `started_at`; `403` and reason; `409 FULL` (EC1); `421`, not open here yet (EC2); `503 NO_POSITION`. With `without_position`: position `unknown`.
+- `POST /v1/plays/{id}/reports`, every 45 s, pause, un-pause, seek, stop: `started_at`, `seq`, position, `unpaused_seconds_ago`, `tried`, `position_unseen`. Returns `started_at`, servers, any unseen position.
 - `GET /files/{id}/{segment}` on edge servers, which verify grants: segment, quality cap; `403` expired (EC5); `404`; `409 FULL`.
 - `PUT /v1/titles/{id}`: files, checksums, release times by country; `409` if pulled or changed.
 - `PUT`, `DELETE /v1/titles/{id}/releases/{country}`: last accepted wins; `409` once released.
 - `POST /v1/titles/{id}/pull`: countries.
-- `GET /v1/titles/{id}`: pull progress and, by country, share of forecast need checked copies can carry (FR4).
+- `GET /v1/titles/{id}`: pull progress; by country, forecast share checked copies cover (FR4).
 - `PUT`, `DELETE /v1/drains/{target}` (FR5): `409 NO_ROOM`. `GET /v1/drains?after=`: 100 a page.
 
 ### Data model and storage
@@ -97,11 +95,13 @@ positions  profile_id, title_id: {play_id, position}, stamp (started_at, seq)
 plans      member_id: last answer, answered_at
 ```
 
-The first three can't fork, so they live in CockroachDB, a SQL database committing by majority across regions (NFR4). The rest may lag: Cassandra, a key-value store, writes in any region and keeps the highest stamp, so older viewings' reports lose (FR3).
+The first three can't fork: CockroachDB, a SQL database, commits by majority across regions (NFR4). The rest may lag: Cassandra, a key-value store, writes in any region, and the highest stamp wins (FR3).
 
 ### Play and positions
 
-Country comes from the address (LLD2). No plan answer in 150 ms: a last "yes" under 24 hours old passes (EC3). No position in 100 ms: `503`, since starting at zero would overwrite it. DRM keys need a grant and end with it (EC5).
+Country comes from the address (LLD2). No plan answer in 150 ms: a last "yes" under 24 hours old passes (EC3). DRM keys need a grant and end with it (EC5).
+
+No position in 100 ms: `503`, since starting at zero would overwrite it; a region whose store is down says so at once. Once every region it can reach has, the player repeats the Play with `without_position`, which writes nothing (FR1). It starts from the place it remembers, else zero, and says so. Its reports, marked `position_unseen`, aren't saved, but return the old position once readable. The player offers that, then drops the mark.
 
 `started_at` is the region's clock less `unpaused_seconds_ago`, so a delayed un-pause can't outrank a newer viewing. 45 s between reports leaves 15 for copying (FR3).
 
@@ -119,11 +119,11 @@ sequenceDiagram
         E-->>R: yes (or no answer in 150 ms: last yes, under 24 h old)
     and
         R->>S: position of this profile and title
-        S-->>R: position
+        S-->>R: position (none in 100 ms: 503, next region)
     end
     R->>R: country from address, rights open?, rank servers
     R->>S: new viewing, stamp (started_at, 0)
-    R-->>P: grant, versions, servers, position
+    R-->>P: grant, servers and the versions each holds, position
     par
         P->>D: grant
         D-->>P: key, ends with the grant
@@ -141,11 +141,37 @@ sequenceDiagram
     end
 ```
 
+```mermaid
+sequenceDiagram
+    participant M as Member
+    participant P as Player
+    participant R as Play servers, any region
+    participant S as Position store
+    Note over R,S: positions unreachable in every region
+    loop each region in turn
+        P->>R: POST /v1/plays
+        R-->>P: 503 NO_POSITION, at once
+    end
+    P->>R: POST /v1/plays, without_position
+    R-->>P: grant, servers and the versions each holds, position unknown (nothing written)
+    P->>M: starts from the place this device remembers, else zero, and says so
+    P->>R: report, position_unseen
+    R-->>P: fresh servers (nothing saved)
+    Note over R,S: positions reachable again
+    P->>R: report, position_unseen
+    R->>S: old position?
+    S-->>R: old position
+    R-->>P: old position (nothing saved)
+    P->>M: resume from there instead?
+    P->>R: report, mark dropped
+    R->>S: write with stamp (started_at, seq), highest wins
+```
+
 ### Rights
 
-Play servers hold all rights in memory, complete up to a time R. A title is open if `release_at` is 1 s before R, it isn't pulled, and it is `placed`: a site serving the country held every file (FR4). A release changes only before it is due, so no change is missed: nothing opens early (NFR5). Due, but R not there yet: `421`.
+Play servers hold all rights in memory, complete up to a time R. A title is open if `release_at` is 1 s before R, it isn't pulled, and it is `placed`: a site serving the country held every file (FR4). A release changes only before it is due, so nothing opens early (NFR5).
 
-Once R is 30 s old, servers read by majority. If that fails, the region is cut off: it takes no changes, starts what was open at R for 24 hours, and answers other Plays `421` (EC2). A pull is complete once every R passes it.
+Once R is 30 s old, servers read by majority. If that fails, the region is cut off: for 24 hours it starts what was open at R, answering other Plays `421` (EC2).
 
 ```mermaid
 sequenceDiagram
@@ -174,26 +200,26 @@ sequenceDiagram
 
 ### Placement and Fill
 
-One controller, leased in the rights store, plans each server's files:
+One leased controller plans each server's files:
 
 ```text
 plan   need = a file's forecast peak Gbps at this site
-  1. Need over 2% of a server: a copy on every server.
-  2. Others by need per byte: one copy, by consistent hashing, until
-     full. Full sites take every file.
+  1. Need over 2% of a server: a copy on every server (NFR1).
+  2. Others by need per byte: one copy, by consistent hashing of the
+     title, versions together, until full. Full sites take every file.
   3. Any version brings its title's lowest quality (FR2).
 fill   nightly, most need per byte first
   4. From the same site, else a full site. Ten seeds read the store (LLD3).
-  5. MISSING -> FILLING -> VERIFIED by checksum -> LEAVING.
+  5. MISSING, FILLING, VERIFIED by checksum, LEAVING.
      Only VERIFIED is advertised; damaged copies return to MISSING.
+  6. A server with no viewers skips the cap, pauses at peak, and is
+     listed once filled.
 hits   every minute
-  6. Rerun 1 on live need, copying at once, watched episodes first:
+  7. Rerun 1 on live need, copying at once, watched episodes first:
      seven title-hours within EC4's hour.
 ```
 
-**Locality.** Files a site lacks come from its linked full site, still local. That covers 98%, 3 points over NFR3.
-
-**Pros:** misses use direct links. **Cons:** a wrong forecast costs an hour's quality.
+**Pros:** linked full sites serve misses: 98% stays local, 3 points over NFR3. **Cons:** a wrong forecast costs an hour's quality; refills load their sources.
 
 ```mermaid
 sequenceDiagram
@@ -216,44 +242,54 @@ sequenceDiagram
     T->>S: fetch the same hot file
     S-->>T: segments, then checksum
     T->>R: VERIFIED
+    Note over S: dies, and is replaced by an empty server with no viewers
+    S->>T: files this site holds, no nightly cap, paused at peak
+    T-->>S: segments, then checksum
+    S->>F: the rest, no nightly cap, paused at peak
+    F-->>S: segments, then checksum
+    S->>R: all VERIFIED, listed again
 ```
 
 ### Steering and Failover
 
-Regions rank, servers limit themselves, players move:
+The rules:
 
 ```text
 region  home = this viewer's site if none were down or full.
-        List two servers at the best site, three elsewhere, drawn by
-        room at the lowest quality, L.
+        List five servers and the versions each holds: up to two at
+        the best site, the rest elsewhere, drawn by room at the
+        lowest quality, L.
+        Offer versions held at two listed sites, L always. A title
+        still at one site (FR4) stops if it dies.
 server  C capacity, h home streams averaging r, g guests,
         owed = most streams another site's loss sends here.
         guest cap = max(L, (C-h*r)/g)
         home cap = (C-g*L)/h, once guests are at L
-        moved stream enters if (h+g+1)*L <= C
-        new Play enters if (h+g+owed+1)*L <= C
-player  best version under the cap and measured rate (FR2, NFR2).
-        No byte for 3 s, or under L: next server, at L, then climb.
-        No byte for 2 s: next site. FULL or 404: next at once.
+        moved stream enters if (h+g+1)*L<=C
+        new Play enters if (h+g+owed+1)*L<=C
+player  best offered version under the cap and measured rate
+        (FR2, NFR2).
+        No byte for 3 s, or under L: next holder of L, then climb.
+        No byte for 2 s: next site's. FULL or 404: next at once.
         List used up: ask a region, which refuses if no site has room.
 ```
 
-**In time.** 3 s, 2 s at another dead server and 2 s for a 4-second segment at 1 Mbps make 7, under NFR4's 10.
+**In time.** Waits of 3 s and 2 s, then 4 seconds of video at 1 Mbps, 2 s: 7 of NFR4's 10.
 
-**No spread.** No server admits past C, and guests lose quality first (EC1). `owed` keeps new Plays out of running streams' room (LLD1). Servers slow players that ignore caps.
+**No spread.** No server admits past C; guests lose quality first (EC1). `owed` keeps new Plays out of running streams' room (LLD1).
 
-**Refresh.** Servers report copies and load to every region each 5 s; silent for 15, they leave lists. Fresh lists move capped viewers to room.
+**Refresh.** Servers report copies and load to every region each 5 s; silent for 15, they leave lists.
 
-**Drain.** One transaction checks that all drained streams fit elsewhere at L. Then the server leaves lists and tells players to move (FR5).
+**Drain.** One transaction checks all drained streams fit elsewhere at L (FR5).
 
-**Pros:** surviving needs no region. **Cons:** guests keep low quality until lists refresh.
+**Pros:** surviving needs no region. **Cons:** guests stay low until lists refresh.
 
 ```mermaid
 sequenceDiagram
     participant P as Player, 10 s of video held
-    participant A as Server 1, home site
-    participant B as Server 2, home site
-    participant F as Server 3, linked full site
+    participant A as Server 1, home site, holds all versions
+    participant B as Server 2, home site, holds all versions
+    participant F as Server 3, linked full site, holds all versions
     participant R as Control region
     P->>A: next segment
     Note over A,B: the whole site dies
@@ -268,7 +304,7 @@ sequenceDiagram
     end
     Note over R: site silent for 15 s, dropped from new lists
     P->>R: report, servers tried
-    R-->>P: fresh servers
+    R-->>P: fresh servers, and the versions each holds
 ```
 
 ```mermaid
@@ -289,7 +325,7 @@ sequenceDiagram
         R-->>A: draining, on its next report
         P->>A: next segment
         A-->>P: segment, and move away
-        P->>P: next server on its list, picture unbroken
+        P->>P: next server listed with this version, picture unbroken
     end
 ```
 
@@ -299,13 +335,12 @@ sequenceDiagram
 
 **Chosen:** Files pushed off-peak by forecast.
 
-- **Fetch on first miss.** Pro: no forecast, only watched files. Con: copies arrive during the first evening, so none is checked before release (FR4).
+- **Fetch on first miss.** Pro: no forecast. Con: copies arrive during the first evening, unchecked before release (FR4).
 
 ### Steering and Failover
 
 **Chosen:** Regions rank, servers cap, players move.
 
-- **Anycast: the network picks the nearest site.** Pro: works with any player. Con: routing ignores load, so a dead site's viewers swamp one neighbour (EC1).
 - **Regions move every stream.** Pro: best balance. Con: a dead server's streams wait for a region (NFR4).
 
 ### Data model and storage
@@ -313,28 +348,28 @@ sequenceDiagram
 **Chosen:** CockroachDB for rights, Cassandra for positions.
 
 - **Cassandra for both.** Pro: one database, writable anywhere. Con: a region can't tell it missed a postponement (NFR5).
+- **No Play without a position.** Pro: every viewing is saved. Con: a failed store stops every Play (FR1).
 
 ## Failure Modes and Observability
 
 Five modes matter:
 
-- **A site dies.** Viewers spread, at lower quality (EC1).
+- **A server or site dies.** Viewers spread, at lower quality (EC1). A five-server full site lacks a fifth of its files until the replacement fills.
 - **A region dies or slows.** Players move on; a minute's 280,000 held-back Plays clear in 18 s (NFR4).
 - **The rights store is out of reach.** R stops (EC2).
 - **The forecast is wrong.** Hot files spread (EC4).
-- **Entitlement or DRM is slow or down.** A "yes" stands (EC3); without DRM, nothing starts (LLD2).
+- **Entitlement, DRM or positions are slow or down.** A "yes" stands (EC3); without DRM, nothing starts (LLD2); without positions, viewings go unsaved and miss FR3.
 
 Metrics that track:
 
 - Local share, stalls, start time, sites' room at L.
-- Age of R; due titles not `placed`.
+- Age of R; due titles not `placed`; Plays without positions.
 
 ## Open Questions
 
 1. **How is viewing spread?** Current design: assumed exponent 1. At 0.8, links carry 73 Tbps.
 2. **Does 98% of viewing link to a full site?** Current design: assumed. Under 95, NFR3 fails.
 3. **How long may a pulled title's viewing go on?** Current design: assumed 12 hours; else grants shorten.
-4. **Is the lowest quality 0.5 Mbps?** Current design: assumed. At 1, room halves.
 
 ## Work Breakdown
 
@@ -343,36 +378,31 @@ Metrics that track:
 | 1 | Edge server | Caps, grants (NFR4, EC1, EC5). | none |
 | 2 | Player | Quality, moves (FR2, NFR2). | Task 1 |
 | 3 | Rights | Store, cut-off drill (FR4, NFR5, EC2). | none |
-| 4 | Placement and Fill | Plan, fills (NFR1, NFR3, EC4). | Task 1, **forecast** (external, daily) |
+| 4 | Placement | Plan, fills (NFR1, NFR3, EC4). | Task 1, **forecast** (external, daily) |
 | 5 | Play and steering | Lists, drains, stamps (FR1, FR3, FR5, EC3). | Tasks 1, 3, **DRM, entitlement** (external, APIs) |
 
 ## Appendix
 
-**Time to a picture** (NFR2), on 10 Mbps, trips assumed: Play 0.3 s + trip 0.15 s, then key and server connection side by side 0.4 s, then 4 s of video at 1 Mbps 0.4 s = 1.25 s.
+**Time to a picture** (NFR2), on 10 Mbps, trips assumed: Play 0.3 s + trip 0.15 s, then key and server connection side by side 0.4 s, then 4 s of video at 1 Mbps 0.4 s = 1.25 s. Three `NO_POSITION` refusals add 0.15 s each: 1.7 s.
 
-**Position stamp**, one 64-bit write timestamp:
+**Oldest position after losing a region** (NFR4): lost report 45 s + successor 45 s + failover and copying 10 s (assumed) = 100 s.
 
-```text
-started_at in ms (42 bits) | seq (21 bits, 2 million reports)
-```
+**Fill tree.** 100 new title-hours a day (assumed) × 18 GB = 1.8 TB. Ten seeds take it in 6 h: 6.7 Gbps from the store, not 900. A full site's five servers take 360 GB each, under 810.
 
-**Oldest position after losing a region** (NFR4): the lost report 45 s + its successor 45 s + failover and copying 10 s (assumed) = 100 s, under 2 minutes.
+**Hot files.** In a simulated 20-server site, half its streams on one title, step 1 copied 35 files and left the busiest server 24% above average, or 12% hashing files alone. Single copies needed 7.9 servers' capacity on one.
 
-**Fill tree.** 100 new title-hours a day (assumed) × 18 GB = 1.8 TB. Ten seeds take 1.8 TB each in 6 h: 6.7 Gbps from the store, not 900. A full site of five servers takes 360 GB each, under 810.
+**A site of 112,000 streams dies.** One full-site server, 70% busy, has 60 Gbps spare: 0.54 Mbps a guest.
 
-**Hot files.** In a simulated 20-server site, half its streams on one title, step 1 copied 35 files (700 at most: 0.7 ÷ 0.02 × 20) and left the busiest server 12% above average. Single copies needed 5.4 servers' capacity on one.
-
-**A site of 112,000 streams dies.** One full-site server, 70% busy, has 60 Gbps spare, 0.54 Mbps a guest: it alone could take all.
-
-**A hit** (EC4): 3 minutes to notice, then 8 per title-hour, 18 GB at 300 Mbps.
-
-**At double the load** the links to full sites fill first, with 70 Tbps of misses.
+**At double the load** links to full sites fill first: 70 Tbps of misses.
 
 **Minor rivals.**
 
-- A fixed idle reserve on every server: no quality drop on failover, but it idles hardware daily.
-- One copy of every file: more files per site, but see Hot files (NFR1).
-- CockroachDB for positions too: one database, but 1.3 million reports a second each wait on a second region.
+- An idle reserve on every server: no quality drop on failover, but idle hardware.
+- Anycast, the network's nearest site: any player works, but it ignores load, so a dead site swamps one neighbour (EC1).
+- A flat server list, without versions: smaller answers, but colder files have one copy a site, so a move can meet only `404`s (FR2, NFR4).
+- Hashing files, not titles: evener load, but changing quality can change servers (FR2).
+- One fill cap for all: spares sources, but see Fill.
+- CockroachDB for positions: one database, but each of 1.3 million reports a second (50 million ÷ 45 s × 1.2) waits on a second region.
 
 ## References
 
@@ -398,14 +428,21 @@ started_at in ms (42 bits) | seq (21 bits, 2 million reports)
 | Servers fill at up to 300 Mbps in an off-peak window, from peers first | [Fill patterns](https://openconnect.zendesk.com/hc/en-us/articles/360035618071-Fill-patterns), search excerpt 12/30/26 (peer order); host blocked, page not opened. The rate is scoping [3], also an excerpt | assumed |
 | Netflix ranks three or more servers per client from route announcements | [Network configuration](https://openconnect.zendesk.com/hc/en-us/articles/360035533071), search excerpt 12/30/26; page not opened. Precedent only | assumed |
 | 810 GB a server a night; 900 Gbps for 3,000 | 300 Mbps × 21,600 s ÷ 8; 3,000 × 300 Mbps (one server a site) | assumed |
-| 28,000 streams a server at 70% busy, 400,000 at the lowest quality | 200 Gbps × 0.7 ÷ 5 Mbps; 200 Gbps ÷ 0.5 Mbps; 0.5 is assumed, no row sets it | assumed |
+| 28,000 streams a server at 70% busy, 400,000 at the lowest quality | 200 Gbps × 0.7 ÷ 5 Mbps; 200 Gbps ÷ 0.5 Mbps; no row sets 0.5, and D1 in `loop.md` accepts it as an assumption; at 1 Mbps, room halves | assumed |
+| An empty server takes 148 nights under the nightly cap, 27 hours at 10 Gbps | 120,000 GB ÷ 810 GB; 120 TB × 8 ÷ 10 Gbps = 96,000 s = 26.7 h of filling, pauses at peak not counted; 10 Gbps is D1's guess, 5% of a 200 Gbps source; measure in Task 4. D1's 37 days is 300 Mbps around the clock | assumed |
+| A five-server full site loses a fifth of its files' local copies with one server | five servers, one copy of each file outside step 1; the four left hold 480 TB, under the catalog's 540 | assumed |
 | 70 Tbps of misses at double the load | 2 × 35 Tbps | assumed |
 | 6.7 Gbps from the store, 360 GB a server at a full site | 10 seeds × 1.8 TB × 8 ÷ 21,600 s; 1.8 TB ÷ 5 servers (540 ÷ 120 = 4.5); 100 new title-hours a day is `scoping-interview.md` F5 | assumed |
 | First picture in 1.25 s | arithmetic in the Appendix; trips assumed; measure on the reference device in Task 2 | assumed |
 | 1.3 million reports a second | NFR1: 50M ÷ 45 s = 1.11M × 1.2; the 20% is `scoping-interview.md` 1.13 | assumed |
 | A 60 s report interval would miss FR3 | FR3's 1 minute less any copying or retry time leaves nothing at 60 s | inferred |
 | Three regions, each half of all calls | NFR4 (lose one) and EC2 (most of all regions) force at least three; two survivors carry 30,000 | inferred |
-| Hot-file step: 35 files, busiest server 12% above average; single copies need 5.4 servers' capacity | simulation 12/30/26, 20 servers, one title-hour half the streams, the rest Zipf 1 over 30,000 title-hours in five versions (45, 25, 15, 10, 5%), 20 random placements, worst taken: `(35, 1.123, 5.43)` | assumed (the split and curve are) |
+| Hot-file step: 35 files, busiest server 24% above average, 12% when each file is hashed alone; single copies need 7.9 servers' capacity | simulation rerun 12/30/26 with titles hashed whole, 20 servers, one title-hour half the streams, the rest Zipf 1 over 30,000 title-hours in five versions (45, 25, 15, 10, 5%), 20 random placements, worst taken: by title `1.235`, `7.86`; by file `1.118`, `5.19` | assumed (the split and curve are) |
+| At five servers the busiest is 21% above average, at 85% of capacity | same simulation, 5 servers, 70% busy: `1.207`, `0.84` | assumed |
+| A flat list can answer `404` on a move | steps 2 and 3 keep one copy of a colder file a site, and versions are separate files | inferred |
+| Every version offered, and the lowest always, can have holders at two listed sites | full sites hold every file; the exception is a title at one site only, which FR4's floor lets go ahead | inferred |
+| Refusing at once keeps an outage of positions within the regions' room | 14,000 usual Plays a second × (3 refusals + 1 repeat) = 56,000 calls, over the 45,000 three regions can do in full; only 14,000 of them do the full work | assumed (usual peak is) |
+| Three refusals leave the first picture at 1.7 s | 1.25 + 3 × 0.15 s, connections to other regions already open; measure in Task 5 | assumed |
 | A site's hot files are at most 35 per server | 70% of capacity ÷ 2% of a server | inferred |
 | 98% of viewing can be local, 3 points for spills | LLD1's 98% less NFR3's 95%; a linked full site counts as local by NFR3's wording | inferred |
 | Seven title-hours in the hour | 18 GB × 8 ÷ 300 Mbps = 480 s; 3 min + 7 × 8 min = 59 min | assumed |
@@ -416,7 +453,7 @@ started_at in ms (42 bits) | seq (21 bits, 2 million reports)
 | A change can check its own commit time against `release_at` | from memory: `cluster_logical_timestamp()`; settle with a test in Task 3 | assumed |
 | Nothing opens early | a change needs commit time c < old `release_at`; a title opens at R > `release_at` > c, and R means c has arrived | inferred |
 | Cassandra keeps the highest timestamp and accepts one the caller sets | [dynamo.adoc, lines 268 to 279](https://github.com/apache/cassandra/blob/afbf83d68d22b5106082adc076b26606aa33b58d/doc/modules/cassandra/pages/architecture/dynamo.adoc?plain=1#L268-L279); [dml.adoc, line 422](https://github.com/apache/cassandra/blob/afbf83d68d22b5106082adc076b26606aa33b58d/doc/modules/cassandra/pages/developing/cql/dml.adoc?plain=1#L422) | observed |
-| Its guardrail on future timestamps is off by default, so the packed stamp is accepted | [cassandra.yaml, line 2435](https://github.com/apache/cassandra/blob/afbf83d68d22b5106082adc076b26606aa33b58d/conf/cassandra.yaml#L2435), commented out; 1.8e12 ms × 2^21 = 3.8e18, under 9.2e18 | observed, arithmetic |
+| Its guardrail on future timestamps is off by default, so the packed stamp is accepted (64 bits: 42 of `started_at` in ms, 21 of `seq`) | [cassandra.yaml, line 2435](https://github.com/apache/cassandra/blob/afbf83d68d22b5106082adc076b26606aa33b58d/conf/cassandra.yaml#L2435), commented out; 1.8e12 ms × 2^21 = 3.8e18, under 9.2e18 | observed, arithmetic |
 | After a cut over 3 hours, stored hints aren't enough and regions need a repair pass | [cassandra.yaml, line 80](https://github.com/apache/cassandra/blob/afbf83d68d22b5106082adc076b26606aa33b58d/conf/cassandra.yaml#L80), `max_hint_window: 3h` | observed |
 | A stock player waits 10 s for a first byte, so ours needs shorter limits | [hls.js config.ts, line 600](https://github.com/video-dev/hls.js/blob/2655911e99e8298fc8a28688c9f08e57976c9149/src/config.ts#L600), `maxTimeToFirstByteMs: 10000` | observed |
 | A player can follow a refreshed ranking and drop a failing server by itself | [content-steering-controller.ts](https://github.com/video-dev/hls.js/blob/2655911e99e8298fc8a28688c9f08e57976c9149/src/controller/content-steering-controller.ts) | observed |
@@ -427,5 +464,6 @@ started_at in ms (42 bits) | seq (21 bits, 2 million reports)
 ## Revision log
 
 - R0: first draft, deep dives on Placement and Fill and on Steering and Failover.
+- C1: positions no longer stop Plays: `503 NO_POSITION` from every region the player can reach, then `without_position`, nothing saved until the old position is read and offered (API, Play and positions with a new diagram, Alternatives, Failure Modes). Listed servers name the versions they hold, versions offered have holders at two listed sites, and colder files are hashed by title (API, Play diagram, Placement and Fill, Steering and Failover, Appendix). A server with no viewers fills without the nightly cap, pausing at peak, and is listed once filled (Estimates, Placement and Fill, Failure Modes, Appendix). Conflict: "always the lowest quality at two or more sites" can't hold for a title released on FR4's floor of one full copy, so it is listed from its one site, and NFR4 fails for its viewers if that site dies before a second copy lands. For the word budget: the anycast rival and the report rate moved to the Appendix, the hot-title estimate was cut (Hot files in the Appendix covers it), the 0.5 Mbps question moved to Evidence, and rights, steering and drain prose that the diagrams repeat was trimmed. Evidence updated.
 
 ## Objection responses
