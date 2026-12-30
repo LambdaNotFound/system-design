@@ -15,7 +15,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 | [ChatGPT](design-doc/chatgpt/) | Drafting | 12/30/26 | — |
 | [Whatnot](design-doc/whatnot/) | Drafting | 12/30/26 | — |
 | [YouTube](design-doc/youtube/) | Drafting | 12/30/26 | — |
-| [Job Scheduler](design-doc/job-scheduler/) | Scoping | 12/30/26 | — |
+| [Job Scheduler](design-doc/job-scheduler/) | Drafting | 12/30/26 | — |
 
 **Status:** Scoping → Scoped (requirements settled) → Drafting (the design loop is running) → Reviewed (the bar-raiser approved, or you accepted what it left open) → Implemented (core mechanism built and tested)
 

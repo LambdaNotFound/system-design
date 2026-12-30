@@ -10,6 +10,7 @@ Decomposed: 12/30/26
 Reader test: 12/30/26
 Swept: 12/30/26
 Humanized: 12/30/26
+Final check: 12/30/26, capped after two runs
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -114,6 +115,11 @@ This environment's network blocks most hosts. The persona fetched [1], [2], [3] 
 | C16 | NFR1 | Only the largest payload was given | | 1 KB on average, a guess | 12/30/26 |
 | C17 | NFR5 | A share of what is recorded now, or of what can be | | of what can be | 12/30/26 |
 | C18 | FR4, EC2 | Messages while a run restarts itself | | not refused | 12/30/26 |
+| C19 | NFR2, NFR1 | More planned starts in one second than the peak carries | as long as the peak needs; or a limit | 100,000 within a minute, and beyond that EC4 | 12/30/26 |
+| C20 | FR5 | What a team with a share of zero may still do | | every call but a start; steps, turns and planned starts wait | 12/30/26 |
+| C21 | FR4 | A program asks to finish with messages unseen | | it may still work on them, and new ones are refused until it ends or restarts | 12/30/26 |
+| C22 | EC5, EC1, EC3 | A stuck run stops its schedule | accept; or let the schedule go on | accepted: otherwise stuck runs pile up and all run after the fix | 12/30/26 |
+| C23 | EC4, NFR1 | EC4 had no trigger | | more than NFR1 and NFR2 name, or a store slower than it should be | 12/30/26 |
 
 ## Humanizer
 
