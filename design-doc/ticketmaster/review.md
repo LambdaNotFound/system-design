@@ -36,3 +36,43 @@ Spot-checks:
 - Complete standby only | Patroni | held
 
 Verdict: revise
+
+## Round 2
+
+12/30/26
+
+Summary: All six round 1 objections are closed. `pay` now refuses an ended hold, and silence is judged by replies to authorizations; both held when rerun. Nothing blocking is left. Two parts still have no words in the body, and an interviewer would ask about both: how seat maps stay fresh, and the router that every event shares. Round 1 missed both.
+
+Derivation, carried from round 1 unchanged:
+
+- Each event has one serialized, zone-replicated owner for seats, turns, attempts and clocks.
+- Authorize, record paid only if still open, then capture.
+- 125,000 payments at 600/s take 208 s: queue them fairly per event.
+- A place is a durable row, ranked against a shared counter.
+- One fenced admitter starts turns; snapshots serve maps.
+- The provider breaker is global and needs a probe.
+
+Objections:
+
+- R2-1 | should-fix | Nothing in Proposed Solution says how 5,000 fans get maps under 2 s old. The Appendix only adds up "0.5 s copy + 1 s refresh", never saying who copies what (NFR4). | One body sentence naming the map's mechanism.
+- R2-2 | should-fix | The router appears only in the diagram brief. All events share it, so one crowd could slow the rest, and its loss stops every sale (NFR3, NFR5). | Say how requests find a cell, what isolates crowds there, and what survives its failure.
+
+Closed:
+
+- R1-1, R1-2, R1-3, R1-4, R1-5, R1-6: resolved.
+
+Spot-checks:
+
+- NFR1, NFR2 search | `pay3.py` rerun | held: 535,134 states, no violation
+- Without the hold check, one seat has two paid orders | `pay3.py`, earlier stop removed | held, for two fans and for one
+- Silence pauses 20 of 20 runs, none when healthy | `silence.py` rerun | held
+- Attempts end within 299 s in silence; server loss leaves the bank 70 s | `crash3.py` rerun | held
+- 228, 70, 26 s; 550 + 50 = 600; 625 s | recomputed | held
+- Requirement rows | brief | held
+- Failover can lose confirmed Redis writes | Redis replication | held
+- Hold extended at payment, else refund | Hello Interview | held
+- Token lasts 12 hours unused | Stripe ConfirmationToken | held
+- Keys kept 24 hours, saved `500` | Stripe idempotent requests | held
+- RFC and diagram checks; 1,449 words, Appendix 299 | rerun, both flows viewed | held
+
+Verdict: revise
