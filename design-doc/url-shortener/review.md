@@ -107,3 +107,44 @@ R3-1's load: 193,333 + 38,667 + 10,000 | computed; a skew model stays over the l
 Requirement rows, scripts, both diagrams, 1,497 words, Appendix 299 | run | held
 
 Verdict: revise
+
+## Round 4
+
+12/29/26 · Design: `design-doc/url-shortener/design.md`
+
+Summary:
+All three round 3 objections are answered, and nothing new breaks a requirement.
+The table is now warmed ahead for every open at once, so a returning zone, or a whole fleet with empty caches, stays within what it serves.
+A CDN is rejected on its fees and its 99.9% commitment, and the hit rate that 99.99% opens needs is 88% throughout.
+One code per URL still holds through races, crashes and a key change.
+What remains is unmeasured: the design names its assumptions, and Task 5 tests the hit rate and read times.
+
+Derivation (carried from round 1):
+One code per URL and one URL per code each need a unique key and an atomic write.
+A keyed hash of the URL needs one key only, with a probe for about 1.2 million collisions.
+"Not found" may come only from an authoritative read, never a lagging replica or negative cache.
+Writes commit across zones; rows never change, so found links cache without invalidation.
+Minimum parts: Rust service, one replicated table, a cache.
+
+Objections: none
+
+Closed: R3-1, R3-2, R3-3, all resolved. Rounds 1 and 2 stay closed.
+
+Spot-checks:
+Warming sets what a table serves instantly, up to its quota, and can't be lowered | DynamoDB warm throughput page | held
+Warming fee, one-time: 578,000 × $0.00013 = $75 | DynamoDB pricing page, recomputed | held
+CDN fee: 300 billion × $0.01 per 10,000 = $300,000 | CloudFront pricing page, recomputed | held
+CDN commits to 99.9%, the managed balancer across zones to 99.99% | both SLA pages | held
+`no-store` with a zero minimum lifetime stops shared CDN replies | CloudFront custom origin page | held
+Cassandra's atomic insert pays for Paxos | Cassandra page; "several rounds" is from memory and labeled so | held
+242,000/s, 136,000/s, 88%, 222 s | recomputed | held
+Requirement rows, IDs, scripts, both diagrams, 1,499 words, Appendix 300 | run | held
+
+Residual risks:
+- NFR4 fails if caches answer under 88% of opens, or over 0.05% of store reads run late | Task 5's load test
+- A returning zone overloads the table if AWS grants a read quota under 242,000/s; the default is 40,000/s | the quota request, before Task 3
+- Opens miss 99.99% in a month when the store is down over about 15 minutes, all spare budget included | a store outage like October 2025's
+
+Unaddressed: none
+
+Verdict: approve-with-risks
