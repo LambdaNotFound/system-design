@@ -152,7 +152,7 @@ A part is confirmed once every live zone has its fragments (FR1, NFR4).
 
 ### Encoding
 
-A probe plans each file's versions, none larger than the source. Low quality is the largest up to 360p, or the source's own size under 240p (FR2). All are cut into the same 10-second pieces. One leader, elected across zones, hands out tasks:
+A probe plans each file's versions, none larger than the source. Low quality is the largest up to 360p, or the source's size under 240p (FR2). All are cut into the same 10-second pieces. One leader, elected across zones, hands out tasks:
 
 ```mermaid
 stateDiagram-v2
@@ -204,7 +204,7 @@ sequenceDiagram
         U->>S: list the video's parts
         U-->>A: confirmed parts, send the rest
     end
-    Note over A,C: catalog silent: parts of an upload a minute old still go on,<br/>checked against two decision copies. Parts of a newer one, a new upload<br/>or a finish get 503 and are resent ever less often.<br/>Until a finish is taken, the app says the upload isn't finished yet
+    Note over A,C: catalog silent: parts of an upload begun a minute before still go on,<br/>checked against two decision copies. Parts of a newer one, a new upload<br/>or a finish get 503 and are resent ever less often.<br/>Until a finish is taken, the app says the upload isn't finished yet
     A->>U: finish, hash of hashes<br/>(two devices can't mix files)
     U->>C: low quality due now
     U-->>A: 202
@@ -236,7 +236,7 @@ Once low quality is ready, a worker sends the checker a copy, ever less often un
 
 **Pieces.** A hash gives each piece one server per site and one home server per zone. The first request for a missing piece fetches it; later ones join. Homes do likewise, for minutes, so EC1's million cost three store reads a piece, and each site 1% more streams. After 1 s without bytes, a site asks another home: a 2.1 s start (NFR3, Appendix).
 
-**Grants.** A site serves only under a Play server's grant: the ready versions (FR4) and the key, for 4 minutes of its own clock from asking. It renews after 2, retrying "can't decide" until the grant ends; only "not allowed" is final (NFR4). A cut-off site stops. Every piece tells the player the time left, counted from its request, asleep or not. At zero it stops, whatever it has fetched (NFR5); back online, a new play resumes there.
+**Grants.** A site serves only under a Play server's grant: the ready versions (FR4) and the key, for 4 minutes of its own clock from asking. It renews after 2, retrying "can't decide" until the grant ends; only "not allowed" is final (NFR4). A cut-off site stops. Every piece tells the player the time left, counted from its request, asleep or not. At zero it stops, whatever it has fetched (NFR5); back online, it starts a new play there.
 
 **Decision copies.** Each zone has its own, complete up to `as_of`; any fresh one decides (NFR4):
 
@@ -249,9 +249,9 @@ flowchart LR
     A -- "older, or no second copy" --> N["Can't decide: refuse"]
 ```
 
-A change is confirmed once two of three copies show it. The third lags at most 30 s, so running plays stop within 4.5 minutes (NFR5). Any two include one that knows. A spare Play fleet, one release behind, covers bad ones.
+A change is confirmed once two of three copies show it. Any two include one that does. The third lags at most 30 s, so running plays stop within 4.5 minutes (NFR5). A spare Play fleet, one release behind, covers bad releases.
 
-**Catalog silent.** Uploads a minute old still take parts; newer ones, starting, finishing and publishing get `503`, and the app resends, showing uploads unfinished (EC4). Withdrawals are saved in the object store, checked against two decision copies. Once the catalog answers, before the video can go public, saved privates and deletes are always applied, blocks by `sequence`.
+**Catalog silent.** Uploads begun a minute before still take parts. Newer ones, starting, finishing and publishing get `503`; the app resends, showing uploads unfinished (EC4). Withdrawals are saved in the object store, checked against two decision copies. Once the catalog answers, before the video can go public, saved privates and deletes are always applied, blocks by `sequence`.
 
 **Delete** erases the key. Stores purge old rows in 9 days, backups last 14 and failed key disks are shredded, so leftovers are unreadable a week early (FR5).
 
@@ -520,6 +520,7 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 - R2: second attempts are for low-quality pieces only, at most a tenth of a file's (R2-1); a zone's Play servers use any copy that is 30 s old or less, not only their own (R2-2); a rollback counts only files the previous build saved, from 10 channels in one hour (R2-3); with the catalog silent, started uploads still take parts, while new uploads, finishes and publishing get `503` and are resent, and the backlog's recovery time is stated (R2-4). To stay in budget, the Checker section's line on who may watch meanwhile went, since the decision flowchart says it, with the note on a bad release under Failures, which Failure Modes says, and Open Question 1's 12.1 core-hours, which the Evidence keeps. Edited: Encoding, Checker (wording only), Edge Serving, Failure Modes and Observability, Open Questions (wording only), Evidence. changes confirmed: R2-2, R2-4
 - C6: carried EC4 as amended 12/30/26, verbatim, and closed the two gaps. (1) "The catalog goes silent" now says that owners can't see states and that the standard set may run late for a day after an hour's outage. Simulated with no encoding for that hour, the last late set is ready 11.5 h after it at 8.13 core-hours and 15.3 h at 8.8 (Evidence). (2) Until a finish is taken, the app shows the upload as unfinished, in the text and in the upload diagram. One narrow conflict with the amended row stays, stated in Evidence since R2: an upload started so shortly before the outage that two decision copies don't show it yet gets `503` for its parts until the catalog is back, though EC4 says uploads already started still take bytes. Answering `POST /uploads` only once two copies show the video would close it, at the cost of a slower start for every upload; that changes the API, so it is left to the lead. To stay in budget, the line saying the third try runs the previous build went from Failures, since the state diagram and Failure Modes say it, with a pointer to the Open Questions in the Overview. Edited: Requirements (EC4), Overview (wording only), Encoding (Failures, the upload diagram), Checker (wording only), Edge Serving (Catalog silent; Decision copies, wording only), Failure Modes and Observability, Evidence.
 - C7: carried EC4 as reworded in place on 12/30/26, verbatim, and made the body match it: with the catalog silent, uploads at least a minute old still take parts, while the parts of newer ones get `503` until it is back, and the app resends them. This closes the conflict C6 named; the design itself is unchanged. No conflict with a requirement. Edited: Requirements (EC4), Encoding (a note in the upload diagram), Edge Serving (Catalog silent, reordered to stay in budget), Evidence.
+- editorial: adopted with corrections: R3-1, wording only, the minute now counts back from the start of the outage, as EC4 says: Edge Serving (Catalog silent), "Uploads begun a minute before still take parts. Newer ones, ... get `503`; the app resends", with one "and" cut to stay at 1,500 words; and Encoding (the note in the upload diagram), "parts of an upload begun a minute before still go on". The rewrite's own three changes kept the meaning.
 
 ## Objection responses
 
@@ -533,3 +534,4 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 - R2-2 | accepted | Play servers read their own zone's copy, or another zone's when that one is lost, slow or over 30 s old, and any copy 30 s old or less decides, private plays included. EC4's branch is taken only when every copy is older. NFR5's bound doesn't change: a copy used alone is still at most 30 s behind. The other two copies carry 486,000 lookups a second each, under the 650,000 they are sized for.
 - R2-3 | accepted | The Evidence row was wrong to count broken files. Only a file the previous build saves on the third try counts, one per channel, and it takes 10 channels in one hour. Unreadable files fail on both builds and never count. Random crashes can still save a file so; the Evidence gives the rate at which they would reach 10, to measure in Task 1.
 - R2-4 | accepted | Edge Serving's "Catalog silent" now says it. Uploads already started go on taking parts, checked against two decision copies like a withdrawal. A new upload needs the channel's total, a finish the due times, and a public the catalog itself, so these get `503`; the app resends them, ever less often, and no confirmed part is lost, so for FR1 the outage is one more break. A creator who closes the app before the finish is taken sends it on the next visit, within the 8 idle days. The delay to a new upload is a real cost, stated rather than hidden. After an hour's outage the low-quality backlog clears in about 20 minutes.
+- R3-1 | accepted | The minute counts back from the start of the outage, as EC4 and the Evidence row have it: an upload begun a minute before still takes parts, and one begun 10 s before waits, however old it has grown when the part arrives. The same words were in the upload diagram's note, so both say it now. The design is unchanged.
