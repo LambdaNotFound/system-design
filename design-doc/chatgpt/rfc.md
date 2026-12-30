@@ -66,7 +66,40 @@ Speeds: DeepSeek's, per 8 GPUs; all assumed.
 
 This RFC defines a chat service: a person's owner process shows only journaled text; one dispatcher picks which messages get a GPU server. Server speeds, cache hits, commit times and checker capacity are assumed (Open Questions).
 
-*Diagram: devices, API servers, reply servers owning 256 shards, DynamoDB, dispatcher with standbys, 722 model servers, safety checker, operators, three zones.*
+One box per kind of server:
+
+```mermaid
+flowchart TB
+  devices(["Devices"]):::external
+  operators(["Operators"]):::external
+  checker["Safety checker"]:::external
+
+  subgraph region [Region, three zones]
+    api("API servers ×108")
+    owners("Reply servers<br/>own 256 shards of people")
+    dispatcher("Dispatcher<br/>one leader, standbys")
+    db[("DynamoDB<br/>journal, tables")]:::store
+    models("Model servers ×722<br/>8 GPUs each")
+  end
+
+  devices <==>|messages in, text out| api
+  operators -->|plan limits, drains| api
+  api <==>|by person's shard| owners
+  owners <-->|text to check, verdicts| checker
+  owners <-->|load reports, grants| dispatcher
+  owners ==>|text, before it is shown| db
+  dispatcher -.->|probes| models
+  owners <==>|prompts in, tokens out| models
+  dispatcher -.->|renews its epoch| db
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** ours; **green:** store; **gray:** outside.
+- **Thick:** messages, replies; **thin:** control; **dashed:** housekeeping.
 
 Deep dives: Reply Owner (exact text through failures) and Dispatcher (overload).
 

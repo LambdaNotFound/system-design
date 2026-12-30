@@ -66,7 +66,40 @@ Speeds: DeepSeek's, per 8 GPUs; all assumed.
 
 This RFC defines a chat service: a person's owner process shows only journaled text; one dispatcher picks which messages get a GPU server. Server speeds, cache hits, commit times and checker capacity are assumed (Open Questions).
 
-*Diagram: devices, API servers, reply servers owning 256 shards, DynamoDB, dispatcher with standbys, 722 model servers, safety checker, operators, three zones.*
+One box per kind of server:
+
+```mermaid
+flowchart TB
+  devices(["Devices"]):::external
+  operators(["Operators"]):::external
+  checker["Safety checker"]:::external
+
+  subgraph region [Region, three zones]
+    api("API servers ×108")
+    owners("Reply servers<br/>own 256 shards of people")
+    dispatcher("Dispatcher<br/>one leader, standbys")
+    db[("DynamoDB<br/>journal, tables")]:::store
+    models("Model servers ×722<br/>8 GPUs each")
+  end
+
+  devices <==>|messages in, text out| api
+  operators -->|plan limits, drains| api
+  api <==>|by person's shard| owners
+  owners <-->|text to check, verdicts| checker
+  owners <-->|load reports, grants| dispatcher
+  owners ==>|text, before it is shown| db
+  dispatcher -.->|probes| models
+  owners <==>|prompts in, tokens out| models
+  dispatcher -.->|renews its epoch| db
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** ours; **green:** store; **gray:** outside.
+- **Thick:** messages, replies; **thin:** control; **dashed:** housekeeping.
 
 Deep dives: Reply Owner (exact text through failures) and Dispatcher (overload).
 
@@ -418,6 +451,7 @@ enum State {
 - C3: corrected as the staff engineer asked. Takeover: by 7 s the new leader grants with whatever has been reported; a silent shard counts as the average of those heard, spread evenly over the pool, until its real state arrives (Dispatcher, prose and sequence diagram). Rerun with the zone and the leader lost and the dead owners' shards reporting late: 99% within 25.4 s, or 33.5 s with reports at 27 s (Evidence), so the body's 25 s stands. Wording: Failure Modes names the dispatcher's 7 s takeover; **Moving** says "from the text so far" again. For words: Cassandra went from Alternatives Considered to the Appendix's minor rivals, two equal rows of the Appendix table were merged, the `pool` definition was shortened, "one exact view" became "one view", Open Question 1 lost "limits change", and a few words went from Reply Owner, Any mix, Pool and the Raft rival. No conflict with a requirement.
 - R2: all three accepted. Reply Owner: empty commits, a claim that counts only good reads and looks again before claiming, in the sketch and the failure diagram (R2-1); API servers follow shards by journal index (R2-2). API: `/events` says to connect, then reload, with cuts and deletions final (R2-2). Dispatcher: the standby judges silence the same way, in the prose and the diagram (R2-1), and the planned change of leader (R2-3). Failure Modes: live owners keep their shards in a DynamoDB pause; the zone loss was rerun with replies that ended while their owner was dead restarted too, 109,000 replies and 29 s, which replaces the 25 s of checkpoints 1 to 4 (Evidence). For words: phrases trimmed in Estimates, Overview, API, Data model, Reply Owner, Dispatcher, Prompts and Alternatives, with no rule dropped; that a late shard's state replaces its estimate, and that room is asked before and after the safety check, are now said by the diagrams alone. changes confirmed: R2-1, R2-2
 - editorial: adopted with corrections: (1) R3-1, Failure Modes: "live owners keep their shards, unless only journal writes fail". (2) Dispatcher, Any mix: "over 90% accepted" read as 90% of sends, and is now "over 90% of capacity accepted". The Appendix table's three rows at twice the load accept 12,800 of 13,333, 5,000 of 5,340 and 8,000 of 8,100 a second, 94 to 99% of capacity, and 47 to 53% of sends. (3) Seven words cut to pay for those two, no meaning changed: Overview, "the" twice in the deep-dives line; API, "deleted `410`" for "deleted ones `410`", and "`503` busy, jittered" for "`503` busy, with jittered"; Dispatcher, Takeover, "whatever was reported" for "whatever has been reported", and "the reporting shards' average" for "the average of those heard"; Alternatives Considered, Dispatcher, "A queue, not refusals" for "A queue instead of refusals". 1,500 words.
+- diagram: embedded (Mermaid, from diagrams/architecture.md); 1,500 of 1,500 words. Edited: Overview, the `*Diagram:` line only.
 
 ## Objection responses
 
