@@ -7,6 +7,7 @@ Grounded: 12/30/26
 Exit check: 12/30/26, not offered
 Covered: 12/30/26
 Decomposed: 12/30/26
+Reader test: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -86,6 +87,12 @@ No page could be opened on 12/30/26: this environment's network blocks every hos
 | netflix | all | design | none | `/new-design netflix` |
 
 ## Reader test
+
+12/30/26, a fresh reader with eight questions. It would build the right system. What it found:
+
+- For the sweep, as C7 to C11: a drain at peak against EC1; the exceptions NFR4 didn't name; every region lost; 30,000 Play calls a second read as the normal peak; one release time or one per country.
+- Wording: FR3's "within 1 minute", whether NFR3 is counted over all viewers, who EC1 refuses, when a title counts as open in EC2, whose "yes" EC3 means, when EC4's hour starts, and which Play EC5 refuses.
+- Left to the design: how many control regions; the window that peak is measured over; which sites hold every file; how players learn that a region is gone; how positions merge after a cut; what a full copy is made of; who hears of a release that waits.
 
 ## Conflicts
 
