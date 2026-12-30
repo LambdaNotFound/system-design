@@ -109,3 +109,95 @@ The dump that came with it, in the persona's words:
 > - A reply fails for good: the user's message stays, marked failed, can be resent, and doesn't count against their limit.
 >
 > What I don't know: the real reply length, prompt length and share of paid users. I'd run with 400, 2,000 and 5% (all guesses).
+
+## Round 1 of 3: Problem and core behavior
+
+> Restatement accepted, with one word added: refuse quickly, fairly **and before any GPU work**. The collapsed themes are fine.
+
+### 1.1
+Question: The boundary: what is out, and is there anything to add or bring back?
+Default: out are training and model choice; tools, web search and code running; images, voice and files; memory across conversations; long "thinking" replies; searching history; sharing and teams; custom assistants; the public API; editing an earlier message; "try again"; answer quality; how the safety checker decides; a second region; legal data requests.
+Asked: 12/30/26
+Answer: "Agreed. Add to the out list: sign-in, billing, notifications, chatting without an account, and picking between models. One model, one fleet. Bring nothing back." (12/30/26)
+
+### 1.2
+Question: What does a send take and return, what limits does a message have, and is a refused message kept?
+Default: a text message in a new or existing conversation gets a reply that starts, or a refusal that says why.
+Asked: 12/30/26
+Answer: "Yes. Text only, at most 32,000 characters, roughly 8,000 tokens at 4 characters a token (guess). I'm changing my mind here: my dump worried about a 100k-token paste, and now we refuse it. Two more caps: the model reads at most 32,000 tokens per reply, and a reply runs to at most 4,000 tokens, or 160 seconds at 25 a second (guesses). A refused message is not kept: the app leaves it in the text box. An accepted message is kept whatever happens to its reply. If the reply fails for good, it is marked failed, can be retried, and doesn't count against the limit." (12/30/26)
+
+### 1.3
+Question: What does a device see when it opens a conversation while a reply is being written, and for how long after?
+Default: all of it so far, then the rest as it comes, with no gap or repeat.
+Asked: 12/30/26
+Answer: "Yes to the default. No to the window: I don't want one as a requirement. Whenever a device comes back, in 2 seconds or 2 days, it gets the same text from where it left off. How long the live path lasts before the kept copy takes over is the design's business, and the handover must not be visible." (12/30/26)
+
+### 1.4
+Question: What does Stop do, and to what was already written?
+Default: any device can stop a reply; what was written is kept, marked stopped, and stays in the conversation.
+Asked: 12/30/26
+Answer: "Yes. It ends as stopped or complete, once, and every device agrees. Stopping still counts against the limit, or Stop becomes a free-use trick." (12/30/26)
+
+### 1.5
+Question: What can a person do with their conversations?
+Default: list them newest first, open one, delete one.
+Asked: 12/30/26
+Answer: "List, open, delete: in. The list is ordered by latest activity. Renaming and generated titles: out. Show the start of the first message. A generated title is another model call per conversation, for no design insight." (12/30/26)
+
+### 1.6
+Question: The same message is sent twice: what happens, and for how long is a repeat recognized?
+Default: the app names each message, and a repeat gets the first one's reply.
+Asked: 12/30/26
+Answer: "For as long as the conversation exists. The message is stored under its name anyway, so expiry saves nothing. The app names a new conversation too, or a retried first message creates two. Two exceptions: a repeat of a refused message is a fresh try, and an explicit retry of a failed reply starts a new attempt on the same message. A late repeat must not bring back a deleted conversation." (12/30/26)
+
+### 1.7
+Question: A conversation is longer than the model can read: a requirement, or the design's?
+Default: the oldest turns are left out of what the model reads, stay on screen, and the person is told.
+Asked: 12/30/26
+Answer: "A requirement, as an edge case, because the person sees it. The default is right. Which turns to drop and how far at a time is the design's: trimming one turn every time changes the start of the prompt and defeats the cache." (12/30/26)
+
+### 1.8
+Question: What plans and limits are there, who sets them, and does the person see what is left?
+Default: free and paid; paid is admitted first; each has a message limit over a window.
+Asked: 12/30/26
+Answer: "Two plans, yes. Operators set the limits. I'd start at 20 messages per 3 hours free and 200 paid (guesses). The person is told when they hit the limit and when it lifts. No running counter: it would make an approximate count look exact." (12/30/26)
+
+### 1.9
+Question: Is there an operator action the design would change for, such as draining model servers for a new version?
+Asked: 12/30/26
+Answer: "Yes, one: drain a set of model servers. They take no new replies, the ones being written finish or move, and nobody sees a break. The trap is pace: emptying many caches at once pushes prompt work from 326 nodes towards 745. So a drain must not cause refusals that wouldn't have happened otherwise. The design owns the pace." (12/30/26)
+
+### 1.10
+Question: Is there a better null option to beat than the obvious version, such as renting a hosted model?
+Default: the obvious version, already in the Problem Statement.
+Asked: 12/30/26
+Answer: "Renting a hosted model is the honest null option, and for a small product I'd take it. It loses here for two reasons. It replaces only the fleet: resume, Stop, repeats and keeping the text all remain ours. And a provider's rate limit is still a fixed capacity, so we'd still choose whom to refuse, but without control over where a conversation's cache is. I have no price comparison, so I don't claim it costs more." (12/30/26)
+
+### 1.11
+Question: Which functions stay, at most five, and what check proves each?
+Asked: 12/30/26
+Answer: "" (12/30/26)
+
+> - Send: send one message twice, at once and again later; one message, one reply. Send a refused one; it isn't in the conversation.
+> - Watch: cut a device off at random points, reopen on another; both texts equal the kept reply exactly.
+> - Stop: stop from a second device; the model server reports the work cancelled, and every device shows the same final text.
+> - Conversations: list, open, delete; a deleted one is gone on every device, including after a late write or repeat. Another account can open none of them.
+> - Plans and operators: with one free slot and a paid and a free message waiting, paid gets it. Over the limit, the refusal names the time it lifts. Drain a server; its replies all finish.
+
+### 1.12
+Question: When does the safety checker see a reply?
+Options: (a) while it is shown, and it may cut it off, so some is seen first; (b) before each piece is shown, costs a slower first word and a stop when the checker is down.
+Asked: 12/30/26
+Answer: "(a), with one addition: the person's message is checked before any reply text is shown. When the checker cuts a reply, the text is replaced by a notice on every device and the model never reads it again. Cost: some people see unsafe text for a moment, and it is the one exception to "shown text never changes"." (12/30/26)
+
+### 1.13
+Question: What happens to a second send while a reply is being written?
+Options: (a) refused; (b) it stops the running reply; (c) queued behind it.
+Asked: 12/30/26
+Answer: "(a). Cost: someone who changes their mind must press Stop first. (b) makes an accidental double send destroy a reply, and (c) spends GPU time on questions the first answer may settle." (12/30/26)
+
+### 1.14
+Question: A conversation is deleted while its reply is being written, and how soon is deleted text gone for good?
+Options: (a) the reply is cancelled and everything goes; (b) the delete waits for the reply.
+Asked: 12/30/26
+Answer: "(a). It disappears from every device at once and is erased everywhere, backups included, within 30 days (guess). Cost: no undo." (12/30/26)
