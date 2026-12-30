@@ -13,7 +13,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 | [Netflix](design-doc/netflix/) | Drafting | 12/30/26 | — |
 | [Uber](design-doc/uber/) | Drafting | 12/30/26 | — |
 | [ChatGPT](design-doc/chatgpt/) | Drafting | 12/30/26 | — |
-| [Whatnot](design-doc/whatnot/) | Scoping | 12/30/26 | — |
+| [Whatnot](design-doc/whatnot/) | Drafting | 12/30/26 | — |
 | [YouTube](design-doc/youtube/) | Scoping | 12/30/26 | — |
 | [Job Scheduler](design-doc/job-scheduler/) | Scoping | 12/30/26 | — |
 

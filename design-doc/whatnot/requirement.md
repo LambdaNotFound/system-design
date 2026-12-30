@@ -1,6 +1,6 @@
 # Requirement doc: Whatnot
 
-Status: draft
+Status: signed-off 12/30/26
 Slug: whatnot
 Route: design
 Scoping record: design-doc/whatnot/scoping.md
@@ -13,11 +13,11 @@ A seller on live video puts up one item at a time, and viewers bid for seconds: 
 
 | ID | Requirement |
 | --- | --- |
-| FR1 | A seller can put up one item at a time in their live show, with a first price, a step and a length that don't change, cancel it until it closes, and start the next one without waiting for payment. |
-| FR2 | A signed-in viewer with a saved card, not the seller, can bid the first price or more, then at least a step above the price, and that bid becomes the price, or set a maximum, which can only be raised, bids no more than it needs to lead (the first price, or a step above rivals, up to its amount), and beats a later equal bid or maximum; each bid is answered (leading, outbid, too late, or refused and why), and a resend never counts twice. |
-| FR3 | With under 10 seconds left, every rise in price, the first bid included, sets the clock back to 10; when it runs out the auction names at most one winner, and its history, kept for a year, is enough to work out the winner and price again (assumed). |
+| FR1 | A seller can put up one item at a time in their live show, with a first price, a step and a length that don't change, cancel it until its clock runs out, and start the next one without waiting for payment. |
+| FR2 | A signed-in viewer with a saved card, not the seller, can place a bid or a maximum of at least the first price, then at least a step above the price; a bid becomes the price unless a rival's maximum answers it, while a maximum, which can only be raised, bids no more than it needs to lead (the first price, or a step above rivals, up to its amount) and beats a later equal bid or maximum; each is answered (leading, outbid, too late, or refused and why), and a resend never counts twice: it gets the first answer if the bid changed the auction, and is judged as new if not. |
+| FR3 | With under 10 seconds left, every rise in price, the first bid included, sets the clock back to 10; when it runs out the auction names at most one winner, and its history of everything that changed it, in order, kept for a year, is enough to work out the winner and price again (assumed). |
 | FR4 | Everyone watching, however late they join or return, sees the latest price, leader, time left and result, but not how high an unbeaten maximum goes while the auction runs. |
-| FR5 | The winner is charged in the background, never twice; after a decline they have 10 minutes to pay before the sale is void, and until it is paid or void they can't place new bids, though standing ones stay and can win; the seller sees pending, paid or void (assumed). |
+| FR5 | The winner is charged in the background, never twice; a decline, but not a charge still waiting, gives them 10 minutes to pay before the sale is void, and bars them from new bids and raised maximums in every show until it is paid or void, though standing ones stay and can win; the seller sees pending, paid or void (assumed). |
 
 ## Non-functional Requirements
 
@@ -34,10 +34,10 @@ A seller on live video puts up one item at a time, and viewers bid for seconds: 
 | ID | Edge case |
 | --- | --- |
 | EC1 | The seller's video drops, or the auction can't take bids: the clock stops and no bid is taken until it goes on with at least 10 seconds left, or, as an exception to NFR4's promise that it goes on, is cancelled once one unbroken stop, whatever its causes, reaches 60 seconds (assumed). |
-| EC2 | A bid or cancel that reaches the auction before the clock runs out is answered before the close, and one that reaches it after is too late, whatever the phone showed; nobody is told "too late" or "sold" until the close is recorded, and a machine lost before that reopens the auction as in NFR4. |
+| EC2 | A bid or cancel that reaches the auction before the clock runs out is answered before the close, and one that reaches it after is too late, whatever the phone showed; nobody is told "too late" or "sold" until the close is recorded, and a machine lost before that reopens the auction as in NFR4, where a bid or cancel it had received but not recorded counts only if sent again, judged by when it arrives again. |
 | EC3 | More bids arrive than NFR1's loads: those that can't be answered in time are refused at once as busy, latest arrivals first whatever their amount, and don't hold the auction open. |
-| EC4 | The payment provider is down: auctions go on, a winner whose charge is only waiting isn't barred, and charges and FR5's 10 minutes wait until at most 24 hours after the close, when the sale is void, and a charge that turns out to have succeeded is reversed, as an exception to FR5 (assumed). |
-| EC5 | The leader bids again: only a higher maximum is taken, and it moves neither price nor clock. |
+| EC4 | The payment provider is down: auctions go on, and charges and FR5's 10 minutes wait until at most 24 hours after the close, when the sale is void, and a charge that turns out to have succeeded is reversed, as an exception to FR5 (assumed). |
+| EC5 | The leader bids again: only a maximum higher than what they lead with is taken, and it moves neither price nor clock until a rival bids, as an exception to FR2. |
 
 ## Low-level Design Preferences
 

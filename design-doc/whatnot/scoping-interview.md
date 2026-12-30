@@ -443,3 +443,35 @@ Answer: "All five decided, C11 a and C12 with 5 minutes; EC1's 60 seconds correc
 > Problem Statement: replace "refunds" with "refunds, except EC4's reversal".
 >
 > **With these pasted unchanged, I sign it**, on the user's delegated authority; the user has not read it. My doubts stand, and I add the 5 minutes to the guesses.
+
+### C15 to C18
+Question: Four gaps the second final check found, each with a recommendation, and five wordings (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "All four decided, C15 a; a resend repeats the first answer only for a bid that changed the auction; signed with these seven rows unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C15.** (a). Cost: A pays 100 instead of 105 if nobody bids again. The next valid bid is still 105, and A's maximum then answers at 110.
+>
+> **C16.** Accepted.
+>
+> **C17.** Accepted, for a cancel too. Cost: a bid can lose its place through our failure, but the reopened clock gives time to send it again.
+>
+> **C18.** Accepted, and dropped from EC4.
+>
+> **Wordings**
+> - FR2, price: confirmed.
+> - FR2, new maximum: confirmed. The leader's own only has to be higher than what they lead with (EC5).
+> - FR2, resend: **corrected**. The first answer comes back only for a bid that changed the auction. We don't promise to keep the others, so those are judged as new.
+> - FR3: confirmed. The history also holds extensions, stops, cancels and the close.
+> - FR5: confirmed on both. A standing maximum goes on bidding by itself.
+>
+> | ID | Final wording |
+> | --- | --- |
+> | FR1 | A seller can put up one item at a time in their live show, with a first price, a step and a length that don't change, cancel it until its clock runs out, and start the next one without waiting for payment. |
+> | FR2 | A signed-in viewer with a saved card, not the seller, can place a bid or a maximum of at least the first price, then at least a step above the price; a bid becomes the price unless a rival's maximum answers it, while a maximum, which can only be raised, bids no more than it needs to lead (the first price, or a step above rivals, up to its amount) and beats a later equal bid or maximum; each is answered (leading, outbid, too late, or refused and why), and a resend never counts twice: it gets the first answer if the bid changed the auction, and is judged as new if not. |
+> | FR3 | With under 10 seconds left, every rise in price, the first bid included, sets the clock back to 10; when it runs out the auction names at most one winner, and its history of everything that changed it, in order, kept for a year, is enough to work out the winner and price again (assumed). |
+> | FR5 | The winner is charged in the background, never twice; a decline, but not a charge still waiting, gives them 10 minutes to pay before the sale is void, and bars them from new bids and raised maximums in every show until it is paid or void, though standing ones stay and can win; the seller sees pending, paid or void (assumed). |
+> | EC2 | A bid or cancel that reaches the auction before the clock runs out is answered before the close, and one that reaches it after is too late, whatever the phone showed; nobody is told "too late" or "sold" until the close is recorded, and a machine lost before that reopens the auction as in NFR4, where a bid or cancel it had received but not recorded counts only if sent again, judged by when it arrives again. |
+> | EC4 | The payment provider is down: auctions go on, and charges and FR5's 10 minutes wait until at most 24 hours after the close, when the sale is void, and a charge that turns out to have succeeded is reversed, as an exception to FR5 (assumed). |
+> | EC5 | The leader bids again: only a maximum higher than what they lead with is taken, and it moves neither price nor clock until a rival bids, as an exception to FR2. |
+>
+> I checked these against each other and against the rows that stay, and found no further clash. **With them pasted unchanged, I sign the doc**, on the user's delegated authority; the user has not read it. The doubts I named earlier stand.

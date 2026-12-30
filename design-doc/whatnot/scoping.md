@@ -10,6 +10,7 @@ Decomposed: 12/30/26
 Reader test: 12/30/26
 Swept: 12/30/26
 Humanized: 12/30/26
+Final check: 12/30/26, capped after two runs
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -112,6 +113,10 @@ This environment's network blocks most hosts. The persona fetched [7] and saw th
 | C12 | NFR1, FR3 | Late changes hold a hot item at its peak for longer than 10 seconds | | 5 minutes, a guess | 12/30/26 |
 | C13 | EC4, FR5 | Whether a winner whose charge is waiting is barred | | only one who was declined | 12/30/26 |
 | C14 | Problem Statement, EC4 | Refunds are out of scope, but a charge is reversed | | the reversal is excepted | 12/30/26 |
+| C15 | EC5, FR2 | A leader whose maximum was capped raises it: 105 by one row, 100 by the other | the price stays; or it moves | it stays until a rival bids, as an exception to FR2 | 12/30/26 |
+| C16 | FR1, EC2 | A cancel between the end of the clock and the close | | too late: FR1 says until its clock runs out | 12/30/26 |
+| C17 | EC2, NFR4 | A bid received but not recorded by a machine that died | | counts only if sent again, judged by when it arrives again | 12/30/26 |
+| C18 | FR5, EC4 | Whether every winner is barred until the charge goes through | | only after a decline, in FR5 | 12/30/26 |
 
 ## Humanizer
 
