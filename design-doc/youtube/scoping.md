@@ -109,6 +109,10 @@ This environment's network blocks most hosts. The persona fetched [4] and [7] an
 | C8 | EC4 | Refusing other plays breaks more than NFR5 | | FR3 to FR5 and NFR2 named too | 12/30/26 |
 | C9 | FR1 | The same file uploaded twice | one video; or two | two: one for each upload started | 12/30/26 |
 | C10 | EC5, NFR4 | A try lost with its machine or zone could mark a good file as failed | | only tries that failed because of the file count | 12/30/26 |
+| C11 | EC4, NFR4 | An outage of the decider that a lost machine or zone caused | | NFR4 covers it | 12/30/26 |
+| C12 | NFR5, FR3, FR4 | A cut-off site stops viewers who are allowed | | named as an exception | 12/30/26 |
+| C13 | NFR1, NFR2 | A flat 12-hour peak with the same average waits 4.8 hours | the shape; or the longest time at peak | a smooth daily wave, and a flatter peak belongs to EC3 | 12/30/26 |
+| C14 | EC4, FR5 | A withdrawal made while the decider is down | pending; or refused | pending until it is back, which starts NFR5's clock | 12/30/26 |
 
 ## Humanizer
 

@@ -415,3 +415,34 @@ Answer: "All five agreed, EC3 bounded at twice the peak; signed with these nine 
 > I read the whole doc again. With these rows pasted unchanged, I sign it: **signed, 12/30/26**, by the staff engineer persona on the user's delegation. The user has not read it.
 >
 > What I still doubt: the 8 core-hours, and the 90% from the edge. Both are guesses, and the design should say what breaks if they are wrong.
+
+### C11 to C14
+Question: Four clashes the first final check found, each with a recommendation or options, and four wordings (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "All four decided, C13 with a smooth wave, C14 pending until the decider is back; NFR4 keeps ready versions; signed with these seven rows unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C11.** Agree, NFR4 wins. EC4 is for outages that losing one machine or zone doesn't explain.
+>
+> **C12.** Agree. I name FR3 as well, since an owner at that site loses their own private video.
+>
+> **C13.** Your point holds: a flat 12-hour peak gives about 2 million core-hours, or 4.8 hours. I choose the smooth wave, because it fixes the whole shape and two people compute the same 2.1 hours. The cost: a flatter peak with the same average belongs to EC3, where the standard set may be late.
+>
+> **C14.** The owner is never told "done" while it isn't. The change shows as pending, and is confirmed once the decider is back, which starts NFR5's clock. EC4 still needs its exception to NFR5 for a withdrawal confirmed just before the outage.
+>
+> **Wordings**
+> - EC5: confirmed. A file damaged in the middle still fails completely, because making the low quality reads all of it.
+> - EC2: confirmed, low quality included.
+> - NFR4: corrected. Dropping a standard version would be noticed, because the next viewer gets worse quality. So the low quality and the standard set stay until the video is deleted. A lost copy may be remade from the original if no viewer can tell. Extra versions beyond the standard set may come and go. The cost is storing about 10 EB per copy by year five, mostly unwatched.
+> - FR4: confirmed, no sign-in for public videos.
+>
+> | ID | Requirement |
+> | --- | --- |
+> | FR4 | Anyone allowed, without signing in if the video is public, can play a video, seek to any point, and get the best ready version their connection holds. |
+> | NFR1 | **Scale.** All rows hold while uploads, 3 minutes long on average, follow a smooth daily wave (a sine) that peaks at 460 a second, twice its average, with 280,000 plays started a second, 83 million streams at 2.5 Mbps, and a catalog that grows from 20 to 57 billion videos in five years (assumed). |
+> | NFR4 | **Surviving a failure.** Losing any machine or zone loses no confirmed upload byte, setting or decision, leaves running plays alone, and has uploads, encoding and new plays working within 1 minute, which NFR2 and NFR3 don't count, though the standard set may miss NFR2 until a day after a lost zone returns; a version shown as ready is whole and never changes, and the low quality and the standard set, once ready, stay until the video is deleted. |
+> | NFR5 | **Withdrawal.** Within 1 minute of a video being confirmed as private, deleted or blocked, no new play starts for those who lost it, and within 5 minutes their running ones stop, also at an edge site that is cut off, which stops every play whose permission it can't see renewed, as an exception to FR3 and FR4 (assumed). |
+> | EC2 | One channel uploads 50,000 videos at once: only its own versions wait, low quality included, and an upload that would take it past 20 TB a day is refused before sending, as an exception to FR1 and NFR2 (assumed). |
+> | EC4 | The service that decides who may play is down, and not because one machine or zone was lost, which NFR4 covers: for up to 1 hour from the start, videos last known to be public and allowed go on starting and playing, on permission that only the control side gives and never an edge site by itself, other plays are refused, and a withdrawal made meanwhile shows as pending until the service is back, as an exception to FR3, FR4, FR5, NFR2 and NFR5 (assumed). |
+> | EC5 | A file can't be read, or crashes the workers that try it: after 3 tries that failed because of the file, not because a machine or zone was lost, the versions that can't be made show as failed, any ready one still plays, and no other video misses NFR2 because of it. |
+>
+> With these pasted unchanged, I sign: **signed, 12/30/26**, by the staff engineer persona on the user's delegation. The user has not read it.
