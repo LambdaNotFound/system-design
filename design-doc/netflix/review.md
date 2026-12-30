@@ -63,3 +63,36 @@ Spot-checks:
 - Rows match the amended brief, 1,500 words, scripts clean | run | held
 
 Verdict: revise
+
+## Round 3
+
+12/30/26 · design-doc/netflix/design.md
+
+Summary: Nothing is blocking. Round 2's four gaps are closed: drains count links, a move takes 8.4 seconds at the rate a guest really gets, viewers go home after a repair, and the fixed reserve is ruled out with numbers. The new rule that sends viewers home has two holes. It ranks sites by title although sites store single versions, and it doesn't say which site comes first when a provider has several.
+
+Derivation, carried from round 2, unchanged:
+- The key is the gate: given after the plan, country, release and pull checks, dead 12 hours after the Play.
+- Bytes are placed off-peak: everything at linked sites, popular files inside providers.
+- Every play holds servers at two sites, except while only one site has the title; each site enforces its own room.
+- Regions answer Play locally; rights and drains commit by majority.
+- Positions are ordered by the system's stamp of the last start or un-pause.
+
+Closed: R2-1 to R2-4, all resolved.
+
+Objections:
+- R3-1 | should-fix | Sites store single versions, but `home` and "go there" work by title. A site with HD but not 4K keeps drawing a 4K viewer back, to a `404` or lower quality (FR2). | Make home and the return depend on the version watched.
+- R3-2 | should-fix | The fixed order starts at "its provider's site", as if each provider had one. All streams follow that order, so with several inside, one can fill while another idles. | Say how a provider's own sites are ordered.
+- R3-3 | nit | Failure Modes says a dead server's viewers spread. Under the fixed order they stay at their weakened site, at low quality beside a free one, until an operator drains it. | Say so, and name the drain.
+
+Spot-checks:
+- Version gap behind R3-1: 2 to 4% of streams want a version their site lacks | simulated, assumed splits | held
+- Order simulation: 13.0, 0.6, 0.0 moves | re-run | held
+- Fixed reserve: 25% and 86% | re-run | held
+- Move takes 8.4 s, 9.2 s after two refusals | recomputed | held
+- Guests low up to 95 s; 18 s; 350 nodes | recomputed | held
+- Closed and resolved timestamps, clock crash, highest timestamp wins | pinned pages read | held
+- Player follows a refreshed ranking | hls.js source | held
+- 11,500 writes a node; Netflix pages | not opened | unchecked
+- Rows match the amended brief, 1,500 words, scripts clean, changed diagrams viewed | run | held
+
+Verdict: revise
