@@ -90,6 +90,8 @@ This environment's network blocks most hosts. The persona fetched [1], [2], [3] 
 
 12/30/26, first final check. It would build the right system. To the staff engineer as C13 to C18: the runs of a schedule against the rule for a repeated ID, what a pause and a failure break besides the rows they name, a step that crashes its worker, the average payload, what a share is a percentage of, and messages during a run's own restart. Wording: when a message's name is forgotten, what "stuck" and "unserved" mean, a schedule that waits behind a slow store. Left to the design: how a crash is noticed, how a schedule is made and changed, how a deliberate code change is marked, how fresh the lists are.
 
+12/30/26, second final check, the last the skill allows. It would build the right system and found no flat contradiction. To the staff engineer as C19 to C23, with no reader after that: more planned starts in one second than the peak carries, what a team with a share of zero may still do, a program that asks to finish with messages unseen, a stuck run and its schedule, and when EC4 applies. Wording: exceptions to NFR2 in FR5 and EC5, FR2's "any crash", a start planned for later that comes due during a pause. Left to the design: the window a share is measured over, how a deliberate code change is marked, how long a turn may take, who creates a queue, the largest number of parallel steps.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
