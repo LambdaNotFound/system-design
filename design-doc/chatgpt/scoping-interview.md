@@ -357,3 +357,41 @@ Asked: 12/30/26
 Answer: "One thing, for the design rather than a row: refused people press Send again, so refusals raise the load. The refusal path must stay cheap well past twice the peak, and should tell the app when to try again." (12/30/26)
 
 > With these edits I confirm the doc. I'll read the final text before signing it.
+
+## Conflict sweep
+
+### C5 to C12
+Question: Eight clashes a fresh reader found, each with a recommendation, and six wordings (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "All eight agreed, C8 with two numbers and C11 dropping hidden text; signed with these twelve rows unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C5** Yes, in EC2.
+> **C6** Yes: the exception lasts as long as the move may take.
+> **C7** Yes, the model reads it. In FR3.
+> **C8** Yes, with a clash I found: a checker that misses 300 ms on 0.1% of messages could use up that whole 0.1%. LLD3 gets a second number, and NFR3's "nobody" becomes the same 0.1%.
+> **C9** FR3 now covers only a stop. EC2 names FR1 and FR3, since a cut can arrive just after a stop or a failure.
+> **C10** Yes.
+> **C11** Yes, the same 2 minutes. I'm changing my mind from 2.11: hidden text is dropped then, not shown hours later. Cost: some finished writing is thrown away.
+> **C12** Yes, one rule, in FR1, so EC1 stops carrying it.
+>
+> **Wordings**
+> - FR1, same send: confirmed. A repeat during the reply gets that reply, not a refusal.
+> - FR1, retry: confirmed, with one correction. A message counts once if its reply ends complete or stopped, retried or not, and never while failed.
+> - FR3, FR4, NFR1, NFR2: confirmed. A device that was offline catches up when it reconnects.
+>
+> | ID | Final wording |
+> | --- | --- |
+> | FR1 | A person can send a text message of up to 32,000 characters in a new or existing conversation where no reply is being written, and gets one reply however often the app repeats that send, or a refusal that says why and keeps nothing; an accepted message is kept, and a reply that shows nothing new for 2 minutes fails, keeps its shown text, and can be retried from there while it is the last in the conversation (assumed). |
+> | FR3 | Any of the person's devices can stop a reply: within 1 second no connected device shows new text, and 99% of the time its GPU work has ended by then; it ends once, as stopped, or as complete if it finished first, and the text shown so far is kept and read by the model from then on (assumed). |
+> | FR4 | A person can list their own conversations by latest activity, open one, and delete one, which removes it from every connected device within 1 second, cancels a reply being written in it, and erases it everywhere within 30 days (assumed). |
+> | FR5 | Operators can set each plan's message limit over a window, not counting failed replies, with a person who reaches it told when it lifts, and can drain model servers without breaking a reply or, while the rest can carry the load under NFR3, causing a refusal. |
+> | NFR1 | **Scale.** All rows hold at 12,000 messages a second from 100 million people a day, with 2,000 tokens read and 400 written per reply on average and 32,000 and 4,000 at most, with room for three years of conversations, none deleted for age, on a fleet that just carries that peak (assumed). |
+> | NFR2 | **Speed.** 99% of accepted messages show a first word within 2 seconds of the send when the model reads at most 8,000 tokens, cached or not, and within 10 seconds above that, and 99% of the gaps between words are under 200 ms (assumed). |
+> | NFR3 | **Overload.** At up to twice the peak, 99% of sends are accepted or refused within 1 second, and refused before any GPU work; at least 90% of what the working servers can carry is accepted when that much is sent, and at most 0.1% of sends, or of paid sends alone, are refused as busy while they would fit in that 90% (assumed). |
+> | NFR4 | **Surviving a failure.** Losing any one machine or zone never loses or changes an accepted message, shown text, a stop or a delete, and 99% of the replies it interrupts go on within 10 seconds, or 1 minute for a zone, as an exception to NFR2 and NFR3 for that long (assumed). |
+> | EC1 | Every model server is down: conversations still list, open and delete, sends are refused within 1 second, and replies being written wait, then fail as in FR1, as an exception to NFR2, NFR3 and NFR4 (assumed). |
+> | EC2 | Text is shown without waiting for the safety checker: when it cuts a reply, the reply ends, a notice replaces its text on every device, and the model never reads that text again, as an exception to FR1, FR2 and FR3. |
+> | EC3 | The safety checker is more than 2 seconds behind or down: sends are refused, and new text of running replies stays hidden until checked, or is dropped if the reply fails as in FR1, as an exception to FR2, NFR2 and NFR3 (assumed). |
+> | LLD3 | Sign-in, billing and the safety checker are existing services, and the checker answers 99.9% of messages within 300 ms and 99.99% within 600 ms (assumed). |
+>
+> I've reread the rest. With these rows pasted unchanged, I sign it, as the staff engineer the user delegated signing to; the user hasn't read it. What I'd still doubt: the traffic mix, and 2 seconds to first word, which no source supports.

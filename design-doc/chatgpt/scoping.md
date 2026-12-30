@@ -8,6 +8,8 @@ Exit check: 12/30/26, not offered
 Covered: 12/30/26
 Decomposed: 12/30/26
 Reader test: 12/30/26
+Swept: 12/30/26
+Humanized: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -97,5 +99,15 @@ This environment's network blocks most hosts. The persona fetched the pages at r
 | C2 | NFR3, NFR4 | After a lost zone, two thirds of the GPUs can't take 90% of the peak | | the floor is counted on the working servers; the exception lasts 1 minute (3.4) | 12/30/26 |
 | C3 | NFR3, LLD3 | The 1 second includes an outside check of the message | ours; or the checker's | ours: refused as busy at 1 second, and the checker's speed is assumed in LLD3 (3.5) | 12/30/26 |
 | C4 | FR1, FR2 | Retrying a failed reply could change shown text | replaced; or continued | it goes on from its text (3.6) | 12/30/26 |
+| C5 | EC2, EC3 | Whether text is checked before or after it is shown | | shown without waiting, and cut after, in EC2 | 12/30/26 |
+| C6 | NFR4, NFR2, NFR3 | The exception after a lost zone had no end | | as long as the move may take | 12/30/26 |
+| C7 | FR3 | What the model reads after a stop | | the kept text | 12/30/26 |
+| C8 | NFR3, LLD3 | 99.9% of paid sends counted those refused for other reasons, and a slow checker could use it up | | at most 0.1% refused as busy, and a second number for the checker | 12/30/26 |
+| C9 | FR3, FR1, EC2, FR4 | A reply has more endings than stopped or complete | | FR3 covers a stop; EC2 names FR1 to FR3 | 12/30/26 |
+| C10 | EC1, NFR2 | A message accepted just before misses its first word | | named in EC1 | 12/30/26 |
+| C11 | EC3 | Hidden text could wait for hours | | dropped after 2 minutes, which reverses part of 2.11 | 12/30/26 |
+| C12 | NFR4, EC1, FR1 | A reply that can't go on had no rule outside EC1 | | one rule, in FR1: 2 minutes with nothing new, and it fails | 12/30/26 |
 
 ## Humanizer
+
+12/30/26, by the lead, with no humanizer skill in the session. The rows are the staff engineer's final wording, pasted unchanged; the Problem Statement was read again and not changed.

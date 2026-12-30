@@ -99,6 +99,8 @@ No page could be opened on 12/30/26: this environment's network blocks every hos
 
 12/30/26, final check, a fresh reader on the text after the sweep. Back to the sweep as C12 to C18: a lost region looks the same as a cut-off one; exceptions NFR4 and EC2 didn't name; the backlog against the ceiling; a surprise hit that fills every site; EC4's exception to a share counted over all viewers; what counts as a new Play. Left to the design: the regions' number, how positions merge after a cut, site sizes, clocks, how long a key lasts.
 
+12/30/26, second final check, the last the skill allows: exceptions that EC1, EC4 and FR4 didn't name, and what a cut-off region does when it can't reach another, or after its 24 hours. To the staff engineer as C19 to C22, with no reader after that.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
