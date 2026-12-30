@@ -76,3 +76,42 @@ Spot-checks:
 - 7.9 µs a message, 344 µs a handshake | not rerun | unchecked
 
 Verdict: revise
+
+## Round 3
+
+12/30/26 · design-doc/whatnot/design.md
+
+Summary: All five round 2 objections are closed, and nothing blocking is open.
+Sales during a cut, saved cards, first owners and routing now have mechanisms that hold when walked through.
+Two gaps remain, both in the revised handling of a dropped video.
+A seller's phone that loses signal may never stop its clock.
+And the 0.4% cancellation figure leaves out the very videos its sentence is about.
+
+Derivation (carried forward; no amendment, and no rebuttal changed it):
+
+- One owner per auction judges in arrival order, commits, then answers.
+- The store refuses a replaced owner; stops outlive the machine.
+- Gateways push the latest versioned state, without the secret maximum.
+- Bounded queues refuse the newest; shows are isolated.
+
+Closed: R2-1 to R2-5, resolved.
+
+Objections:
+
+R3-1 | should-fix | Revised by R2-3: a seller's phone losing signal silences its app too, and the provider's one event may be lost or reach a dying owner. The clock runs on blind, though the app's silence and the listing both show it (EC1). | Say what stops the clock when neither report arrives, or why those signals can't.
+R3-2 | should-fix | Revised by R2-3: "0.4%" follows "video back in a stop's last 10 s", but the simulation returns every video by 50 s. Spread over 60 s, its own script cancels 10.9%, past the 1% set at checkpoint 7. | State the figure for returns over the whole stop, and put it to the decider.
+
+Spot-checks:
+
+- 0.4% of 1,000 dropping together | author's script rerun, 0.39% | held for returns within 50 s only, R3-2
+- The same with returns over 60 s | own simulation 8.6%, author's script 10.9% | failed, R3-2
+- Stops outlast drops by about 5 s | own simulation, median 4.7, p99 9.7 | held
+- A pass takes 10 s | recomputed | held
+- `ListStreams`: 100 a page, a token, health | botocore service file | held
+- Lister replaced within 5 s | recomputed, 4.4 s | held
+- Card checks, 6,000 and 30,000 reads/s | recomputed | held
+- Close's extra traffic, 10,000 messages/s | recomputed | held
+- 5 calls/s limit | AWS quotas page, blocked here | unchecked
+- Requirement rows, word counts, scripts, five of seven diagrams viewed | run | held
+
+Verdict: revise
