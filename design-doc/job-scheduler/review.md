@@ -79,3 +79,42 @@ Spot-checks:
 - Contract | both scripts, counts, diff, drawings | held
 
 Verdict: revise
+
+## Round 3
+
+12/30/26 · design-doc/job-scheduler/design.md
+
+Summary: Round 2's objections are closed. A million sleeps ending at once no longer refuses starts, and the queue rival is now argued fairly.
+The core, one fenced commit per change, holds.
+Two rules added since then are loose. One can leave a team marked "over its share" long after it stopped, so the engine neither repays its late work nor protects its starts.
+The other asks each machine for a team-wide total it doesn't have.
+
+Derivation, unchanged from round 2:
+
+- One atomic write holds history, state, timers, message names and new work (FR2).
+- One owner per partition, epoch checked at commit (NFR3).
+- Hundreds of movable partitions, with group commit (NFR1).
+- Ready work queues by team (NFR2, NFR5), each queue bounded by one home (amendment).
+- Hand-outs are recorded first (FR3).
+
+Objections:
+
+- R3-1 | should-fix | "Over until its lane empties": a busy team's lane always holds the next commit's changes, so the mark sticks. Unrepaid at 95% of its share, it stays late for 16 s (NFR5); overload refuses its starts first (EC4). | When a busy team that is back within its share loses the mark.
+- R3-2 | should-fix | Whether ended sleeps "fit the team's share" is a team-wide sum, but each owner sees only its own, and reports omit them. Judged locally, a team within its share gets sleeps up to a minute late (NFR2). | What an owner compares, and how a team within its share stays on time.
+
+Both cite text new since round 2, whose scripts model one machine. R3-1 isn't blocking: read as "nothing there waits over 200 ms", the same runs are late for 2 s.
+
+Closed: R2-1, R2-2, R2-3, all resolved.
+
+Spot-checks:
+
+- A million sleeps keep demand over the rate about 60 s | my model, five splits | held, 59 s at most
+- 8,000 starts a second owe 7.1 million changes in 90 s | recomputed | held
+- A flooded team is late about 2 s | my model, 51 machines, with the new mark | failed read literally (R3-1)
+- A team within its share isn't marked by a flood | same model | failed: repayment itself marks it (R3-1)
+- Sleeps that fit end at once | recomputed: 1% team, 500 sleeps, 77% of its share | failed: 19% judged not to fit (R3-2)
+- Read refreshing; partitions heal in under 20 s; 256 nodes | CockroachDB docs | held
+- One leader per partition | Camunda | held
+- Contract | both scripts, counts (1,500 and 300), row diff, drawings | held
+
+Verdict: revise
