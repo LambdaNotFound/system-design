@@ -8,7 +8,7 @@
 
 ## Background
 
-Backend teams build long programs from a jobs table, a poller and a queue.
+Backend teams build long programs from a jobs table, poller and queue.
 
 ## Problem Statement
 
@@ -57,15 +57,16 @@ A crash between saving state and queueing the next step strands a run. The forci
 
 On NFR1's assumed load:
 
-- **Changes.** (1 start + 4 × 10 steps + 2 to end) × 5,000/s = 215,000/s; a million sleeps × 3 ÷ 60 s add 50,000. 265,000/s needs partitions.
+- **Changes.** (1 start + 4 × 10 steps + 2 to end) × 5,000/s = 215,000/s; a million sleeps × 3 ÷ 60 s add 50,000: 265,000/s.
 - **Partitions.** 1,024 take 260 changes/s each, 1,040 at four times the load: 10 per 10 ms commit (assumed), so 1,024 stays fixed.
 - **Store.** 108 rows a run × 5,000/s + 150,000 for sleeps = 690,000 rows/s. At a benchmark's 13,300 a node: 52 nodes, 78 to survive a zone.
+- **Machines.** 265,000/s × 1 ms of processor (assumed) = 265 cores: 34 half-busy 16-core machines, 51 to survive a zone.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines an engine that records each change to a run, and the work it causes, in one store transaction, through one machine at a time. Losing a machine or zone costs up to a minute, if the store recovers in 20 s (Open Question 1). Steps may repeat.
+This RFC defines our own engine (LLD2), which records each change to a run, and the work it causes, in one store transaction, through one machine at a time. Losing a machine or zone costs up to a minute, if the store recovers in 20 s (Open Question 1). Steps may repeat.
 
 *Diagram: API servers, partition owners, queue homes, allocator, three-zone store, workers; commits, reads, polls, claims.*
 
@@ -79,9 +80,9 @@ Callers reach only their team's runs, by sign-in (LLD4).
 - `PUT /runs/{id}/messages/{name}`: `409` once finishing, ended or at four fifths (EC2). `POST /runs/{id}/cancel`, `/end` (FR4). Repeats change nothing.
 - `GET /runs/{id}`, `/history?part&after` (FR5): read from the store (NFR3), 100 changes a page. `/stuck?after`, `/unserved?after`: from memory.
 - `PUT`, `GET`, `DELETE /schedules/{id}`: cron, a start's fields, `paused`.
-- `PUT /teams/{team}/share`, for operators: `409` past 100%.
+- `PUT /teams/{team}/share`, for operators: `409` past 99% in all.
 - Workers: `POST /queues/{queue}/poll` waits for work; `POST /turns/{token}`, `/steps/{token}` answer. Repeats get the first reply, superseded tries `409`.
-- A turn's answer carries the last change it saw, steps (queue, input, time limit, retry policy or never), sleeps, waits with an optional limit, named changes, and finish, fail or restart with its input; or a mismatch (EC1).
+- A turn's answer carries the last change it saw, steps (queue, input, time limit, retry policy or never), sleeps, waits with an optional limit, named changes, and finish, fail or restart with its input, or a mismatch (EC1).
 
 Errors: `400`, `404`, `413` over 256 KB (a step fails, unretried), `429` at share zero, `503`.
 
@@ -110,8 +111,6 @@ A partition's owner makes every change:
 ```text
 commit, one at a time, for many runs:
   epoch is mine? add history, update runs, swap finished work for new
-  then acknowledge, offer the new work
-takeover: raise the epoch, load all work
 ```
 
 **Fencing.** Commits are serializable, so a raised epoch defeats any in flight. Hand-outs are changes too, so a replaced owner records, confirms and hands out nothing (NFR3).
@@ -129,7 +128,7 @@ sequenceDiagram
     A-->>C: 201
     Note over A,S: had no reply come, A would raise the epoch itself,<br/>if still 7, and reload
     Note over A: pauses, lease runs out
-    Note over B: survivors split A's partitions by hashing
+    Note over B: survivors split A's partitions by hashing<br/>(after a store outage, 10 s later, so leases can renew)
     B->>S: raise epoch to 8, load work rows
     S-->>B: TURN of x is READY
     Note over S,B: after a zone loss, back in 35 s:<br/>store 20, lease 10, loading 5 (assumed)
@@ -142,17 +141,17 @@ sequenceDiagram
     Note over A: drops the partition, tells nobody
 ```
 
-**Takeover.** Machines renew 10 s leases; survivors divide a dead one's partitions. After store outages, claims wait 10 s for renewals. Steps then out get 60 s more (NFR4). New machines take released partitions (NFR1).
+**Takeover.** Machines renew 10 s leases. No step out expires until 60 s after its run is back (NFR4). New machines take released partitions (NFR1).
 
 **Steps.** A try silent past its limit, lost hand-outs included, is superseded: after the policy's delay it goes out again, same key, or a never-retry step records "outcome unknown" (FR3). A dead worker shows only then, so split long work.
 
-**One turn at a time.** A run has at most one `TURN` row, so answers can't conflict (FR2). A result, ended sleep, message or cancel readies one. While it is out, later ones are only recorded, and the commit that takes its answer, or gives up on it, readies one turn for them all.
+**One turn at a time.** A run has at most one `TURN` row, so answers can't conflict (FR2). A result, ended sleep, message or cancel readies one. While it is out, later ones are only recorded; the commit taking its answer, or giving up on it, readies one for all.
 
-**Finishing.** So a finish that missed something refuses further messages and readies another turn; otherwise the run ends (FR4). A restart carries messages and a cancel over; failure or `/end` marks messages in history (EC2).
+**Finishing.** A finish that missed something refuses further messages and readies another turn; otherwise the run ends (FR4). A restart carries messages and a cancel over; failure or `/end` marks messages in history (EC2).
 
-**Nothing stranded.** Every open run has a `work` row or is waiting for a message. An answer breaking this gets `400`.
+**Nothing stranded.** Every open run has a `work` row or is waiting for a message that can still come. An answer breaking this gets `400`. Once messages are refused, a wait with none left ends at once, recorded as closed.
 
-**Pros:** no second queue to reconcile. **Cons:** one slow commit delays its partition; a result may wait out a turn's 10 s.
+**Pros:** no second queue. **Cons:** one slow commit delays its partition; a result may wait out a turn's 10 s.
 
 ### Fair Dispatch
 
@@ -183,15 +182,15 @@ sequenceDiagram
     end
 ```
 
-Owners keep a lane of changes per team:
+Owners keep a lane per team:
 
 ```mermaid
 flowchart TD
     R["Each second, every owner<br/>reports by team: changes<br/>recorded, changes waiting,<br/>planned starts due next"]
     A["Allocator,<br/>partition 0's owner"]
-    C["Changes: 265,000/s,<br/>split by machine, and each<br/>team's share by where<br/>its work waits"]
-    P["Planned starts: what<br/>callers leave of 5,000/s,<br/>at least 2,000.<br/>1. each team, up to its share<br/>2. the rest, teams in turn<br/><br/>Overload: 2,000, only for<br/>teams within share;<br/>if that fails, none"]
-    L["Each commit, from lanes:<br/>1. each team, up to its share<br/>on this machine<br/>2. the rest, by share<br/><br/>Share 0: hand-outs and<br/>planned starts stay,<br/>the rest use step 2"]
+    C["Changes: 265,000/s,<br/>split by machine, and each<br/>team's share by where<br/>its work waits.<br/>What a team within share<br/>fell short of last second<br/>is added, taken from<br/>teams that went over"]
+    P["Planned starts: what<br/>callers leave of 5,000/s,<br/>at least 2,000.<br/>Teams go in order of the<br/>changes their due starts<br/>will cause ÷ share, least<br/>first, each judged by its<br/>worst second in the last 60<br/><br/>Overload: 2,000, only for<br/>teams within share;<br/>if that fails, none"]
+    L["Each commit, from lanes:<br/>1. each team, up to its<br/>share on this machine, and<br/>at least one each 10 ms if<br/>the team is within its share<br/>2. the rest, by share<br/><br/>Share 0: hand-outs and<br/>planned starts stay; all else<br/>goes as one team of 1%,<br/>its teams in turn"]
     R --> A
     A --> C
     A --> P
@@ -199,15 +198,15 @@ flowchart TD
     P --> L
 ```
 
-A simulated flood left a team within its share late for 4 s (NFR5).
+As rates lag a second, a flood delays a team within its share about 2 s (NFR5). Teams at zero split a reserved 1%, so what FR5 allows them commits.
 
-**Overload (EC4).** When demand passes the rate or commits slow, starts of teams over share are refused and their planned ones wait: the 2,000 floor serves only teams within theirs. If work within shares still waits 200 ms, nothing starts.
+**Overload (EC4).** When demand passes the rate or commits slow, starts of teams over share are refused and their planned ones wait. If work within shares still waits 200 ms, nothing starts.
 
 **Sleeps.** 50 million items × 200 bytes (assumed) = 10 GB, so owners time them in memory, 100 ms late for clock skew (LLD4).
 
-**Planned starts.** They get what callers leave of 5,000 starts a second, but at least 2,000, shared by team: 100,000 take at most 50 s (NFR2), and callers past 3,000 may get `503`.
+**Planned starts.** 100,000 alone take at most 50 s (NFR2), and callers past 3,000 a second may get `503`. Teams whose due starts need least of their share go first, so no rush delays one within its share.
 
-**Pros:** queues can't disagree with histories. **Cons:** one machine matches each queue; teams over share may lose scheduled runs (EC5).
+**Pros:** queues can't disagree with histories. **Cons:** teams over share may lose scheduled runs (EC5).
 
 ### Programs
 
@@ -217,7 +216,7 @@ Turns have 10 s, and a warning past four fifths (EC2). After three unanswered, t
 
 ### Schedules
 
-A scheduled run's ID is `schedule@time`, and `p` hashes only what precedes `@`, barred from callers' IDs. So one commit checks the last run and starts or records a skip. Of times missed in an engine outage, a team's pause or EC4, only the latest starts (EC5). A schedule its caller paused doesn't catch up.
+A scheduled run's ID is `schedule@time`, and `p` hashes only what precedes `@`, barred from callers' IDs. So one commit checks the last run and starts or records a skip. Of times missed in an engine outage, a team's pause or EC4, only the latest starts (EC5). A caller's own pause never catches up.
 
 ## Alternatives Considered
 
@@ -225,15 +224,14 @@ A scheduled run's ID is `schedule@time`, and `p` hashes only what precedes `@`, 
 
 **Chosen:** One owner per partition, its commits checking an epoch.
 
-- **No owner, a version check per run.** Pro: no takeovers. Con: every machine polls, colliding on 105,000 hand-outs a second (NFR2).
+- **No owner, a version check per run.** Pro: no takeovers. Con: all machines collide on 105,000 hand-outs a second (NFR2).
 - **A turn per result.** Pro: results never wait. Con: two workers' answers for one run conflict (FR2).
 
 ### Fair Dispatch
 
 **Chosen:** Ready work stays with its run; lanes by share.
 
-- **A durable queue, like Kafka.** Pro: absorbs any backlog. Con: queue and history can disagree, reopening the stranding crash.
-- **A flat 2,000 planned starts a second.** Pro: callers go uncounted. Con: half of 4,000 due together are late (NFR2).
+- **A durable queue, like Kafka.** Pro: absorbs any backlog. Con: queue and history can disagree, stranding runs.
 
 ### Store
 
@@ -248,12 +246,12 @@ Four failure modes matter:
 - **A machine dies or pauses.** Its partitions await takeover; without an allocator, the last rates stand.
 - **The store slows or loses a zone.** EC4 begins, or calls get `503` until majorities re-form.
 - **A bad deploy.** Runs get stuck, not failed.
-- **One queue outgrows its home.** Its team splits it.
+- **One queue outgrows its home.** Held to 20,000 hand-outs a second (assumed), it delays only its team, which splits it.
 
 Metrics that track:
 
 - Lateness of dispatch, sleeps and planned starts, by share; commit and takeover time; refused starts; stuck runs.
-- Stranded runs, counted by slow background scan: alert at one.
+- Stranded runs, by background scan: alert at one.
 
 ## Open Questions
 
@@ -308,14 +306,15 @@ teams       0/team; share
 
 **Disk.** 100 million runs × 54.5 KB × 7 days × 3 copies = 114 TB, 1.5 TB a node.
 
-**Replay cost.** A turn goes first to the worker that ran the last, which needs only new events.
+**Replay cost.** Turns prefer the last one's worker, which needs only new events.
 
 **Minor rivals.**
 
-- PostgreSQL, many primaries: familiar, but growth needs live partition moves we'd build (NFR1).
-- A fixed rate limit per team: no allocator, but idle capacity is wasted (NFR5).
-- Saving the program's memory, not replaying: no replay rule, but it dies with its build (EC1).
-- Catching up after a caller's pause: loses no run, but starts one the caller held back.
+- PostgreSQL, many primaries: familiar, but growth needs partition moves we'd build (NFR1).
+- A fixed rate limit per team: no allocator, but wastes idle capacity (NFR5).
+- Planned starts at a flat 2,000/s: no counting, but half of 4,000 come late (NFR2).
+- Saving the program's memory: no replay rule, but it dies with its build (EC1).
+- Catching up after a caller's pause: loses no run, but starts held ones.
 
 ## References
 
@@ -346,29 +345,44 @@ teams       0/team; share
 | 10 GB holds every waiting item | NFR1: 50 million × 200 bytes; the row size is none yet, measure after Task 1 | assumed |
 | A commit takes 10 ms at peak across three zones | none yet; the docs give a p50 write under 5 ms across zones (https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v25.4/data-resilience.md, read 12/30/26). Measure p99 in Task 2 | assumed |
 | Serializable transactions re-check what they read if their timestamp moves, so a raised epoch aborts an older commit in flight | https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v25.4/architecture/transaction-layer.md, "Read refreshing" and "Timestamp cache", read 12/30/26 | inferred |
-| Checking the epoch inside the commit prevents a forked history, delayed and unanswered commits included | A random simulation of three machines sharing one partition (takeovers, delayed commits, lost replies): 20,000 schedules, 426,687 changes, no fork and no acknowledged change lost; with the check removed it forks. Scratch script, not kept | observed |
+| Checking the epoch inside the commit prevents a forked history, delayed and unanswered commits included | By steps. Every change is a transaction that reads the partition's epoch, and every takeover writes it. Serializable transactions have an order (the row above). A commit by epoch 7 is either before the write of 8, and then the new owner's load, which follows that write, sees it; or after, and then it reads 8 and is refused. So no change of 7 lands after 8 has loaded, and one whose reply was lost is in the load if it landed. Acknowledgements and hand-outs follow a commit, so a refused owner makes none | inferred |
 | Reads through the store see every acknowledged change | https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v25.4/architecture/transaction-layer.md: strongly consistent reads go through the range's leaseholder, and stale reads happen only on request; it holds within the store's clock bound, and LLD4 gives 100 ms | inferred |
 | The store recovers from a lost zone within 20 s | https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v25.4/architecture/replication-layer.md, read 12/30/26: a lease moves off a dead node "within a few seconds", and partitions between a leaseholder and its followers heal "in less than 20 seconds". Neither is a zone lost at peak. Task 2 measures it | assumed |
-| Work is back within 35 s of a loss | 20 s store + 10 s lease (or the 10 s wait after a store outage) + 5 s loading; about 49,000 rows of 200 bytes a partition, load time unmeasured | assumed |
+| Work is back within 35 s of a loss | 20 s store + 10 s lease (or the 10 s wait after a store outage) + 5 s loading; about 49,000 rows of 200 bytes, 10 MB, a partition. A lost zone's 341 partitions over the 34 machines left are 10 or 11 each, so about 20 MB/s a machine; load time unmeasured | assumed |
 | New nodes take a part of the data by themselves | https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v25.4/architecture/replication-layer.md, read 12/30/26 | observed |
-| A team within its share, with work in one partition, falls 14 s behind under fixed local shares, and under 1 s for 4 s under this RFC's rule | A simulation of 30 machines at 265,000 changes/s, one team flooding, nine teams using 7% against a share of 8%, one using 0.8% against 1%, all on one machine. Fixed shares: p99 wait 14.5 s, never catching up. This rule: 870 ms in its first second, 50 ms in its fifth, then 10 ms. Scratch script, not kept | observed |
-| With at most one `TURN` a run, no two turns are out at once, no recorded change is left without a turn, and no run ends with one unseen; with a turn per result, two or more go out at once | A random simulation of one run (step results, messages, hand-outs, answers, turns given up on): 50,000 orders each. This rule: never more than one out, none ended with a change unseen. A turn per result: 32,721 of 50,000 had two or more out. Scratch script, not kept | observed |
+| Under a flood, a team within its share is late for about 2 s, however much of its share it uses | By steps. Let the engine record R = 265,000 changes a second, and let the team want a changes a second, at most its share s. The allocator's rates are one second old. In the first second its work is on a machine where it had none, and it records r1. What waits is a - r1, which is what it fell short by. In the second its rate there is s + (a - r1), at least the a that arrive plus all that wait, so by its end nothing waits. The changes it is repaid exist: with every second full, what some teams fell short of their shares is what others recorded over theirs. Checked by a script in this session, whose inputs were: 51 machines, a step of 10 ms, one team flooding every machine, nine teams with shares of 8% using 7%, and the tested team with a share of 1%, all on one machine, waits counted first in, first out. Seconds with a 99th percentile over 200 ms: 2 when it uses 0.8%, 0.95% or 0.99%. Without the repayment, the round 0 rule: 4, 14 and more than 30, so the earlier claim of 4 s held only for a team using 80% of its share. R rests on NFR1's assumed load, and the reports' own delay is unmeasured | assumed |
+| A small team is not late for as long as a flood lasts | By steps. A share of 0.1% is 265 changes a second, 5.2 on each of 51 machines, so two arrivals together on one machine could wait 1 ÷ 5.2 = 190 ms or more for the second. At least one change each 10 ms on every machine lets it record up to 100 a second there. A team that is idle and then floods gets 51 × 100 = 5,100 changes that way, 2% of the rate, for the second until it counts as over its share. Same script, a share of 0.1% using 0.08% or 0.095% and arriving on random machines: the 99th percentile stays over 370 ms in every second without this rule, and at 10 ms with it | assumed |
+| A team at share zero always makes progress | By steps. Shares add up to 99% at most, so 1%, 2,650 changes a second, is never another team's. Teams at zero are one lane with that 1%, served first like any share, and in turn inside it, so each one's oldest change commits after at most the others' one each. Hand-outs and planned starts stay out of it, so it holds only what FR5 still accepts. A million ended sleeps and 300 results a second clear in 1,000,000 ÷ (2,650 - 300) = 426 s, late but recorded, under FR5's exception to NFR2. R rests on NFR1's assumed load | assumed |
+| With at most one `TURN` a run, no two turns are out at once, no recorded change is left without a turn, and no run ends with one unseen; with a turn per result, two can be out at once | By steps. A run's changes all commit through one owner, one at a time, and each reads the run's state. A `TURN` is added only when the run has none, so there are never two. A change recorded with no `TURN` adds one; with one READY, the hand-out that follows carries the change, since it reads the history then; with one OUT, the answer names the last change it saw, so the commit that takes it sees the later one and adds a `TURN`, and a finish then becomes FINISHING, not ended. With a turn per result, two results in a row add two, and two workers can hold them | inferred |
 | A result waits at most a turn's 10 s for the next turn | One turn at a time, and the 10 s after which a turn is given up on; EC3 is the exception | inferred |
-| 4,000 planned starts due in one second go out in that second when callers use 1,000 of the 5,000; at a flat 2,000 a second, half are late | 5,000 - 1,000 = 4,000; 4,000 ÷ 2,000 = 2 s. Over 1,024 partitions that is 4 each, less than the 10 changes of one 10 ms commit (assumed), so a second's grant goes out at once, not spread over it. With the 100 ms for clock skew they are well inside NFR2's second | assumed |
-| 100,000 planned starts take at most 50 s; callers past 3,000 a second may be refused meanwhile | NFR2: 100,000 ÷ 2,000 = 50 s; NFR1's 5,000 - 2,000 = 3,000. The rush is paced, so with callers at 3,000 or fewer it stays inside NFR1's 5,000 and EC4 doesn't begin. More than 5,000 in all is more than NFR1 names, so the refusals are EC4's, in its order: teams over their share first | inferred |
+| 4,000 planned starts due in one second go out in that second when callers use 1,000 of the 5,000; at a flat 2,000 a second, half are late | 5,000 - 1,000 = 4,000; 4,000 ÷ 2,000 = 2 s. Over 1,024 partitions that is 4 each, fewer than the 10 changes of one 10 ms commit (assumed), so a second's grant goes out at once, not spread over it. With the 100 ms for clock skew they are well inside NFR2's second | assumed |
+| 100,000 planned starts alone take at most 50 s; callers past 3,000 a second may be refused meanwhile | NFR2: 100,000 ÷ 2,000 = 50 s; NFR1's 5,000 - 2,000 = 3,000. With other planned starts due as well, the rush takes at most 60 s while all starts stay within 5,000 a second: with callers at c and others planning x a second, c + x + 100,000 ÷ 60 ≤ 5,000 leaves it 5,000 - c - x ≥ 1,667 a second. The rush is paced, so with callers at 3,000 or fewer it stays inside NFR1's 5,000 and EC4 doesn't begin. More than 5,000 in all is more than NFR1 names, so the refusals are EC4's, in its order: teams over their share first | inferred |
 | In overload, a floor that served teams over their share could push work within shares past 200 ms, and so get starts within shares refused | 2,000/s × 43 changes = 86,000 changes a second, 32% of the 265,000 rate. EC4 refuses starts within shares only after those of teams over theirs, so the floor serves only teams within theirs. What waits is late, not lost, under EC4's exception to NFR2; of a schedule's waiting times only the latest starts (EC5) | inferred |
-| Every open run has a `work` row or is waiting for a message | By cases, over this RFC's rules. A planned run has START. A run with a turn due or out, finishing or stuck, has TURN. A superseded step keeps STEP, or records "outcome unknown" and adds TURN. The commit that takes a turn's answer adds its STEP and SLEEP rows, or TURN if something was recorded meanwhile, or ends the run; an answer that leaves none of these and no wait for a message is refused, and its TURN stays, so after three tries the run is listed as stuck (EC3) | inferred |
-| A slow background scan can find a run that breaks this, with no new column or index | It reads a run and its `work` rows in one snapshot; only a run with no row has its history read, for a wait not yet met. One pass a day over 7 days of runs and the open ones: (100 million × 7 + 50 million) ÷ 86,400 = 8,700 runs a second, against 690,000 rows written. NFR1's load is assumed | assumed |
-| One team's rush of planned starts doesn't delay another's | A small model of the grants, second by second: with 100,000 due for one team, another's 100 all go in the first second at the floor of 2,000, against 2% of them first come, first served. With nine teams rushing 10,000 each, a team with a 40% share and 1,500 due is on time too. Scratch script, not kept | observed |
+| Every open run has a `work` row or is waiting for a message that can still come | By cases, over this RFC's rules. A planned run has START. A run with a turn due or out, finishing or stuck, has TURN. A superseded step keeps STEP, or records "outcome unknown" and adds TURN. The commit that takes a turn's answer adds its STEP and SLEEP rows, or TURN if something was recorded meanwhile, or ends the run; an answer that leaves none of these and no wait for a message is refused, and its TURN stays, so after three tries the run is listed as stuck (EC3). A message can't come once the run finishes (FR4) or is past four fifths (EC2): any commit that would leave such a run waiting with no message kept for it records the wait as closed, with or without a limit, and adds TURN. A run crosses four fifths only by a change of its own, so that commit applies the rule. A program that waits again and again gets a closed wait each time, each of which counts towards EC2's limit, where the run fails, so the loop ends | inferred |
+| A slow background scan can find a run that breaks this, with no new column or index | It reads a run and its `work` rows in one snapshot; only a run with no row has its history read, for a wait not yet met, and counts as stranded if it refuses messages. One pass a day over 7 days of runs and the open ones: (100 million × 7 + 50 million) ÷ 86,400 = 8,700 runs a second, against 690,000 rows written. NFR1's load is assumed | assumed |
+| One team's rush of planned starts doesn't delay those of a team within its share | By steps. A team's due starts need d × k changes, k being its runs' average, 43 for NFR1's. Divide by its share s. Within its share, d × k ≤ s × 265,000, so the quotient is at most 265,000; a rush is over it. Least first puts every team within its share before every rush, whatever a run's length. The grant is what callers leave of 5,000, so it covers all of those teams while callers and they stay within NFR1's 5,000. Judging by the worst second in the last 60 keeps a rush behind until its last start, since it is done in 60 s. Checked by a script in this session, second by second, a grant of the greater of 2,000 and 5,000 less callers. Callers at 3,000/s; a 10% team planning 400/s, 600/s, or 1,500/s of one-step runs (7 changes); the rush 100,000 from one 90% team, or 11,111 from each of nine 10% teams: none of the 10% team's starts late. The round 0 rule, up to a share of the grant, gave that team 200/s. The rush was done in 60 s with callers at 2,933, all 5,000 used | inferred |
+| 34 engine machines carry the peak, 51 with a zone lost, 204 at four times | 265,000/s × 1 ms = 265 cores; 16-core machines half busy give 8 each: 265 ÷ 8 = 33.1; 34 × 3/2 = 51, 17 a zone; × 4 = 204, about 5 partitions each. The 1 ms, all of a change's processor time with its matching, reports and replies, is none yet: Task 3 measures it. 10 GB of waiting items over 34 machines is 0.3 GB each | assumed |
+| One queue is held to 20,000 hand-outs a second | 0.1 ms of processor to match a poll with an offer, with no store write, is two of 16 cores; none yet, Task 3 measures it. NFR1's 105,000 a second then need six queues or more; a queue of ten-step runs carries 20,000 ÷ 21 = 950 starts a second. The home enforces it, so more polls or offers wait there and take no more of the machine, which other teams' partitions share | assumed |
+| No step expires until 60 s after its run is back | NFR4. The limit in force is the later of the step's own and 60 s after the partition loaded, so a step 5 s from its limit at the loss gets the whole minute, and one with an hour left keeps its hour | inferred |
 | Limiting requests is not enough, since accepted work makes more work | Uber, "Cadence Multi-Tenant Task Processing", search excerpt on 12/30/26 only; the page is unreachable from this session | assumed |
 | An engine can run with a partition count fixed at creation, and with a generation number as its fence | Temporal, History Service, https://github.com/temporalio/temporal/blob/3d5633b060526deb3c357ed5158a7518b1004c45/docs/architecture/history-service.md, read 12/30/26. Precedent that it works, not the reason for it | observed |
 | An engine can keep its state in its own replicated log, one leader per partition | Camunda, Partitions, https://github.com/camunda/camunda-docs/blob/c84c76943457a1357f66a0fd7d29a0d4081dc851/docs/components/zeebe/technical-concepts/partitions.md, read 12/30/26 | observed |
-| A turn may take 10 s; one machine can match any one queue | none yet; the first is this RFC's choice, the second is measured in Task 3 | assumed |
+| A turn may take 10 s | none yet; this RFC's choice, which Task 4 tests with real programs | assumed |
 
 ## Revision log
 
 - R0: first draft. Deep dives: Run Owner and Fair Dispatch.
 - C1: the four corrections, with no requirement broken. (1) One `TURN` a run: Run Owner (One turn at a time, Finishing, Cons), the hand-out sequence, the `work` table, the FINISHING state. (2) Planned starts at 2,000 a second as a floor, up to what callers leave of 5,000, shared out by team: Fair Dispatch (Planned starts, Overload, the allocator's drawing), Metrics. EC4 still holds them all when work within shares waits 200 ms, as its row says. (3) API: what a turn's answer carries, with two additions, the last change it saw and a mismatch (EC1); `409` for a different program. (4) Schedules: times in a caller's pause never start. The note on long steps is in Steps. The replaced options are in Alternatives Considered (a turn per result, a flat 2,000) and in the Appendix (catching up after a caller's pause). Evidence: five rows added, one extended. To keep the budget, with no change of meaning: the allocator's text sketch became a drawing, the no-reply rule, the repeated offers and the 35 s sum moved into the sequence diagrams, keys are written `p/team/run/part`, saved memory moved to the Appendix's minor rivals, and wording was trimmed in Estimates, API, Data model, Run Owner, Fair Dispatch, Programs, Alternatives, Open Questions and the Appendix. Cut from the body: that every open run has a `work` row or awaits a message (it follows from the one-turn rule), the 14 s under fixed local shares and the published 256 nodes (both still in Evidence).
 - C2: the two sentences, with no requirement broken. (1) In EC4's first stage, planned starts of teams over their share wait too, and the 2,000 floor serves only teams within theirs; the second stage is as it was. Fair Dispatch: Overload, the allocator's drawing, and Cons, which names the cost. (2) Run Owner says again that every open run has a `work` row or is waiting for a message, under Nothing stranded, and Failure Modes and Observability counts the runs that break it, with an alert at one. One consequence added: a turn's answer that would break it gets `400`, since a program that asks for nothing would otherwise strand its own run. Evidence: three rows added, one extended. To keep the budget, with no change of meaning, wording was trimmed in API, Data model (which now says how a library reruns a program, moved from Programs), Run Owner (dividing partitions by hashing moved into its sequence diagram), Planned starts, Programs, Schedules and Alternatives.
+- R1: all six accepted. R1-1: planned starts go to the teams that need least of their share first (Fair Dispatch: Planned starts, the allocator's drawing). R1-2: teams at share zero split a reserved 1%, so shares add up to 99% at most (API, Fair Dispatch). R1-3: once messages are refused, a wait with none left ends as closed (Run Owner: Nothing stranded). R1-4: the 60 s is a floor from the run's return (Run Owner: Takeover). R1-5: 51 engine machines, and a queue held to 20,000 hand-outs a second (Estimates, Failure Modes and Observability). R1-6: four Evidence rows reworked and relabelled, five added, LLD2 cited (Overview); beyond the objection, two lane rules added in the allocator's drawing, because NFR5's claim failed for teams near their share and for small ones. To keep the budget, with no change of meaning: the 10 s wait after a store outage moved into the first sequence diagram, how starts and takeovers are shared out is said only in the diagrams, the flat 2,000 moved to the Appendix's minor rivals, and wording was trimmed in Background, Estimates, Run Owner, Fair Dispatch, Schedules, Alternatives and the Appendix. changes confirmed: R1-1, R1-2, R1-3
 
 ## Objection responses
+
+### Round 1
+
+- **R1-1: accepted.** The grant's size stays: what callers leave of 5,000, at least 2,000. What changes is who gets it. It was split by share of the grant, so 10% of 2,000 was 200 a second. Now teams go in order of the changes their due starts will cause over their share, least first, judged by their worst second in the last 60. A team within its share always ranks before one that rushes, so the 400 a second all go on time with callers at 3,000. Counting changes, not starts, keeps this true for short runs. Fair Dispatch: Planned starts, the allocator's drawing. Evidence: "One team's rush of planned starts".
+- **R1-2: accepted.** Shares now add up to 99% at most, and teams at zero split the reserved 1% in turn, so what FR5 still accepts from them commits even when every other lane is full. Their hand-outs and planned starts stay held. API (share), Fair Dispatch (the drawing and the line under it). Evidence: "A team at share zero".
+- **R1-3: accepted.** Once a run's messages are refused, a wait with none left ends at once and is recorded as closed, which readies a turn. The same hole existed past four fifths of EC2's limit, where messages are refused too, so the rule covers both. The invariant now says "a message that can still come", and the background scan counts a finishing run that breaks it. Run Owner: Nothing stranded. Evidence: "Every open run" and the scan's row.
+- **R1-4: accepted.** No step out expires until 60 s after its run is back: a floor, not an addition. Run Owner: Takeover.
+- **R1-5: accepted.** Estimates sizes the engine: 34 machines at the peak, 51 to survive a zone, from an assumed 1 ms of processor a change. A queue's home is held to 20,000 hand-outs a second, so a larger queue delays its own team and not the others on that machine, and its team splits it. Estimates, Failure Modes and Observability. Both costs are marked assumed, and Task 3 measures them.
+- **R1-6: accepted.** The four rows now show their inputs and steps: the epoch, the one-turn rule and the planned starts are argued step by step and labelled inferred, and NFR5's row is labelled assumed, since its rate is. Working NFR5's out showed the claim was wrong, not only unkept: 4 s held for a team using 80% of its share, but one using 95% was late for 14 s, past NFR5's 10. A small team, with little work on any one machine, was late for as long as the flood lasted. Two rules in the allocator's drawing close this: a team within its share is repaid the next second what it fell short of, by those that went over, and such a team gets at least one change each 10 ms on every machine. The claim is now about 2 s for any use of the share. LLD2 is cited in the Overview.
