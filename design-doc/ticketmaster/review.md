@@ -157,3 +157,54 @@ Spot-checks:
 - RFC and diagram checks; 1,480 words, Appendix 300 | rerun, both flows viewed | held
 
 Verdict: revise
+
+## Round 5
+
+12/30/26
+
+Summary: The design is ready. Round 4's objection is closed: a zone cut off from the primary now turns pages away, and all recover within 53 s. Seats and payments held again. Two gaps remain: a page can show an older answer than one already seen, and a slow failover has no stated fallback.
+
+Derivation, carried from round 1 unchanged:
+
+- Each event has one serialized, zone-replicated owner for seats, turns, attempts and clocks.
+- Authorize, record paid only if still open, then capture.
+- 125,000 payments at 600/s take 208 s: queue them fairly per event.
+- A place is a durable row, ranked against a shared counter.
+- One fenced admitter starts turns; snapshots serve maps.
+- The provider breaker is global and needs a probe.
+
+Objections:
+
+- R5-1 | should-fix | A cut-off zone answers from its old copy for 40 s. A fan told "your turn" elsewhere who reloads into it is told to keep waiting (FR1, NFR5). The turn itself is safe. | Pages ignore answers older than one already shown, reloads included.
+- R5-2 | should-fix | Open Question 2 answers a slow failover with "smaller ticks", which can't help. Past 37 s the 40 s limit must rise; past about 43 s pages miss NFR5's minute. | Give the failover half its own fallback.
+
+Closed:
+
+- R4-1: resolved. Servers `503` after 40 s without a tick; pages then change zone.
+- Rounds 1 to 3 fixes: still in place.
+
+Spot-checks:
+
+- Pages recover within 44 s and 53 s | `r4zone.py` rerun, own model | held
+- 40 s fits failovers up to 37 s | recomputed | held
+- Unconfirmed commits stay invisible; cancelled waits leave local commits | PostgreSQL `xact.c`, `syncrep.c` | held
+- Lost callers' transactions roll back | PostgreSQL message flow | held
+- NFR1, NFR2 search | `pay3.py` rerun | held
+- Attempts end within 299 s in silence | `crash3.py` rerun | held
+- Silence pauses every run, none when healthy | `silence.py` rerun | held
+- Requirement rows | brief | held
+- RFC and diagram checks; 1,490 words, Appendix 300 | rerun, both flows viewed | held
+
+Residual risks:
+
+- Cancelling may not block late authorizations | the provider's contract lacks it
+- Recovery passes a minute | Task 1's drill measures a failover over 43 s
+- The last of 2,500 payments waits 625 s | LLD1's 600 counts calls
+- Places up to 40 s old, against NFR4's 10 | a zone's copies rarely get through
+- Retries overload servers | Task 1's load test fails at 81,000 calls a second
+
+Unaddressed:
+
+- R5-1, R5-2
+
+Verdict: approve-with-risks
