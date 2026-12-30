@@ -93,6 +93,8 @@ This environment's network blocks most hosts. The persona fetched the pages at r
 
 12/30/26, first final check. It would build the right system. To the staff engineer as C13 to C17: refusals at the usual peak, replies nobody is watching, exceptions that EC2, EC3 and NFR4 didn't name, what the checker does with the person's own message, and paid before free said plainly. Left to the design: the unit of load, how a drain moves replies, how long a repeat is recognized, a shared system prompt.
 
+12/30/26, second final check, the last the skill allows. It would build the right system and found no two rows that forbid each other. To the staff engineer as C18 to C21, with no reader after that: a message too long for the model on its own, a cut that comes after the reply has ended, what a failure does to opening a conversation, and whether the checker is behind for one reply or for all. Left to the design: the unit of load, what "shown" is measured by, how a retry is made, fixed or rolling windows, where times are measured.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
