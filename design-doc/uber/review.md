@@ -66,3 +66,32 @@ Spot-checks:
 - Rows verbatim, IDs cited, 1,500 words, both scripts, six diagrams | run, four pictures viewed | held
 
 Verdict: revise
+
+## Round 3
+
+12/30/26 · design-doc/uber/design.md
+
+Summary: The design is ready. All three round 2 objections are closed, and nothing new came up. Open Question 3 now says that the travel-time load rests on a guess: if cars take 90 s to set off instead of 30, it needs 1.1 million lookups/s, and bounding drives by the fastest road near each pickup brings most of that back, less so near motorways. The simulated rounds fit NFR2 at the 99th percentile. The promise, the takeover and the 5% proof hold as before. The load test in Task 2 is the first thing to run.
+
+Derivation (carried from round 1, unchanged):
+
+- One atomic write promises a driver and a ride, across zones, before sending.
+- Failover fences the old writer; no driver is free in two cities.
+- City batches: the oldest matchable riders, then least drive; pruned lookups must prove the 5%.
+
+Closed: R2-1, R2-2, R2-3, all resolved. The round 1 objections stay closed.
+
+Objections: none.
+
+Spot-checks:
+
+- 170, 430 and 800 lookups a pair at 30, 60 and 90 s; 32 and 156 at 60 km/h | reran the simulator, fresh seed, 101 runs each | held (172, 435, 809; 32, 157)
+- 99th percentile calls, 2 or at most 10 | same program, fresh seed, 1,000 runs a row | held; one round of 3,000 in a shortage passed 22
+- 99% of rounds solve in 0.22 s | same runs, the 3,000 rides in one place | held (0.21 s)
+- 243,000, 278,000 and 1.1 million lookups/s; 22 calls; 35 s takeover | recomputed | held
+- 5% proof from bids | the wording and flowchart are unchanged since round 2 | held
+- Patroni waits 30 s by default, 20 s at least | pinned page | held
+- CockroachDB moves a dead machine's leases within a few seconds, and only that machine's rows wait | pinned page | held
+- Rows verbatim, IDs cited, 1,500 words, Appendix 299, both scripts, no dashes | run; all six diagrams viewed | held
+
+Verdict: approve
