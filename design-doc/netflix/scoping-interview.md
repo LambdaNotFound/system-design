@@ -1,0 +1,196 @@
+# Scoping interview: Netflix
+
+Scoping record: design-doc/netflix/scoping.md
+
+The answers here come from a persona, a FAANG staff software engineer run as a subagent at the user's request on 12/30/26. The user asked that it make the design decisions. `(guess)` marks an answer it gave from judgment, with no source behind it. [1] to [8] are the pages listed under Evidence in the scoping record.
+
+## Frame
+
+### F1
+Question: What are we trying to change or build, in one or two sentences?
+Asked: 12/30/26
+Answer: "Build the playback path of a subscription video service: a member presses Play, video starts fast, and it keeps playing through failures. Behind that, put the right files on servers near viewers before they are wanted, because the evening peak is too big to haul across the internet." (12/30/26)
+
+> Basis: judgment, plus the arithmetic below. Confidence: high.
+
+### F2
+Question: Who is it for, and who else is affected?
+Asked: 12/30/26
+Answer: "For members watching on TVs, phones and browsers. Also affected: ISPs, whose links carry the traffic and who host some of our servers; the content team, who need a title live at its release moment; and operators." (12/30/26)
+
+> Basis: ISP hosting and ISP-influenced routing [1][4]; the rest is judgment. Confidence: high.
+
+### F3
+Question: What does done look like: what would you check?
+Asked: 12/30/26
+Answer: "I'd check five things, all targets (guess):" (12/30/26)
+
+> - At 50M concurrent streams, 99% of Play calls are answered in 300 ms at the server, and 99% of plays show a first frame within 2 s on a 10 Mbps line.
+> - At least 95% of peak bytes come from a server inside, or directly connected to, the viewer's ISP.
+> - Losing any edge server or site doesn't stop playback for viewers with another path. Quality may drop.
+> - Losing a whole control region leaves running streams alone, and new plays work again within 1 minute.
+> - A title is playable everywhere it is licensed within 1 minute of release, and never before.
+>
+> Basis: my targets. Confidence: medium on the numbers, high on the list.
+
+### F4
+Question: Anything that must or must not be used: a deadline, a tool, an existing system, a prior decision?
+Asked: 12/30/26
+Answer: "No deadline, vendor or existing system. I impose one thing: **we run our own edge servers** in ISPs and at internet exchanges. With a rented CDN, placement and steering belong to the vendor and the interesting half disappears. The cost is hardware, ISP relationships and a fleet to operate. Three things are existing services we call: sign-in, entitlement (plan and country) and DRM licences. Encoded files arrive finished." (12/30/26)
+
+> Basis: the cost sum below. Confidence: high for the exercise.
+
+### F5
+Question: Any page, book chapter, file, or repo I should read first, and anything else I should know before I read the sources?
+Asked: 12/30/26
+Answer: "Read [2] first, then [1], [3], [5]; they need the hosts allowed. For the interview angle, the "Design YouTube" chapter in Alex Xu vol. 1 (from memory, not opened). It leans on upload and transcoding, which I'm cutting. The repo has no concept note on CDNs or consistent hashing, and the design will want both." (12/30/26)
+
+> Basis: search excerpts and a repo listing. Confidence: medium.
+
+The dump that came with it, in the persona's words:
+
+> **Load.** Members watched over 97B hours in the first half of 2026 [6]. 97B / 181 days = 536M hours a day; / 24 = 22M streams on average. Times 2.2 for peak (guess; time zones flatten it) is about 50M. The same company reported over 325M paid memberships in January 2026 [7].
+>
+> **Bandwidth.** 50M × 5 Mbps average (guess; Netflix recommends at least 5 Mbps for 1080p [8]) = 250 Tbps. This number is the design. At 200 Gbps a server [4] run at 70%, that is about 1,800 servers. The server count is modest; the hard part is having them in the right places with the right files.
+>
+> **Build or rent.** 5 Mbps is 2.25 GB an hour, so 536M hours is 1.2 billion GB a day. At $0.005/GB (guess) that's $6M a day, about $2.2B a year. That's why I own the edge.
+>
+> **Catalog.** 30,000 hours (guess) × 40 Mbps summed over all versions (guess) = 18 GB an hour, so 540 TB. A server holds up to 120 TB [4], so a one-server site holds about 22%. Small sites can never hold everything, so something must choose.
+>
+> **Control plane is small.** 50M streams / 1-hour sessions (guess) = 14,000 Play calls a second. I'd design for 30,000 to cover a big release (guess).
+>
+> **Progress writes are the biggest control-side load.** One a minute per stream is 830,000 a second; every 10 s would be 5M. Take one a minute, plus pause, stop and seek. Losing a minute of position is annoying, never fatal, so buy cheap writes, not strict durability.
+>
+> **Why the obvious version fails.** Obvious version: files in object storage behind a cache that pulls on a miss.
+> - The usual argument, "a new release stampedes the origin", is weak, and I'd say so in the interview. If each site merges identical requests, a release costs one copy per site: 3,000 sites (guess) × 40 Mbps = 120 Gbps. That's nothing.
+> - The long tail is what kills it. If 10% of peak bytes miss, 25 Tbps crosses upstream links in the busiest hour, while caches evict and rewrite disks they are serving from.
+> - So: predict popularity per file, push off-peak, and use pull only as the fallback. Open Connect fills in off-peak windows [3] and predicts per file [2].
+>
+> **What a release does break: one server.** If half of an 800 Gbps site's demand is one title, that's 400 Gbps, two full servers. Hot files need a copy on every server in the site; cold files need one. Netflix describes a popularity cutoff with two weighted consistent-hash rings [2].
+>
+> **Fill is slower than people assume.** Flash servers reportedly fill at up to 300 Mbps in their window [3]. Over 6 hours (guess) that's 810 GB. New and re-encoded content at 100 hours a day (guess) is 1.8 TB, so not everything fits every night: rank it, start big titles days early, and copy between neighbours. A blank 120 TB server at that rate takes 37 days, so a replacement must refill from its peers.
+>
+> **Steering.** Play returns a ranked list of servers, not one. Netflix's docs describe about three or more, ranked with ISP route announcements [5]. The player measures throughput and switches server or bitrate itself, with no call home. That one choice keeps running streams alive when the control plane dies.
+>
+> **Fatal:**
+> 1. Peak bytes crossing upstream links because placement was wrong.
+> 2. Failover that cascades. Lose one of four servers and the others take 4/3 of their load, so past 75% busy the site falls over, then its neighbour. Needs headroom, load-aware steering, and lower bitrate before refusal.
+> 3. The control plane as a single point for every new play. A 1-minute outage holds back 840,000 starts, which return together. Needs several active regions, jittered retries, and steering that runs on its last good data.
+> 4. A title playable before release or outside its licensed country. Files arrive days early, so having the bytes must not mean being able to play them; the DRM key is the gate.
+>
+> **Only annoying:** resume position a minute off; a few seconds of lower quality; stale popularity data; a cold title starting slower from a distant site.
+>
+> **Two deep dives:** (a) placement and fill; (b) steering and failover, including control-region loss. I'd refuse a third.
+>
+> **Functional requirements I'd start from:** play a title you're entitled to; quality adapts and playback survives a server loss; resume on any device; the content team publishes a title with a release time and countries; an operator drains a server or site without interrupting viewers.
+>
+> **Left out, and why:**
+> - Home page, search, recommendations: a separate system; members arrive with a title ID.
+> - Transcoding: offline, with few inputs, so it can be slow without a member noticing. Cost: some interviewers want it, so keep a two-sentence answer ready.
+> - Live: no time to pre-place anything, so it breaks the core idea. A different design.
+> - Ads, downloads, billing, profiles, analytics.
+> - The limit on simultaneous streams per household: it belongs to entitlement. It's the first thing I'd add back, and progress reports could carry it.
+> - Choosing where to build sites: planning, not runtime. Sites are given.
+>
+> **Edge cases I smell:**
+> - A title goes unexpectedly viral and sits on one server per site: copy it during peak, as an exception to off-peak filling.
+> - Two devices report positions for one profile, one of them late from being offline: the latest viewing wins, not the latest arrival. Device clocks lie, so this needs care.
+> - A licence ends mid-film: let the running session finish (guess at policy; legal might disagree).
+> - The server list or its signed URLs expire during a long pause: the player renews without losing its place.
+> - A corrupt or half-filled file: a server never advertises a file it hasn't verified.
+> - An ISP's only site dies: neighbours can't absorb it all. Cap quality for everyone before refusing anyone.
+>
+> **What I don't know:** real peak-to-average ratio, average bitrate, catalog size and site count. I'd run with 2.2, 5 Mbps, 540 TB and 3,000. If average bitrate is really 3 Mbps, peak is 150 Tbps and no decision changes. If the catalog fit on one server, deep dive (a) would mostly vanish, so that is the assumption to attack. Excerpts also conflict on fill windows (2 to 6 AM in one, 2 AM to 2 PM in another); I use 6 hours as a guess.
+
+## Round 1 of 3: Problem and core behavior
+
+> **Restatement:** right, with one fix. "By deciding ahead of time which files sit where" is a mechanism, so by 1.6 it doesn't belong there. Say "by serving nearly all peak traffic from our own servers close to viewers". Collapsed items: fine.
+
+### 1.1
+Question: The boundary: what is out, and is there anything to add or bring back?
+Default: out are browsing, search and recommendations; encoding; live; ads; downloads; billing and profiles; the limit on streams per household; choosing where to build sites; viewing analytics.
+Asked: 12/30/26
+Answer: "Keep the list. Two clarifications:" (12/30/26)
+
+> - Out: the insides of entitlement and DRM, which we only call.
+> - Viewing analytics stay out, but counting plays per file per area is in, because placement needs it. The forecasting maths is out: assume a daily forecast that is sometimes wrong.
+
+### 1.2
+Question: What does a Play call take, check and return, and who enforces "not allowed": the Play call, the DRM licence, or both?
+Default: it takes the title, profile and device, checks plan, country and release time, and returns the files, a ranked list of servers and where to resume.
+Asked: 12/30/26
+Answer: "Right, plus: it returns only versions the device can play, and a refusal says why. Enforcement: **both, but one decider.** The Play call decides and issues a short-lived signed grant; the DRM service gives a key only against that grant. Files sit on servers days early, so the key is the real gate. Two services each judging country and time would eventually disagree." (12/30/26)
+
+### 1.3
+Question: Is the player ours to design?
+Default: yes; it picks quality and switches servers itself.
+Asked: 12/30/26
+Answer: "Yes: choosing quality, choosing servers and reporting progress are ours. Decoding, screens and buttons aren't. Old TVs may run old players for years (guess), so what Play returns must stay backward compatible." (12/30/26)
+
+### 1.4
+Question: Where does a second device resume, and whose clock says which viewing is last?
+Default: where the last viewing stopped, within 1 minute.
+Asked: 12/30/26
+Answer: "Correct the default: the viewing that **started** last wins, not the one that stopped last. The clock is ours, never the device's. Each Play, and each un-pause after more than 5 minutes (guess), gets a start time from our side. Within one viewing, the player numbers its reports. A late report from an older viewing therefore can't win. Cost: if two devices play the same title on one profile at once, the later start wins even if the other watches further. An un-pause that can't reach us keeps its old start time." (12/30/26)
+
+### 1.5
+Question: What can the content team do with a title, before and after release?
+Default: submit it with a release time and countries, and see before release whether it is placed well enough.
+Asked: 12/30/26
+Answer: "Yes to both. They can change the time and countries until release, and the last accepted change wins. Moving a release earlier is allowed but warns if the title isn't ready. After release they can pull it, everywhere or per country, which stops new plays. Word the readiness check as "ready or not, per country", so placement stays out of the requirement." (12/30/26)
+
+### 1.6
+Question: "Files near viewers before they are wanted" is a mechanism. Is the requirement the share of peak bytes served inside or next to the viewer's provider?
+Default: yes, as a quality row.
+Asked: 12/30/26
+Answer: "Agree. Use share of peak bytes. A daily average would hide the evening, the only hour that matters." (12/30/26)
+
+### 1.7
+Question: Is there an operator action beyond draining and returning a server or site that the design would change for?
+Default: no.
+Asked: 12/30/26
+Answer: "Drain and return only. A bad file isn't an operator action: files never change once published, so the content team publishes a corrected version and new plays use it. A copy damaged on one server is that server's job to detect. Drain must also move running viewers off, not just stop new ones." (12/30/26)
+
+### 1.8
+Question: Where do finished files start?
+Default: in a durable store that already exists.
+Asked: 12/30/26
+Answer: "Agree. Add that the store is durable but far away and not sized to serve viewers. Otherwise someone will "solve" this by streaming from it." (12/30/26)
+
+### 1.9
+Question: The null option is renting a CDN. Why does it lose, in one sentence?
+Asked: 12/30/26
+Answer: ""Renting a CDN is rejected as a premise: at about 1.2 billion GB a day, every tenth of a cent per GB costs about $440 million a year, and the vendor, not us, would decide which files sit where and which server a viewer gets (assumed)."" (12/30/26)
+
+> The sum is 1.2B × $0.001 × 365. It replaces my $2.2B, which needed a guessed price. I haven't priced our own fleet, so this doesn't prove renting loses. Keep the word "premise".
+
+### 1.10
+Question: Which functions stay, at most five, and what check proves each?
+Asked: 12/30/26
+Answer: "Five functions:" (12/30/26)
+
+> | Function | Check |
+> | --- | --- |
+> | Play a title you're allowed to | An allowed member gets a picture. Wrong plan, wrong country or before release each gets a refusal with its reason, and no key, even with the file's address in hand. |
+> | Keep playing | Slow the connection mid-film: quality drops, play continues. Cut off the current server: the player moves to another by itself. |
+> | Resume | Stop on the TV, open on the phone: same place, within a minute. Then deliver an old report late: nothing moves. |
+> | Publish, reschedule, pull | Submit with a time and countries, see readiness, move the time, watch it open on the new time only in those countries, then pull it: new plays are refused. |
+> | Drain and return | Drain a server with viewers on it: all move off, none stops, no new ones arrive. Return it: viewers come back. |
+
+### 1.11
+Question: A licence ends, or a title is pulled, in the middle of a film: what happens to the running session?
+Options: (a) it finishes, costs legal exactness; (b) it stops within a minute, costs the viewer and a way to enforce it.
+Asked: 12/30/26
+Answer: "(a). , the session finishes, with a limit: a grant lasts 12 hours from Play (guess), then a new Play is needed and refused. Without the limit, a paused film never ends. Cost: up to 12 hours of exposure after a legal pull. If legal needs faster, shorten the grant." (12/30/26)
+
+### 1.12
+Question: Who moves a player to another server mid-stream?
+Options: (a) the player alone, costs global balance; (b) the control side, costs a dependency; (c) the player alone, refreshing its list when it can.
+Asked: 12/30/26
+Answer: "(c). This refines what I said earlier, "no call home": the player never *needs* to call home, but uses fresh advice when it arrives. Drain in 1.7 is why I moved: with (a), the only way to clear a server is to cut viewers off. Cost: balance lags by one refresh, and we test two paths, with and without advice. A missed refresh must never stop a stream." (12/30/26)
+
+### 1.13
+Question: How often does the player report progress?
+Options: (a) every minute plus pause, seek and stop, costs about 830,000 writes a second; (b) every 5 minutes, pause and stop, costs up to 5 minutes after a crash.
+Asked: 12/30/26
+Answer: "(a). Option (b) breaks the one-minute promise in 1.4 whenever a device crashes. The 830,000 writes a second are small overwrites that split cleanly by profile, so I'd pay for them. Pauses, seeks and stops come on top; I don't know how many, so assume 20% more, about 1 million a second (guess). The one-minute report can also carry the refresh in 1.12, so (c) needs no extra calls." (12/30/26)
