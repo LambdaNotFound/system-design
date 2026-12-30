@@ -10,6 +10,7 @@ Decomposed: 12/30/26
 Reader test: 12/30/26
 Swept: 12/30/26
 Humanized: 12/30/26
+Final check: 12/30/26, capped after two runs
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -123,6 +124,10 @@ No page could be opened on 12/30/26: this environment's network blocks every hos
 | C16 | EC4, EC1, FR1 | A surprise hit can fill every site, and only EC1 allows a refusal | EC1 covers it; or EC4 names it | EC1 starts from sites running out of room, and EC4 points to it | 12/30/26 |
 | C17 | EC4, NFR3 | One title can't miss a share counted over all viewers | | EC4 promises quality instead | 12/30/26 |
 | C18 | FR1, FR3, EC5 | What counts as a new Play | | every start on a device; an un-pause doesn't, in FR1 | 12/30/26 |
+| C19 | EC2 | Nowhere to send a Play when no other region can be reached | | it is refused | 12/30/26 |
+| C20 | EC2, NFR5, FR4 | A title pulled and submitted again with a later time plays early in a cut-off region | an exception; or a new title | a title submitted again is a new title, in FR4 | 12/30/26 |
+| C21 | EC1, EC4, NFR2 to NFR4 | Sites out of room break more than FR1 | | NFR2's start and stalls and NFR3 named; NFR4 is kept, since running streams come first | 12/30/26 |
+| C22 | FR4, NFR2 | A release with one full copy can start slowly and refuse Plays | | NFR2 named, and shortage handled as in EC1 | 12/30/26 |
 
 ## Humanizer
 

@@ -432,3 +432,25 @@ Answer: "C12 a, the rest agreed; signed with these six rows unchanged." (12/30/2
 > **Signature:** I sign as the persona with these six rows pasted unchanged and every other row as it stands now. The user hasn't read the doc, and it should keep saying so.
 >
 > If your last check finds only unclear wording, fix it and keep my signature, as long as no number, exception or refusal changes. If it finds two rows that can't both be met, the signature is off until I've decided that one.
+
+### C19 to C22
+Question: Four gaps the second final check found, each with a recommendation, and one wording (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "C19, C20 b and C22 agreed, C21 without NFR4; signed with these six rows unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C19** Agree. EC2 also needs NFR2 in its list, since sending a player to another region takes time.
+> **C20 (b).** Cost: a resubmitted title starts with no saved positions.
+> **C21** Partly. Name NFR2's 2 seconds and stalls, and NFR3, but **not NFR4**: LLD1 says any one site's running streams fit elsewhere, so they come first and new Plays give way. EC1 now also covers running out of room for a single title.
+> **C22** Agree.
+> **EC5** It must stop at 12 hours. FR1 has to match, or an un-pause the next day would count as no Play.
+>
+> | ID | Final wording |
+> | --- | --- |
+> | FR1 | A member can play a title that their plan, their country and its release time allow, in a version their device supports; any other Play is refused with its reason, and no key is given; every start of a title or episode on a device is a Play, also after reopening the app or changing device, but an un-pause within 12 hours of the last Play is not (assumed). |
+> | FR4 | The content team can submit a finished title with a release time for each country, see for each whether checked copies cover 95% of its first evening's forecast demand, change a country or its time until that release, and pull the title afterwards everywhere or by country, for good, since a title submitted again is a new title; a release goes ahead with fewer copies, as an exception to NFR2's 2 seconds and NFR3, with any shortage handled as in EC1, but waits for one full copy at a site serving the country, as an exception to NFR5. |
+> | EC1 | Sites run out of room, for one title or for all, as when a provider's only site is down at peak: running streams keep NFR4, and quality drops first for the viewers of the sites that are down or full, then at the sites taking over; a new Play is refused only when no site the viewer can use has room for it at the lowest quality; no other site fails under the load; all as an exception to FR1, NFR2's 2 seconds and stalls, and NFR3. |
+> | EC2 | A control region can't reach most of all the regions, itself counted: for up to 24 hours it starts titles that were open in the viewer's country when the cut began, going by the positions, pulls and drains it knew then, and it sends every other Play to another region, or refuses it if it can reach none, as an exception to FR1, FR3 to FR5, NFR2, NFR5's 1 minute and EC5; the regions that can reach most carry on as if it were lost (assumed). |
+> | EC4 | A title is far more popular than forecast: EC1 may apply to it for up to 1 hour after demand passes the forecast (assumed). |
+> | EC5 | A title is pulled while someone watches: that viewing may go on, pauses included, but stops 12 hours after its Play, and any new Play is refused as in NFR5 (assumed). |
+>
+> I checked these against every other row and found no remaining clash. **I sign as the persona**, with these six pasted unchanged and the rest as it stands. The user hasn't read it.
