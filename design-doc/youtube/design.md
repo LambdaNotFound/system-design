@@ -64,7 +64,51 @@ Inputs assumed.
 
 This RFC defines a video service that encodes low quality first and serves from sites whose permission lasts 4 minutes. It assumes LLD5, and at most 8.8 core-hours per video-hour.
 
-*Diagram: API servers, object store, encoding leader and cores, checker, catalog, decision copies, Play servers, home servers, sites; bytes and decisions on the arrows.*
+Video bytes reach viewers only under a grant:
+
+```mermaid
+flowchart TB
+  creators(["Creators' apps"]):::external
+  checker["Checker"]:::external
+
+  subgraph region [Region, three zones]
+    api("API servers ×N")
+    catalog[("Catalog<br/>CockroachDB")]:::store
+    leader("Encoding leader<br/>one, elected")
+    workers("Encoding workers<br/>500,000 cores")
+    store[("Object store<br/>originals, versions")]:::store
+    copies[("Decision copies<br/>one per zone")]:::store
+    play("Play servers ×N")
+    home("Home servers<br/>one per piece and zone")
+  end
+
+  sites("Edge sites ×3,000<br/>500 TB each")
+  viewers(["Viewers' players"]):::external
+
+  creators ==>|parts of a file| api
+  api ==>|fragments| store
+  api -->|uploads, settings, decisions| catalog
+  catalog -->|work by due time| leader
+  leader -->|tasks| workers
+  store <==>|originals out, versions in| workers
+  workers -->|ready versions| catalog
+  workers ==>|low-quality copy| checker
+  checker -->|allow or block| api
+  catalog -.->|changefeed| copies
+  copies -->|decisions, as_of| play
+  store ==>|missing pieces| home
+  play -->|4-minute grants| sites
+  home ==>|one copy per site| sites
+  sites ==>|pieces, seconds left| viewers
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue** servers, **green** stores, **gray** outside the service.
+- **Thick** bytes, **thin** control, **dashed** changefeed.
 
 Deep dives: Encoding, short of cores; Edge Serving, facing viral and withdrawn videos.
 
@@ -521,6 +565,7 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 - C6: carried EC4 as amended 12/30/26, verbatim, and closed the two gaps. (1) "The catalog goes silent" now says that owners can't see states and that the standard set may run late for a day after an hour's outage. Simulated with no encoding for that hour, the last late set is ready 11.5 h after it at 8.13 core-hours and 15.3 h at 8.8 (Evidence). (2) Until a finish is taken, the app shows the upload as unfinished, in the text and in the upload diagram. One narrow conflict with the amended row stays, stated in Evidence since R2: an upload started so shortly before the outage that two decision copies don't show it yet gets `503` for its parts until the catalog is back, though EC4 says uploads already started still take bytes. Answering `POST /uploads` only once two copies show the video would close it, at the cost of a slower start for every upload; that changes the API, so it is left to the lead. To stay in budget, the line saying the third try runs the previous build went from Failures, since the state diagram and Failure Modes say it, with a pointer to the Open Questions in the Overview. Edited: Requirements (EC4), Overview (wording only), Encoding (Failures, the upload diagram), Checker (wording only), Edge Serving (Catalog silent; Decision copies, wording only), Failure Modes and Observability, Evidence.
 - C7: carried EC4 as reworded in place on 12/30/26, verbatim, and made the body match it: with the catalog silent, uploads at least a minute old still take parts, while the parts of newer ones get `503` until it is back, and the app resends them. This closes the conflict C6 named; the design itself is unchanged. No conflict with a requirement. Edited: Requirements (EC4), Encoding (a note in the upload diagram), Edge Serving (Catalog silent, reordered to stay in budget), Evidence.
 - editorial: adopted with corrections: R3-1, wording only, the minute now counts back from the start of the outage, as EC4 says: Edge Serving (Catalog silent), "Uploads begun a minute before still take parts. Newer ones, ... get `503`; the app resends", with one "and" cut to stay at 1,500 words; and Encoding (the note in the upload diagram), "parts of an upload begun a minute before still go on". The rewrite's own three changes kept the meaning.
+- diagram: embedded (Mermaid, from diagrams/architecture.md); 1,500 of 1,500 words. Edited: Overview, the `*Diagram:` line only.
 
 ## Objection responses
 

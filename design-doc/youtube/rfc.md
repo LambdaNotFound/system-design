@@ -64,7 +64,51 @@ Inputs assumed.
 
 This RFC defines a video service that encodes low quality first and serves from sites whose permission lasts 4 minutes. It assumes LLD5, and at most 8.8 core-hours per video-hour.
 
-*Diagram: API servers, object store, encoding leader and cores, checker, catalog, decision copies, Play servers, home servers, sites; bytes and decisions on the arrows.*
+Video bytes reach viewers only under a grant:
+
+```mermaid
+flowchart TB
+  creators(["Creators' apps"]):::external
+  checker["Checker"]:::external
+
+  subgraph region [Region, three zones]
+    api("API servers ×N")
+    catalog[("Catalog<br/>CockroachDB")]:::store
+    leader("Encoding leader<br/>one, elected")
+    workers("Encoding workers<br/>500,000 cores")
+    store[("Object store<br/>originals, versions")]:::store
+    copies[("Decision copies<br/>one per zone")]:::store
+    play("Play servers ×N")
+    home("Home servers<br/>one per piece and zone")
+  end
+
+  sites("Edge sites ×3,000<br/>500 TB each")
+  viewers(["Viewers' players"]):::external
+
+  creators ==>|parts of a file| api
+  api ==>|fragments| store
+  api -->|uploads, settings, decisions| catalog
+  catalog -->|work by due time| leader
+  leader -->|tasks| workers
+  store <==>|originals out, versions in| workers
+  workers -->|ready versions| catalog
+  workers ==>|low-quality copy| checker
+  checker -->|allow or block| api
+  catalog -.->|changefeed| copies
+  copies -->|decisions, as_of| play
+  store ==>|missing pieces| home
+  play -->|4-minute grants| sites
+  home ==>|one copy per site| sites
+  sites ==>|pieces, seconds left| viewers
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue** servers, **green** stores, **gray** outside the service.
+- **Thick** bytes, **thin** control, **dashed** changefeed.
 
 Deep dives: Encoding, short of cores; Edge Serving, facing viral and withdrawn videos.
 
