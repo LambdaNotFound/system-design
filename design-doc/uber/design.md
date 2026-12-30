@@ -8,7 +8,7 @@
 
 ## Background
 
-Nothing runs today. Riders want a car now; drivers want short empty drives. The obvious version sends the nearest free driver and marks them busy on accepting.
+Nothing runs today. The obvious version sends each rider the nearest free driver, marked busy on accepting.
 
 ## Problem Statement
 
@@ -51,37 +51,36 @@ For the 15 seconds a driver decides, nothing records who was asked: two riders c
 - Surge pricing, payments, payouts, tips: the fare is an input (LLD1).
 - Shared, scheduled and multi-stop rides, food, airport queues, more car classes: other problems.
 - Route-finding, mid-ride drop-off changes, ratings, chat, calls, safety, vetting, fraud, fake GPS.
-- Operators' and support's tools; ride and position history.
-- Losing a whole region.
+- Operators' and support's tools; ride and position history; losing a whole region.
 
 ## Estimates
 
 All rest on assumptions.
 
-- **Positions.** 2,000,000 drivers / 4 s = 500,000 reports/s, 17,500/s in the biggest city. So positions stay in memory. One core solves that city's round in 3 ms, 9 ms at twice the size (Appendix), so one process holds it.
-- **Transactions.** 8 a ride × 1,000/s = 8,000/s; at 2 ms of CPU, 16 cores. So one database serves every city.
-- **Travel times.** 1,000 requests/s / 70% acceptance × 49 lookups (Appendix) = 70,000/s. Arrival times for 870 rides/s × 1,200 s = 1,044,000 riders every 30 s add 35,000/s, so phones count down between refreshes.
+- **Positions.** 2,000,000 drivers / 4 s = 500,000 reports/s, 17,500/s in the biggest city. So they stay in memory. One core solves its round in 6 ms, 18 ms at twice the size (Appendix): one process holds it.
+- **Transactions.** 8 a ride × 1,000/s = 8,000/s; at 2 ms of CPU, 16 cores, so one database serves all.
+- **Travel times.** 1,000 requests/s / 70% acceptance × 170 lookups (Appendix) = 243,000/s. Arrival times every 30 s add 35,000/s, so phones count down between them.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines a dispatch service in one region: one process per city, its dispatcher, pairs riders and drivers every 2 seconds and records each offer in a three-zone database before sending it. It assumes quiet city edges and a fast travel-time service (Open Questions).
+This RFC defines a dispatch service in one region: each city's dispatcher, one process, pairs riders and drivers every 2 seconds and records each offer in a three-zone database before sending it. It assumes quiet city edges and a fast travel-time service (Open Questions).
 
-*Diagram: phones, gateways, one dispatcher per city across three zones, CockroachDB, and the travel-time and fare services; positions flow up, offers and states down.*
+*Diagram: phones, gateways, one dispatcher per city across three zones, CockroachDB, travel-time and fare services; positions flow up, offers and states down.*
 
-The deep dives are the Promise, where NFR3 meets crashes, and the Matching Round, where FR2's 5% meets NFR2's 5 seconds.
+The deep dives: the Promise, where NFR3 meets crashes, and the Matching Round, where FR2 meets NFR2.
 
 ### API
 
-A repeated command gets its stored outcome (EC1). A ride the caller may not read is `404` (FR5); a city without a dispatcher, `503`.
+Gateways check each call's signed token from the sign-in service (LLD1): a user and a rising sign-in number. A repeated command gets its stored outcome (EC1). A ride the caller may not read is `404` (FR5); a city without a dispatcher, `503`.
 
 - `POST /v1/rides`, `key`, `pickup`, `dropoff`, `fare_id`: `201`; `409` naming an unfinished ride (FR1); `422` for an expired fare or no city.
 - `GET /v1/rides/{id}`: state, fare, looking since, car, arrival time.
 - `POST /v1/rides/{id}/{move}`: `cancel`, `end` (FR4), or `look-again` naming the silent driver's promise (EC2); `409` in the wrong state.
-- `PUT /v1/driver`: `online` with `change`, a number the phone raises each time, or `car_empty` naming its promise; returns the current state. A `change` not above the last seen does nothing, nor does `car_empty` for another promise (EC1). Offline is `409` during a ride and declines an open offer (FR3).
-- `POST /v1/promises/{id}/{move}`: `confirm`, `accept`, `decline`, `leave`, `arrived`, `start`, `finish`, `no-show`; `410` once it ended another way.
-- Streams: positions up; the full state down on every change and every 4 s, healing lost messages (NFR4); an arrival time until drop-off (FR5).
+- `PUT /v1/driver`: `online` with `change`, a number the phone raises each time, or `car_empty` naming its promise; returns the current state. A `change` not above the last seen, or `car_empty` for another promise, does nothing (EC1). Offline is `409` during a ride and declines an open offer (FR3).
+- `POST /v1/promises/{id}/{move}`: `confirm`, `accept`, `decline`, `leave`, `arrived`, `start`, `finish`, `no-show` (FR4); `410` once it ended another way.
+- Streams: positions up; the full state down on every change and every 4 s (NFR4); an arrival time until drop-off (FR5).
 
 ### Data model and storage
 
@@ -109,7 +108,7 @@ erDiagram
         string ride_id FK "unique while OPEN or ACCEPTED"
         uuid driver_id FK "unique while OPEN or ACCEPTED"
         string outcome "OPEN, ACCEPTED, or how it ended"
-        int near_seconds "this driver, within 200 m since arrived"
+        int near_seconds "this driver, within 200 m since arrived; saved each minute; no-show needs 300"
     }
     drivers {
         uuid driver_id PK
@@ -132,7 +131,7 @@ erDiagram
     }
 ```
 
-Commits must reach two zones (NFR5), and drivers crossing a city's line force transactions across cities. So the store is CockroachDB, a SQL database replicated across three zones.
+Commits must reach two zones (NFR5), and border crossings need cross-city transactions. So the store is CockroachDB, a SQL database replicated across three zones.
 
 The ride's states:
 
@@ -151,12 +150,13 @@ stateDiagram-v2
     ON_RIDE --> FINISHED: finish
     ON_RIDE --> RIDER_ENDED: rider ends it
     note right of LOOKING: The rider can cancel until ON_RIDE,<br/>which ends the ride as CANCELLED
-    note right of ON_RIDE: 6 hours of driver silence end<br/>an accepted ride as EXPIRED
+    note right of ON_RIDE: 6 hours of driver silence end<br/>an accepted ride as EXPIRED (EC2)
+    note left of ON_THE_WAY: The rider can look again only after<br/>3 minutes of driver silence (EC2)
 ```
 
 ### Gateways and positions
 
-Gateways hold phones' connections. A driver's messages go to the city that owns them, `city_id`, wherever they are; a request, to its pickup's city, along lines operators draw (EC4); a command, to the city in its ID. The phone keeps its city, since reading the store on every reconnect would flood it after a zone loss:
+Gateways send a driver's messages to `city_id`, the city that owns them; a request to its pickup's city, along lines operators draw (EC4); a command to the city in its ID. The phone keeps its city, sparing the store a flood after a zone loss:
 
 ```mermaid
 sequenceDiagram
@@ -185,11 +185,11 @@ sequenceDiagram
     end
 ```
 
-Dispatchers index free drivers in map cells. A **free** driver is online, has no live promise, owes no empty-car confirmation, and reported within 10 s (NFR4). A new sign-in raises `session`, refusing the older phone, mid-ride too.
+Dispatchers index free drivers in map cells. A **free** driver is online, has no live promise or unconfirmed empty car, and reported within 10 s (NFR4). A higher sign-in number raises `session`, refusing the older phone, mid-ride too.
 
 ### The Promise
 
-A promise is live from before it is sent until it ends, and unique indexes over live promises, on `ride_id` and on `driver_id`, let no second one commit, whatever a dispatcher believes (NFR3).
+A promise is live from before it is sent until it ends, and unique indexes over live promises, on `ride_id` and on `driver_id`, let no second one commit (NFR3).
 
 ```mermaid
 sequenceDiagram
@@ -227,7 +227,7 @@ sequenceDiagram
 
 One thread per dispatcher orders commands and timers: one clock judges a late accept, and of accept and cancel the second meets the first's outcome (EC1). An unanswered commit is read back before the ride's next step.
 
-**Takeover.** An owner renews its lease every 3 s and stops serving, reads included (FR5), 10 s after its last renewal. A standby that sees none for 15 s, on its own clock, raises `epoch`, refusing the old owner's writes, then withdraws open offers without a miss.
+**Takeover.** An owner renews its lease every 3 s and stops serving, reads included (FR5), 10 s after its last renewal. A standby takes over after seeing none for 15 s, counting only while the store answers. So after a store pause owners come back first: one whose `epoch` still stands renews, withdraws open offers without a miss and resumes.
 
 ```mermaid
 sequenceDiagram
@@ -239,7 +239,7 @@ sequenceDiagram
     A->>D: offer 7
     Note over A: pauses or dies
     B->>S: no renewal for 15 s: epoch + 1
-    B->>S: OPEN promises become WITHDRAWN, rides LOOKING
+    B->>S: OPEN promises become WITHDRAWN,<br/>not misses, and their rides LOOKING
     B->>S: load drivers, unfinished rides, their promises
     D->>B: accept 7, late
     B-->>D: 410 GONE
@@ -248,40 +248,36 @@ sequenceDiagram
     Note over B: drivers report within 4 s, then the first round
 ```
 
-**Silence.** After 30 s without a report during a ride, `silent_since` is stored, so a takeover keeps the clock. At 3 minutes `look-again` opens; at 6 hours the ride ends (EC2). A ride that ends or moves on without the driver's tap, after pickup or during silence, puts its promise in `empty_owed_for` (FR3).
+**Silence.** `silent_since` is stored after 30 s without a report, so a takeover keeps EC2's clock. A ride ending or moving on without the driver's tap, after pickup or during silence, puts its promise in `empty_owed_for` (FR3).
 
 **Pros:** NFR3 needs no lease, timer or synchronized clock. **Cons:** each offer waits for a two-zone commit.
 
 ### The Matching Round
 
-The steps of a round:
+A round:
 
 ```mermaid
 flowchart TB
     G["Every 2 s: gather LOOKING rides,<br/>oldest request first, and free drivers"] --> P
-    P["Step 1. Price each pair<br/>looked up: its drive time<br/>not yet: its floor, the straight line at the city's top speed<br/>impossible: over 10 minutes, or a driver who declined, missed or left the ride"] --> S
-    S["Step 2. Solve: add rides one at a time,<br/>each by its cheapest augmenting path; with none, the ride waits.<br/>Stop when every free driver is taken"] --> L
-    L["Step 3. Look up in one call: the solution's pairs,<br/>8, 16, 32... more near drivers for those rides,<br/>and a few for the next-oldest rides"] --> C
-    C{"Step 4. Real total at most<br/>1.05 × step 2's total?"}
-    C -->|yes| O["Step 5. Offer every pair"]
-    C -->|no| T{"1 s spent on lookups?"}
-    T -->|no| P
-    T -->|"yes (EC3)"| E["Price the rest by distance estimate,<br/>solve once more"] --> O
+    P["Step 1. Price each pair<br/>looked up: its drive time<br/>not yet: an estimate from distance<br/>barred: over 10 minutes by drive time or floor,<br/>or a driver who declined, missed or left the ride"] --> S
+    S["Step 2. Solve: add rides one at a time,<br/>each by its cheapest augmenting path; with none, the ride waits.<br/>Stop when every free driver is taken"] --> C
+    C{"Step 3. Is every pair in the answer looked up,<br/>and no other able to beat it by over 5%?"}
+    C -->|yes| O["Offer every pair"]
+    C -->|no| T{"1 s spent on lookups,<br/>and calls slower than 100 ms?"}
+    T -->|no| L["Step 4. Look up in one call: the answer's pairs,<br/>all that could beat it by over 5%,<br/>and, when drivers are short, those of the next-oldest rides"]
+    L --> P
+    T -->|"yes (EC3)"| E["Bar estimates over 10 minutes,<br/>solve once more"] --> O
 ```
 
 **Oldest first.** An augmenting path re-pairs riders already in and drops none, so a ride waits only if serving it would drop an older one (FR2).
 
-**Within 5%.** Floors never exceed real times, so step 2's total is at most the least possible.
+**Within 5%.** A pair's floor is its straight line at 140 km/h, the highest national default speed limit. The solver splits its total into bids, one per matched ride and driver; no looked-up pair costs less than its two. Others are looked up until 1.05 × each remaining floor reaches its pair's bids. Then every pair costs at least its bids / 1.05, and any pairing the total / 1.05.
 
-**Within 5 seconds.** Waiting 2 s + lookups 1 s + solving 0.3 s + commit and send 0.5 s (assumed) = 3.8 s (NFR2).
+**Within 5 seconds.** Waiting 2 s, solving 0.3 s, committing and sending 0.5 s (assumed) leave 2.2 s, or 22 calls of 100 ms. Simulated rounds needed 2, or at most 18 in a shortage (NFR2). The first round after a takeover or store pause uses estimates, as NFR5's minute allows.
 
-**Crowds.** Work follows free drivers, not waiting riders, and pickups within 100 m share lookups (EC5). Each city's calls to the store and the travel-time service are capped (NFR1).
+**Crowds.** Work follows free drivers, not waiting riders (EC5). Each city's store and travel-time calls are capped (NFR1).
 
-**Pros:** near-least driving, nobody starved. **Cons:** up to 2 s more per request, and the 5% needs a true top speed.
-
-### Rides
-
-For a no-show, the promise's `near_seconds` adds up time near the pickup, saved each minute (FR4).
+**Pros:** near-least driving, nobody starved. **Cons:** up to 2 s of waiting, 170 lookups a pair, and trust in a top speed.
 
 ## Alternatives Considered
 
@@ -289,43 +285,41 @@ For a no-show, the promise's `near_seconds` adds up time near the pickup, saved 
 
 **Chosen:** Drivers report to the city that owns them.
 
-- **Route by position.** Pro: no city to go stale, no extra step at a border. Con: a driver crossing a line mid-ride reports to a city that can't claim them, and the rider loses the car (FR5).
+- **Route by position.** Pro: no stale city, no border step. Con: across a line mid-ride, the new city can't claim the driver, and the rider loses the car (FR5).
 
 ### The Promise
 
-**Chosen:** One row per promise in CockroachDB, with unique indexes on live rows.
+**Chosen:** One row per promise in CockroachDB, uniquely indexed while live.
 
-- **An expiring lock per driver in Redis, an in-memory store.** Pro: under a millisecond, and crashes clean themselves up. Con: an asynchronous failover can forget a lock and promise the driver twice (NFR3).
-- **PostgreSQL with a synchronous standby.** Pro: the same indexes, cheaper commits. Con: failover, and fencing the old primary, must be built (NFR5).
+- **An expiring lock per driver in Redis, an in-memory store.** Pro: under a millisecond, self-cleaning. Con: asynchronous failover can forget a lock and promise the driver twice (NFR3).
+- **PostgreSQL with synchronous standbys and Patroni, a failover tool.** Pro: the same indexes on one 16-core primary, cross-city transactions included, and cheaper commits. Con: losing that machine stops every city for Patroni's default 30 s; a takeover's other 25 s leave 5 of NFR5's minute.
 
 ### The Matching Round
 
-**Chosen:** Two-second rounds, oldest riders first, looking up only the pairs the answer needs.
+**Chosen:** Two-second rounds, oldest riders first, looking up only pairs that matter.
 
-- **Nearest free driver at once.** Pro: no wait. Con: rider 1 is 2 minutes from car A and 3 from B, rider 2 is 3 and 9: in turn they total 11, together 6 (FR2).
-- **The 20 nearest drivers per ride.** Pro: one call of fixed size. Con: 100 riders at one door share 20 drivers, and 80 wait beside free ones (NFR2).
+- **Nearest free driver at once.** Pro: no wait. Con: rider 1 is 2 and 3 minutes from cars A and B, rider 2 is 3 and 9: 11 in turn, 6 together (FR2).
 
 ## Failure Modes and Observability
 
 Five failure modes matter:
 
-- **A machine or zone dies.** Its cities stop for about 39 s (Appendix, NFR5); phones reconnect, spread over 10 s. A crashing dispatcher, with its own resource limits, stops only its city (NFR1).
-- **The store is slow or down.** Writes time out after 1 s; if that lasts, leases lapse and every city stops.
+- **A machine or zone dies.** Its cities stop for about 35 s (Appendix, NFR5); phones reconnect over 10 s. A lost zone also holds other cities' writes for up to 10 s, and may stop their dispatchers for the last 3. A crashing dispatcher stops only its city (NFR1).
+- **The store is slow or down.** Writes time out after 1 s; if it lasts, every city stops until it returns.
 - **Travel times are slow or down.** Estimates take over (EC3). Losing fares or sign-in stops only new rides or sign-ins.
-- **Pairs quietly get worse.** An exact solver replays recorded rounds daily to check the 5%.
-- **The region is lost.** Every city stops. Distant phones pay longer round trips, which 5- and 10-second limits absorb (assumed).
+- **Pairs quietly get worse.** An exact solver replays recorded rounds daily, checking the 5% and 140 km/h.
+- **The region is lost.** Every city stops. Distant phones pay longer round trips, within 5- and 10-second limits (assumed).
 
 Metrics that track:
 
 - Offer delay p99, acceptance and waiting riders, by city.
-- Age of positions, states and leases.
-- Drivers owing an empty-car confirmation; overlapping promises.
+- Age of positions, states and leases; unconfirmed empty cars; overlapping promises.
 
 ## Open Questions
 
-1. **Do drivers accept 70% of offers?** Current design: assumed. Below 55%, three tries match under 91%; asking several at once would amend NFR3.
+1. **Do drivers accept 70% of offers?** Current design: assumed. Below 55%, asking several at once would amend NFR3.
 2. **Do cities have quiet edges?** Current design: assumed. If not, neighbours merge.
-3. **Can the travel-time service take 105,000 lookups/s, answering a call in 90 ms?** Current design: assumed. If not, estimates decide pairs at peak.
+3. **Can the travel-time service take 278,000 lookups/s, at 100 ms a call?** Current design: assumed. If not, floors use the fastest road near each pickup: at 60 km/h, 31 lookups a pair.
 
 ## Work Breakdown
 
@@ -334,24 +328,26 @@ Metrics that track:
 | 1 | Promise | Tables, offers, epochs (FR3, NFR3, EC1). | **CockroachDB** (external, three zones) |
 | 2 | Matching Round | Solver, lookups, replay (FR2, NFR2, EC3, EC5). | **Travel-time service** (external, load test) |
 | 3 | Dispatcher | Leases, takeover, timers, city claims (NFR1, NFR5, EC4). | Task 1 |
-| 4 | Gateways | Connections, routing, positions (NFR4). | Task 3 |
-| 5 | Rides | Requests, moves, silence (FR1, FR4, FR5, EC2). | Tasks 3, 4 |
+| 4 | Gateways and rides | Routing, positions, moves, silence (FR1, FR4, FR5, NFR4, EC2). | Task 3 |
 
 ## Appendix
 
-**Simulated rounds.** A 40 km square city, drive time 0.5 minutes + distance × (1 + 1.2 × lognormal(0, 0.4)) minutes/km, a floor of 1 minute/km, five runs each on one 2.1 GHz core:
+**Simulated rounds.** A 40 km square city, drive time 0.5 minutes + distance × (0.43 + 1.8 × lognormal(0, 0.4)) minutes/km, a floor of 0.43 minutes/km (140 km/h), every pickup exact, 101 runs each on one 2.1 GHz core:
 
 | Rides waiting | Free drivers | Median lookups per pair | Most calls | Median solving |
 | --- | --- | --- | --- | --- |
-| 100 | 28,000 (biggest city) | 49 | 4 | 3 ms |
-| 200 | 56,000 (doubled) | 75 | 5 | 9 ms |
-| 3,000 | 70 (short of drivers) | 41 | 10 | 4 ms |
-| 6,000 | 70 | 44 | 11 | 6 ms |
-| 3,000 in one place | 200 | 35 | 6 | 211 ms |
-| 2,100 (after a lost minute) | 28,000 | 50 | 5 | 73 ms |
-| 3,000 (after one, short) | 500 | 189 | 47 | 951 ms |
+| 100 | 28,000 (biggest city) | 170 | 2 | 6 ms |
+| 200 | 56,000 (doubled) | 271 | 2 | 18 ms |
+| 700 | 70 (short of drivers) | 110 | 18 | 7 ms |
+| 3,000 | 70 | 114 | 9 | 7 ms |
+| 6,000 | 70 | 109 | 10 | 7 ms |
+| 3,000 in one place | 200 | 276 | 2 | 105 ms |
 
-In 300 small cities an exact solver served the same riders every time, and totals were within 4.9% of its own.
+In 1,000 small cities an exact solver served the same riders every time, with totals equal to 0.01%.
+
+**A rejected round: the 20 nearest drivers per ride.** One call of fixed size, but 100 riders at one door share 20 drivers, and 80 wait beside free ones (NFR2).
+
+**Arrival times.** 870 rides/s × 1,200 s = 1,044,000 riders / 30 s = 35,000/s.
 
 **Transactions a ride.** 1 request + 1.43 offers + 0.43 refusals or misses + accept, arrived, start and finish + about 1 for silence and no-show time = 8.
 
@@ -360,8 +356,8 @@ In 300 small cities an exact solver served the same riders every time, and total
 - The store's own failover 10 s (assumed) + 15 s watching + 1 s epoch and withdrawals.
 - Loading 70,000 drivers and 36,500 rides: 3 s (assumed).
 - One report from each driver: 4 s.
-- The first round, which may pass its 1 s: 47 calls × 0.1 s + 1.2 s = 6 s.
-- Total 39 s.
+- The first round, on estimates: 2 s (assumed).
+- Total 35 s.
 
 ## References
 
@@ -369,6 +365,10 @@ In 300 small cities an exact solver served the same riders every time, and total
 - [CockroachDB: Replication Layer](https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v25.4/architecture/replication-layer.md), majority writes and lease failover within a few seconds.
 - [CockroachDB: Transaction Layer](https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v25.4/architecture/transaction-layer.md), `SERIALIZABLE` isolation and its retries.
 - [CockroachDB: Common Errors](https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v25.4/common-errors.md), the ambiguous commit that must be read back.
+- [OpenStreetMap: default speed limits](https://github.com/westnordost/osm-legal-default-speeds/blob/13cd3c43520b7f4c5691800d23d1c48d090169b7/demo/src/jsMain/resources/legal_default_speeds.json), whose highest national limit is 140 km/h.
+- [Valhalla: `astarheuristic.h`](https://github.com/valhalla/valhalla/blob/c6452269c9af2b6124738912051b098b302f76d9/valhalla/thor/astarheuristic.h), a route finder that bounds drive times by distance at a top speed too.
+- [Patroni: Dynamic Configuration](https://github.com/patroni/patroni/blob/223a82a38e88c58d812d298394dda8dfa4286285/docs/dynamic_configuration.rst), the 30 s wait before a failover.
+- [PostgreSQL: Failover](https://github.com/postgres/postgres/blob/c2d4d393e6d3dd0745c7c54867dc5537508ef7de/doc/src/sgml/high-availability.sgml), which is left to outside tools.
 - [Yelp](../yelp/rfc.md), finding things in map cells.
 - [Optimistic concurrency control](../../concepts/optimistic-concurrency-control.md), the guarded writes a promise uses.
 - *Designing Data-Intensive Applications*, chapter 8, fencing tokens, which `epoch` is.
@@ -384,14 +384,17 @@ In 300 small cities an exact solver served the same riders every time, and total
 | 70% of offers are accepted; 870 rides/s; a ride takes 20 minutes | `design-doc/uber/scoping.md` Evidence, the staff engineer's guesses; none yet, measure acceptance by city from the first day | assumed |
 | Three tries match 97% at 70% acceptance, under 91% at 55% | 1 - 0.3^3 = 97.3%; 1 - 0.45^3 = 90.9% | inferred |
 | 8 transactions a ride, 8,000/s, 16 cores | Appendix, from the 70% above; 2 ms of CPU a transaction has no source yet, measure in Task 1 | assumed |
-| 70,000 matching lookups/s and 35,000 arrival-time lookups/s | 1,000 / 0.7 × 49; 870 × 1,200 / 30 = 34,800; the 49 is from the simulation below | assumed |
-| The round's solver serves exactly the riders the oldest-first rule names, within 5% of the least total | A C++ simulation run 12/30/26 (`sim4.cpp`, not committed): 300 random cities of 5 to 64 rides and drivers, 4 to 25 km across, against an exact Hungarian solver over every true drive time: 0 served sets differ, worst total ratio 1.0488, mean 1.0029 | observed |
-| Lookups, calls and solving times in the Appendix table | The same program, medians and maxima of five runs per row on one core of an Intel Xeon at 2.10 GHz | observed |
-| Real cities behave like the simulated one | The pace (0.5 minutes + distance × (1 + 1.2 × lognormal(0, 0.4)) minutes/km), the uniform scatter and the 40 km square are invented; 28,000 free is 40% of 70,000. None yet: replay recorded rounds in Task 2 | assumed |
-| Adding a ride by an augmenting path keeps every matched ride matched, and the total least for the riders in | The path alternates unmatched and matched pairs, so each ride on it ends with a driver; the shortest such path keeps the matching least-cost (the Hungarian method, from memory); agrees with the 300 cases above | inferred |
-| The total is within 5% of the least possible | Each price is at most the pair's true drive time, so step 2's total V is at most the least total OPT, and the round stops only at a real total of at most 1.05 V. The riders are right too: any set servable on true times is servable at floor prices, and the final set is servable on true times | inferred |
-| The city's top speed is a true ceiling on straight-line speed | none yet; the daily replay in Failure Modes measures it | assumed |
-| Offers leave within 3.8 s | 2 + 1 + 0.3 + 0.5; solving from the Appendix (0.211 s for the crowd); committing and sending have no source yet, measure in Task 3 | assumed |
+| 243,000 matching lookups/s and 35,000 arrival-time lookups/s, 278,000 together | 1,000 / 0.7 × 170 = 242,857; 870 × 1,200 / 30 = 34,800; the 170 is the biggest city's, from the simulation below, where thinner cities need fewer (53 with 2,000 drivers free) | assumed |
+| The round's solver serves exactly the riders the oldest-first rule names, within 5% of the least total | A C++ simulation run 12/30/26 (`sim8.cpp`, not committed): 1,000 random cities of 5 to 64 rides and drivers, 4 to 25 km across, a 140 km/h floor, every pickup looked up exactly, against an exact Hungarian solver over every true drive time: 0 served sets differ, worst total ratio 1.0000 | observed |
+| Lookups, calls and solving times in the Appendix table | The same program, medians and maxima of 101 runs per row on one core of an Intel Xeon at 2.10 GHz. With slower roads (1 + 1.2 × lognormal(0, 0.4) minutes/km) under the same floor: 166 lookups a pair, at most 12 calls. With estimates 40% too low, 21 runs: 2 calls in a normal round | observed |
+| Real cities behave like the simulated one | The pace, the uniform scatter and the 40 km square are invented, and each pair draws its own pace; 28,000 free is 40% of 70,000. None yet: replay recorded rounds in Task 2 | assumed |
+| Adding a ride by an augmenting path keeps every matched ride matched, and the total least for the riders in | The path alternates unmatched and matched pairs, so each ride on it ends with a driver; the shortest such path keeps the matching least-cost (the Hungarian method, from memory); agrees with the 1,000 cases above | inferred |
+| The total is within 5% of the least possible | The bids are the Hungarian method's dual prices: u for each matched ride, v ≤ 0 for each matched driver, 0 for a driver left free, with u + v at most a looked-up pair's time and equal to it on the answer's pairs, so they sum to the total T. For a pair not looked up, time ≥ floor ≥ (u + v) / 1.05. So any pairing of the same rides costs at least (sum of u + sum of v) / 1.05 = T / 1.05. The riders are right too: a ride is left out only when no path exists even with every unlooked pair under a 10-minute floor allowed, and every ride kept has a looked-up pair | inferred |
+| 140 km/h is the highest national default speed limit (Poland, Bulgaria, Kazakhstan) | `legal_default_speeds.json` at the pinned commit, OpenStreetMap data of 02/04/26, every numeric car limit compared, read 12/30/26 | observed |
+| No straight-line drive beats 140 km/h | The limit above; roads with no limit, such as parts of the German motorways (from memory), and speeding could beat it over a whole drive. None yet: the daily replay in Failure Modes measures it | assumed |
+| At a 60 km/h floor a pair needs 31 lookups, and the fastest road near the pickup is a sound floor | The same program at 60 km/h, 21 runs. A drive from distance L must cross the circle of radius L around the pickup from edge to centre, so it takes at least L at the speed of the fastest road inside that circle; the road speeds would need a map | inferred |
+| 22 calls of 100 ms fit in NFR2's 5 s, and a simulated round never needs more than 18 | 5 - 2 - 0.3 - 0.5 = 2.2 s; solving is at most 0.18 s in the Appendix's rounds; committing, sending and the 100 ms a call have no source yet, measure in Tasks 2 and 3. A round that needs more while the service is healthy goes on and is late, which NFR2's 1% allows | assumed |
+| The first round after a takeover or a store pause may use estimates | NFR5: only NFR3, EC1 and FR5's limit on readers hold within the minute; 2,100 waiting rides × 176 lookups = 370,000 in one round of the biggest city, against 17,000 in a normal one | inferred |
 | Rider 1 at 2 and 3 minutes, rider 2 at 3 and 9: in turn 2 + 9 = 11, together 3 + 3 = 6 | `design-doc/uber/scoping-interview.md`, the frame's dump | inferred |
 | CockroachDB enforces uniqueness over a subset of rows | `partial-indexes.md` at the pinned commit, "Unique partial indexes", read 12/30/26 | observed |
 | A write needs a majority of replicas; a dead node's leases move within a few seconds | `replication-layer.md` at the pinned commit, read 12/30/26 | observed |
@@ -399,7 +402,9 @@ In 300 small cities an exact solver served the same riders every time, and total
 | `SERIALIZABLE` holds whatever the clock skew, and makes a transaction fail rather than commit over a changed read, so a raised `epoch` refuses the old owner | `transaction-layer.md` at the pinned commit, read 12/30/26 | observed |
 | A commit can end with an unknown result, to be handled by a retry that is safe | `common-errors.md` at the pinned commit, "result is ambiguous", read 12/30/26 | observed |
 | Redis replicates asynchronously, so a failover can lose an acknowledged lock | From memory; redis.io was unreachable on 12/30/26 | assumed |
-| PostgreSQL has partial unique indexes and synchronous standbys, and no built-in failover | From memory; postgresql.org was unreachable on 12/30/26 | assumed |
+| PostgreSQL has partial unique indexes and synchronous standbys, and leaves failover to outside tools | `indices.sgml` ("Setting up a Partial Unique Index") and `high-availability.sgml` ("does not provide the system software required to identify a failure") at the pinned commit, read 12/30/26 | observed |
+| Patroni promotes only a standby that holds every confirmed commit, and waits 30 s by default, at least 20 s, before a failover | `replication_modes.rst` (`synchronous_mode`) and `dynamic_configuration.rst` (`ttl`) at the pinned commit, read 12/30/26. At 20 s, PostgreSQL would leave 15 s of NFR5's minute, so it meets the row with a tuned wait; the longer stop of every city still decides | observed; the 15 s inferred |
+| An owner in a healthy zone stops for about 3 s when a zone is lost, and resumes | Its last renewal is at most 3 s old, so it stops 7 s after the loss at the earliest, and the store is back at 10 s. Until `epoch` is raised nobody else writes the city's rides, so its memory is right once unanswered commits are read back; the renewal checks `epoch`, so owner and standby can't both win. The standby counts only time in which the store answered it, so a pause alone never starts a takeover | inferred |
 | A standby that watches 15 s never serves beside the old owner | The owner stops 10 s after its last renewal by its own clock, so clocks may differ in value and need only run at about the same rate; an owner paused between the check and a send can still send one stale message, and its writes are refused by `epoch` | inferred |
 | Routing by `city_id` keeps a live ride with one dispatcher across a border | A promise is offered only by the driver's own city, and the claim's transaction fails while a promise is live, so `city_id` can't change under it; positions follow `city_id`, so the ride's dispatcher keeps hearing the driver. Routed by position, the ride's dispatcher would hear silence, and EC2's 3 minutes would run | inferred |
 | A lost or refused claim strands nobody | The old dispatcher has dropped the driver, so the next report gets "not mine", the gateway reads `city_id`, and the city the store names loads the row; whichever dispatcher is wrong about owning a driver, its offer's transaction checks `city_id` | inferred |
@@ -408,7 +413,8 @@ In 300 small cities an exact solver served the same riders every time, and total
 | `near_seconds` is per driver | FR4's 5 minutes are the current driver's wait; a ride that looks again gets a new promise, which starts at 0 | inferred |
 | One region is enough | No FR, NFR or EC needs two, and losing a region is out of scope; decided at checkpoint 1 (`design-doc/uber/loop.md`, D1) | inferred |
 | Distant phones' longer round trips fit NFR2's 5 s and NFR4's 5 and 10 s | none yet; measure round trips by city in Task 4 | assumed |
-| Takeover takes 39 s | Appendix; loading 106,500 rows in 3 s and 0.1 s a call have no source yet, measure in Task 3 | assumed |
+| Takeover takes 35 s | Appendix: 10 + 15 + 1 + 3 + 4 + 2; loading 106,500 rows in 3 s and committing the first round's offers in 2 s have no source yet, measure in Task 3 | assumed |
+| The caller's identity needs no call to the sign-in service | LLD1 gives sign-in; a signed token that carries the user and a rising sign-in number is this design's assumption about it. None yet: confirm in Task 4 | assumed |
 | Fencing tokens | *Designing Data-Intensive Applications*, chapter 8, from memory | assumed |
 | Uber moved dispatch from an available, eventually consistent store to transactions | Uber's "Building Uber's Fulfillment Platform" as search excerpts only (uber.com refused on 12/30/26); precedent, not a reason used in the body | assumed |
 
@@ -416,5 +422,15 @@ In 300 small cities an exact solver served the same riders every time, and total
 
 - R0: first draft.
 - C1: revised to checkpoint 1. Overview: one region. API: `PUT /v1/driver` numbers each online change and names the promise `car_empty` answers. Data model: `near_seconds` moved from `rides` to `promises`; `drivers` gains `last_change`, and `empty_owed_for` replaces `must_confirm_empty`; ride and promise IDs carry their city; the two unique indexes are now stated on `promises` in the drawing instead of as SQL, with nothing about them changed. Gateways and positions: drivers routed by `city_id`, the phone's city as a hint, the store read only on "not mine", and a sequence diagram of the handover. Promise (Silence) and Rides: the renamed columns. Alternatives: routing by position, now rejected. Failure Modes: losing the region. Open Questions: the region question closed. Evidence: seven rows. Shortened to fit the budget, meaning kept: Estimates, API streams, Takeover, Alternatives (Redis), Failure Modes, Open Questions 1 and 3, Work Breakdown 1. No conflict with a requirement.
+- R1: answered R1-1 to R1-6, all accepted. Matching Round: a sourced 140 km/h floor, one call for every pair that could still matter, the 5% proven from the solver's dual prices, exact pickups, estimates only for a slow service or the first round after an outage. Promise (Takeover): owners resume after a store pause. API and Gateways: sign-in tokens. Alternatives: PostgreSQL with Patroni; the 20-nearest round moved to the Appendix. Estimates, Failure Modes, Open Question 3, Appendix and References follow. Shortened to fit the budget, meaning kept: Background, Overview, Data model, Gateways, Silence (EC2's times now in the state diagram), Rides (now a note on `near_seconds`), Alternatives, Metrics, Open Question 1, Work Breakdown (Tasks 4 and 5 merged). No endpoint, entity, key, index, storage choice or request flow changed.
 
 ## Objection responses
+
+### Round 1
+
+- **R1-1: accepted.** The floor is now a straight line at 140 km/h, the highest national default speed limit in OpenStreetMap's data (References), above the 100 km/h tested. The round was simulated again with roads that can reach that speed: 170 lookups a pair in the biggest city, 243,000/s, and 278,000/s with arrival times. Estimates, the Appendix table and Open Question 3 are resized, and the question now falls back to a tighter floor instead of estimates.
+- **R1-2: accepted.** Step 4 now looks up, in one call, every pair that could still beat the answer by over 5%, in place of batches of 8, 16, 32. A normal round takes 2 calls and the worst of 303 rounds short of drivers 18, where 22 fit in NFR2's 5 s. Estimates replace lookups only when 1 s has gone and calls run slower than 100 ms, which is EC3's slow service, or in the first round after an outage, which NFR5's minute excuses. That round no longer looks anything up, so the 47-call row and its 6 s are gone; a takeover takes 35 s.
+- **R1-3: accepted.** Pickups no longer share lookups, so every price is the pair's own drive time. The simulator's snapping is removed too, and the 5% proof and the table come from exact pickups.
+- **R1-4: accepted.** The Promise (Takeover) says that a standby counts only time in which the store answers, so after a store pause the owner whose `epoch` still stands renews first, withdraws open offers without a miss and resumes. Failure Modes says that a lost zone also holds other cities' writes for up to 10 s and may stop their dispatchers for the last 3.
+- **R1-5: accepted.** PostgreSQL is now steel-manned with Patroni, one 16-core primary, cross-city transactions and cheaper commits. What decides is the stop: losing one machine stops every city for 30 s by default, which leaves 5 s of NFR5's minute after a takeover's other 25 s. CockroachDB stays.
+- **R1-6: accepted.** The API opens with the sign-in service's signed token (LLD1), which names the user that `404` checks (FR5) and carries the number that raises `session`.
