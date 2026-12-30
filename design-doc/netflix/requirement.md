@@ -51,7 +51,7 @@ Members press Play on TVs, phones and browsers, and in the evening peak about 50
 
 Made by the staff engineer, on the user's delegation, during the design loop and before any approval; the user has not read it.
 
-FR4 now reads:
+**FR4.** It now reads:
 
 | ID | Requirement |
 | --- | --- |
