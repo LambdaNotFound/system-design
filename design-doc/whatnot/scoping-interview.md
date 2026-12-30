@@ -206,3 +206,87 @@ Question: A phone shows time left, but the bid arrives after the close.
 Options: (a) refused, by the server's order; (b) a short grace period.
 Asked: 12/30/26
 Answer: "(a). A grace period only moves the deadline and lets someone win after "sold". The cost is a few angry bidders, and the 10-second reset is their protection." (12/30/26)
+
+## Round 2 of 3: Scale, failure and correctness
+
+> Row objections first:
+> - **FR2:** add "who isn't the seller". "Once and for all" reads as if a leader can't be outbid later: say each bid gets one answer, which a resend repeats. Restore "the earlier of two equal maximums leads".
+> - **FR5:** say the ban ends when they pay **or** the sale is void, and that bids already standing elsewhere stay.
+
+### 2.1
+Question: Which scale numbers are requirements, which does the design derive, and is there growth to hold?
+Default: 5,000 shows and 3 million viewers at once, a show of 500,000, and 5,000 bids in one second on one item.
+Asked: 12/30/26
+Answer: "Required: 5,000 shows, 3 million viewers, one show of 500,000, and 5,000 bids a second on one item. I'm changing the last from one second to **10 seconds in a row** (guess): a queue can hide one second, and resets keep people tapping. Closes, total bids, message rate and machine counts are derived. No growth on top; these are already peak guesses." (12/30/26)
+
+### 2.2
+Question: How fast is a bid answered, and how soon does everyone see a new price?
+Default: 99% of bids within 200 ms at the server, and 99% of connected viewers within 500 ms.
+Asked: 12/30/26
+Answer: "Yes, both hold in the 500,000 show's busiest seconds; that's when they matter. The 500 ms runs from the price being confirmed to it reaching the phone, for viewers with a working connection. It covers the latest price, not each one." (12/30/26)
+
+### 2.3
+Question: Losing the machine that runs an auction: how long is it stopped, and what may be lost?
+Default: back within 10 seconds with at least 10 left, and nothing a bidder was told is lost.
+Asked: 12/30/26
+Answer: "Default accepted. Meanwhile they see the last price, a stopped clock and "paused", and new bids are refused as paused. An unanswered bid shows as "not confirmed". Resending it returns the first answer if it was recorded; otherwise it is judged as a new bid. It names an amount, so it can't cost more than they agreed to." (12/30/26)
+
+### 2.4
+Question: Losing a zone, or being cut off from the rest: what must hold?
+Default: the same, for every auction in it, and never two winners.
+Asked: 12/30/26
+Answer: "Never two winners, in every case. A cut-off or slow machine is treated as lost: if it can't record, it can't announce. For a zone I'd allow **30 seconds** (guess). The 1,667 auctions are the easy part; a third of viewers, 1 million, also reconnect. Over 40 surviving gateways that is 2,500 connections a second each in 10 seconds, or about 830 in 30. Survivors also go from 50,000 to 75,000 viewers each, so that room must exist beforehand." (12/30/26)
+
+### 2.5
+Question: Isolation: what does the biggest show cost the small ones?
+Default: nothing.
+Asked: 12/30/26
+Answer: "Accepted, made testable: every other show stays within 2.2 while the biggest is in its busiest 10 seconds, or loses its machine." (12/30/26)
+
+### 2.6
+Question: A gateway dies and 50,000 people come back at once: how soon do they see the price again?
+Default: within a few seconds.
+Asked: 12/30/26
+Answer: "99% see the current price within 5 seconds (guess), half a reset. They can't bid before that, since the first thing a connection delivers is the current state. The auction does not stop for them. That narrows my frame, where I called closing while bidders can't get in fatal. I now mean when the **auction** can't take bids, not when some viewers are cut off. The cost is real: in a zone loss, auctions elsewhere may close without a third of their audience. Freezing every auction for any lost connections would be worse." (12/30/26)
+
+### 2.7
+Question: Is the clock on the phone promised to match the server's, and how closely?
+Default: within half a second.
+Asked: 12/30/26
+Answer: "A promise for 99% of connected viewers, in the same row as the price, but it never decides who wins. At zero the phone shows "closing" until the result arrives." (12/30/26)
+
+### 2.8
+Question: What does "fair" mean between two bids that arrive together from different places?
+Default: the server's order of arrival, and nothing more.
+Asked: 12/30/26
+Answer: "Accepted: the order in which the auction receives them. Distance is not compensated. The cost is a few milliseconds' edge for people nearby; the reset makes that harmless." (12/30/26)
+
+### 2.9
+Question: The payment provider is down: what goes on?
+Default: auctions go on, and charges wait.
+Asked: 12/30/26
+Answer: "Auctions go on. Charges wait up to 24 hours (guess), then the sale is void. No cap on wins meanwhile: sellers ship only on "paid", so the worst case is voided sales. No answer is not a decline, so it starts neither the 10 minutes nor the ban. If a charge turns out to have succeeded after the void, it is reversed." (12/30/26)
+
+### 2.10
+Question: What may be lost for good, and what may be wrong for a moment?
+Asked: 12/30/26
+Answer: "" (12/30/26)
+
+> - **Never lost, even with a machine or zone gone:** any bid, maximum or raise that was answered; cancels, closes, winners, charges.
+> - **May be lost:** bids that got no answer, refused bids, prices in between.
+> - **May be briefly wrong:** price, leader and time on a phone, within 2.2; payment status and support's history, up to a minute (guess).
+> - **Never wrong, even briefly:** "you're leading" as an answer, and "sold".
+
+### 2.11
+Question: More bids arrive than can be answered in time.
+Options: (a) the clock waits until those already received are answered; (b) the extra ones are refused at once.
+Asked: 12/30/26
+Answer: "(a), up to the load in 2.1: a bid received before zero is answered before the close. The cost is that an item may close a moment after zero. Beyond that load, refuse extras at once as "busy", before they count as received; otherwise a flood could hold an auction open." (12/30/26)
+
+### 2.12
+Question: An auction can't be brought back quickly after a failure.
+Options: (a) it is void after some time; (b) it waits, however long.
+Asked: 12/30/26
+Answer: "(a), with the same 60 seconds as the video freeze, so there is one rule: any freeze longer than that cancels the auction, with no winner and no order. If nothing can record the cancellation yet, it is the first thing recorded on return. The cost is that a leader loses an item they were winning; the seller can run it again. Say "cancelled" here and keep "void" for unpaid sales." (12/30/26)
+
+> **Least sure:** 5,000 bids a second on one item. Most of those taps lose, and a price check before taking the lock would refuse them cheaply. So the row-lock version is weaker in our Problem Statement than a good engineer would build it. If the real peak is 500, a database row with that check may be enough, and the single-owner path is overbuilt. If it's 50,000, losing bids must be refused at the gateways. Recovery, one winner and fan-out stand either way. The RFC must compare against the improved row version, not the naive one.
