@@ -13,6 +13,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 | [Netflix](design-doc/netflix/) | Scoping | 12/30/26 | — |
 | [Uber](design-doc/uber/) | Scoping | 12/30/26 | — |
 | [ChatGPT](design-doc/chatgpt/) | Scoping | 12/30/26 | — |
+| [Whatnot](design-doc/whatnot/) | Scoping | 12/30/26 | — |
 
 **Status:** Scoping → Scoped (requirements settled) → Drafting (the design loop is running) → Reviewed (the bar-raiser approved, or you accepted what it left open) → Implemented (core mechanism built and tested)
 

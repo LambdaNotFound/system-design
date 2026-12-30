@@ -201,3 +201,83 @@ Question: A conversation is deleted while its reply is being written, and how so
 Options: (a) the reply is cancelled and everything goes; (b) the delete waits for the reply.
 Asked: 12/30/26
 Answer: "(a). It disappears from every device at once and is erased everywhere, backups included, within 30 days (guess). Cost: no undo." (12/30/26)
+
+## Round 2 of 3: Scale, failure and correctness
+
+> I read the draft. Three objections:
+> - FR1 loses the explicit retry of a failed reply, and that an accepted message is always kept.
+> - FR5 loses telling the person when their limit lifts.
+> - FR5's "or causing a refusal" is impossible on a full fleet. Say "or, while the remaining servers can carry the load, causing a refusal".
+
+### 2.1
+Question: Which scale numbers are requirements, which does the design derive, and is there growth to hold?
+Default: 12,000 messages a second at peak, prompts of 2,000 tokens and replies of 400 on average, 100 million people a day.
+Asked: 12/30/26
+Answer: "Requirements: 12,000 messages a second, averages of 2,000 and 400 tokens, maxima of 32,000 and 4,000, 100M people a day. The design derives the rest, node count included. State the fleet as a capability: it just carries that peak, with no spare. No GPU growth. Conversations are kept until deleted: plan for 3 years, about 1.1 PB before replicas (guess)." (12/30/26)
+
+### 2.2
+Question: How fast is the first word, and the words after it, and for which prompts?
+Default: 99% of accepted messages show a first word within 2 seconds, and 99% of the gaps between words are under 200 ms.
+Asked: 12/30/26
+Answer: "2 seconds for 99% of messages where the model reads at most 8,000 tokens, 10 seconds above that (guesses). The clock runs from send, and includes waiting and checking. Gaps: 200 ms, yes." (12/30/26)
+
+### 2.3
+Question: Overload: what still holds at twice the load the GPUs can serve, and how fast is a refusal?
+Default: accepted replies keep 2.2, the rest are refused within 1 second, free before paid.
+Asked: 12/30/26
+Answer: "The wait is inside the 1 second: by then, accepted or refused, for 99%. Add a floor, or a system that refuses everybody passes: at twice the load, still accept at least 90% of 12,000 a second (guess)." (12/30/26)
+
+### 2.4
+Question: What does "paid before free" promise, and may free people be refused altogether?
+Default: no paid message is refused while a free one is accepted.
+Asked: 12/30/26
+Answer: "Not strict message by message; that needs global agreement on every send. Instead: while paid messages alone would fit, 99.9% of those within their limit are accepted, whatever free demand is. At 5% paid, that's 1,200 a second at double load, so it nearly always holds. Free people may be refused altogether, for an hour or longer. That's the cost." (12/30/26)
+
+### 2.5
+Question: A model server dies in the middle of a reply: what does the person see, and for how long?
+Default: the text shown stays, and the reply goes on within a few seconds.
+Asked: 12/30/26
+Answer: "10 seconds for 99% (guess), mostly spent deciding the server is dead. No room held: 592 replies over about 324 writing nodes is two each. They go ahead of new messages, free ones included." (12/30/26)
+
+### 2.6
+Question: A zone is lost: what must still work, how soon, and what may be lost for good?
+Default: no accepted message and no shown text is lost; sending works again within 1 minute, with refusals.
+Asked: 12/30/26
+Answer: "They go on elsewhere within 1 minute, ahead of new messages, as an exception to 2.2 through 2.5. The sums: 64,000 replies need places, and the other 128,000 finish at about 8,000 a second, so places take about 8 seconds if nothing new is admitted. Rereading 64,000 × 2,200 tokens at 32k a second per node, on 217 surviving prompt nodes, takes about 20. A minute is honest, 10 seconds isn't. Afterwards don't promise two thirds at once: with a third of conversations uncached I get about 6,600 a second, rising to 8,000." (12/30/26)
+
+### 2.7
+Question: Every model server is down: what still works?
+Default: listing, opening and deleting conversations.
+Asked: 12/30/26
+Answer: "Yes, and sends are refused within 1 second. A reply that can't go on within 2 minutes ends as failed (guess): its text stays, and the person can retry." (12/30/26)
+
+### 2.8
+Question: Text is kept before it is shown, or just after?
+Default: before, so nothing shown is ever lost.
+Asked: 12/30/26
+Answer: "A requirement: text shown is never lost or changed, through the loss of a machine or zone, except by the safety checker. It costs less than I feared. Saving every 100 ms per reply is 1.9M writes a second, but grouped per server it's about 3,240, carrying some 19 MB a second. The real cost is a round trip to another zone before each piece shows." (12/30/26)
+
+### 2.9
+Question: How soon does Stop end the GPU work, and what if the server doesn't answer?
+Default: within 1 second.
+Asked: 12/30/26
+Answer: "Two promises. No new text on any device within 1 second, always. GPU work ends within 1 second for 99%. If the server doesn't answer, the reply still ends: late text is discarded and the server is treated as dead. The waste is bounded by the 160-second longest reply." (12/30/26)
+
+### 2.10
+Question: Nobody sees another person's text: what makes that a row that can be tested, prompt caches included?
+Asked: 12/30/26
+Answer: "Two tests. Put a unique marker in every conversation, run at peak while killing servers, and look for a marker in the wrong place; also try every call with another account's IDs. For the cache: yes, it's covered. Reusing one person's cached text for another leaks through speed, since a fast first word says "someone wrote this". So a person's text is reused only for that person; our own standard instructions may be shared. LLD1 must then say the server keeps caches apart by a key we give, and can continue from a partly written reply. Without the second, 2.5 is impossible." (12/30/26)
+
+### 2.11
+Question: The safety checker is slow or down: what happens to new and running replies?
+Options: (a) no new replies, running ones pause; (b) go on unchecked for a while.
+Asked: 12/30/26
+Answer: "(a), adjusted. "Down" is more than 2 seconds behind what's being shown (guess). New sends are refused. Running replies go on being written and kept, but stay hidden until checked, so no GPU sits idle. Cost: a checker outage is a chat outage, as an exception to 2.2." (12/30/26)
+
+### 2.12
+Question: The service that counts messages is down: what happens to limits?
+Options: (a) let everyone send; (b) refuse everyone.
+Asked: 12/30/26
+Answer: "(a). Overload refusal still protects the GPUs, and the plan comes from sign-in, not the counter. Cost: some people exceed their limit during the outage; we don't bill it back." (12/30/26)
+
+> **Least sure:** the traffic mix, meaning the 400-token reply and the borrowed 56.3% cache hit rate. If replies average 1,600 tokens, writing takes about 1,300 nodes against 326 for prompts, and cache-aware routing stops deserving a deep dive; places to write become everything. If hits are near zero, the fleet that "just carries" 12,000 a second doesn't, and everyone is refused sooner. The promises survive either way; the second deep dive might not. So the design should show its answer at both ends, not only at my guess.
