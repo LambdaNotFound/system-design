@@ -68,13 +68,13 @@ This RFC defines a chat service: a person's owner process shows only journaled t
 
 *Diagram: devices, API servers, reply servers owning 256 shards, DynamoDB, dispatcher with standbys, 722 model servers, safety checker, operators, three zones.*
 
-Deep dives: the Reply Owner (exact text through failures) and the Dispatcher (overload).
+Deep dives: Reply Owner (exact text through failures) and Dispatcher (overload).
 
 ### API
 
-API servers pass requests to the person's owner. Apps pick IDs; unknown and other people's get `404`, deleted ones `410`.
+API servers pass requests to the person's owner. Apps pick IDs; unknown and other people's get `404`, deleted `410`.
 
-- `POST /conversations/{id}/messages`: `message_id`, `turn` (its position), `text` (FR1). `202`; a repeat finds its ID at that turn: same reply. `409` reply running, unchecked, or turn taken; `413` too long; `422` unsafe; `429` with `lifts_at`; `503` busy, with jittered `Retry-After`.
+- `POST /conversations/{id}/messages`: `message_id`, `turn` (its position), `text` (FR1). `202`; a repeat finds its ID at that turn: same reply. `409` reply running, unchecked, or turn taken; `413` too long; `422` unsafe; `429` with `lifts_at`; `503` busy, jittered `Retry-After`.
 - `POST …/{turn}/retry`: the failed `attempt` (FR1). Same refusals except `429`; a repeat starts nothing.
 - `POST …/{turn}/stop` (FR3): the ending, repeatable.
 - `GET …/{turn}/live?offset` (FR2): text from `offset`, then the ending.
@@ -98,7 +98,7 @@ Keys start from the signed-in person, so nobody names another's row (NFR5). Owne
 
 ### Reply Owner
 
-People hash to 256 shards. One reply server owns each, takes its requests in turn, alone reads its replies.
+People hash to 256 shards. One reply server owns each and alone reads its replies, taking requests in turn.
 
 ```text
 commit: every 100ms, put changes, even none, at index n if empty.
@@ -211,9 +211,9 @@ load:  pool's unread/speed, counting waiting moves
    else the least wait; none above 562 replies.
 ```
 
-**Pool.** With none left, sends are refused, moved replies wait (EC1).
+**Pool.** With none left, sends are refused; moved replies wait (EC1).
 
-**Takeover**, judged like a claim, takes 7 s (NFR4). By then the new leader grants with whatever has been reported, counting each still-silent shard as the average of those heard, spread evenly over the pool:
+**Takeover**, judged like a claim, takes 7 s (NFR4). By then the new leader grants with whatever was reported, counting each still-silent shard as the reporting shards' average, spread evenly over the pool:
 
 ```mermaid
 sequenceDiagram
@@ -243,7 +243,7 @@ sequenceDiagram
 
 In a deploy, owners report to the standby too, then the leader writes it the next epoch: no pause.
 
-**Any mix.** Simulated, none refused at 90% of capacity; at twice that, over 90% accepted, no paid refused (NFR3).
+**Any mix.** Simulated, none refused at 90% of capacity; at twice that, over 90% of capacity accepted, no paid refused (NFR3).
 
 **First word in 1.7 s** (Appendix). Undecided at 0.8 s, safety check included (LLD3), the owner refuses as busy (NFR2).
 
@@ -261,7 +261,7 @@ Past 32,000 tokens, `reads_from` jumps until 24,000 remain, keeping a cached sta
 
 **Chosen:** One owner per shard, committing to DynamoDB with write-if-empty.
 
-- **Redis Streams, an in-memory log per reply.** Pro: resuming by ID built in. Con: asynchronous replication: a failover can lose shown text (NFR4).
+- **Redis Streams, an in-memory log per reply.** Pro: resuming by ID built in. Con: replicates asynchronously; a failover can lose shown text (NFR4).
 - **Each reply's writer appends to its own row.** Pro: a dead writer pauses only its replies. Con: 2.1 million writes a second, 38 times the cost; slower batches break NFR2.
 - **Our own Raft group per shard.** Pro: faster commits and takeovers. Con: a second store to run; batching hides its speed.
 
@@ -270,7 +270,7 @@ Past 32,000 tokens, `reads_from` jumps until 24,000 remain, keeping a cached sta
 **Chosen:** One dispatcher: how many by load, where by cache.
 
 - **Reply servers route from shared load reports.** Pro: no leader to lose. Con: simulated with reports 250 ms old, 2.8% of paid refused (NFR3).
-- **A queue instead of refusals.** Pro: short bursts wait. Con: at twice the peak, waits pass NFR2's 2 s in 3 s.
+- **A queue, not refusals.** Pro: short bursts wait. Con: at twice the peak, waits pass NFR2's 2 s in 3 s.
 
 ## Failure Modes and Observability
 
@@ -278,7 +278,7 @@ Three modes matter:
 
 - **A model server dies or slows.** It leaves the pool in 3 s; its 300 replies move in 4.
 - **A zone is lost.** After the dispatcher's 7 s takeover, 109,000 replies restart: simulated, 99% within 29 s, when sends return (NFR4).
-- **DynamoDB slows or stops.** Text pauses; sends are refused within 1 s; live owners keep their shards.
+- **DynamoDB slows or stops.** Text pauses; sends are refused within 1 s; live owners keep their shards, unless only journal writes fail.
 
 Metrics that track:
 
@@ -344,7 +344,7 @@ enum State {
 
 **First word.** Decide 0.8 s, commit 0.1, read 0.7 (3 above 8,000 tokens), show 0.1.
 
-**Minor rivals.** Limiting each server's wait, not fleet load: caches are lost, and 8,000/s accepted at twice the peak. Self-run Cassandra, for any cloud: a replica down too long revives deleted text (FR4).
+**Minor rivals.** Limiting each server's wait, not fleet load: it loses caches and accepts 8,000/s at twice the peak. Self-run Cassandra, for any cloud: a replica down too long revives deleted text (FR4).
 
 ## References
 
@@ -417,6 +417,7 @@ enum State {
 - R1: all six accepted. Dispatcher: the pool rule and an empty pool (R1-1), the takeover and its sequence diagram (R1-2), LLD2 and LLD3 cited. Data model: the `shards` table holds a `dispatcher` row for the leader's lease (R1-2). Alternatives: a row for each reply's writer (R1-3); Cassandra moved into the Reply Owner group; two rivals from checkpoint 1, a takeover at every deploy and no sends while a moved reply waits, cut for words. References and Evidence: DynamoDB links repinned to bfe8e5e, the backup window read from botocore (R1-4). Open Question 1 names the 56.3% hit rate, and Deploys hand over 1 shard a second under 0.1 s of load, the suggestion in D2; the simulation shows the load rule alone, with 4 shards every 5 s, still refuses 3.4% uncached, so the batch shrank too (R1-5). Estimates: open connections (R1-6). Zone loss rerun with dead servers in the pool. changes confirmed: R1-2
 - C3: corrected as the staff engineer asked. Takeover: by 7 s the new leader grants with whatever has been reported; a silent shard counts as the average of those heard, spread evenly over the pool, until its real state arrives (Dispatcher, prose and sequence diagram). Rerun with the zone and the leader lost and the dead owners' shards reporting late: 99% within 25.4 s, or 33.5 s with reports at 27 s (Evidence), so the body's 25 s stands. Wording: Failure Modes names the dispatcher's 7 s takeover; **Moving** says "from the text so far" again. For words: Cassandra went from Alternatives Considered to the Appendix's minor rivals, two equal rows of the Appendix table were merged, the `pool` definition was shortened, "one exact view" became "one view", Open Question 1 lost "limits change", and a few words went from Reply Owner, Any mix, Pool and the Raft rival. No conflict with a requirement.
 - R2: all three accepted. Reply Owner: empty commits, a claim that counts only good reads and looks again before claiming, in the sketch and the failure diagram (R2-1); API servers follow shards by journal index (R2-2). API: `/events` says to connect, then reload, with cuts and deletions final (R2-2). Dispatcher: the standby judges silence the same way, in the prose and the diagram (R2-1), and the planned change of leader (R2-3). Failure Modes: live owners keep their shards in a DynamoDB pause; the zone loss was rerun with replies that ended while their owner was dead restarted too, 109,000 replies and 29 s, which replaces the 25 s of checkpoints 1 to 4 (Evidence). For words: phrases trimmed in Estimates, Overview, API, Data model, Reply Owner, Dispatcher, Prompts and Alternatives, with no rule dropped; that a late shard's state replaces its estimate, and that room is asked before and after the safety check, are now said by the diagrams alone. changes confirmed: R2-1, R2-2
+- editorial: adopted with corrections: (1) R3-1, Failure Modes: "live owners keep their shards, unless only journal writes fail". (2) Dispatcher, Any mix: "over 90% accepted" read as 90% of sends, and is now "over 90% of capacity accepted". The Appendix table's three rows at twice the load accept 12,800 of 13,333, 5,000 of 5,340 and 8,000 of 8,100 a second, 94 to 99% of capacity, and 47 to 53% of sends. (3) Seven words cut to pay for those two, no meaning changed: Overview, "the" twice in the deep-dives line; API, "deleted `410`" for "deleted ones `410`", and "`503` busy, jittered" for "`503` busy, with jittered"; Dispatcher, Takeover, "whatever was reported" for "whatever has been reported", and "the reporting shards' average" for "the average of those heard"; Alternatives Considered, Dispatcher, "A queue, not refusals" for "A queue instead of refusals". 1,500 words.
 
 ## Objection responses
 
@@ -429,3 +430,4 @@ enum State {
 - R2-1: accepted. An owner commits every 100 ms even with nothing to say, so silence means trouble. A claimer counts silence only over reads that succeed, for 4 s, and any failed read or write starts it over. After raising the epoch it replays for 1 s, time it already spent, looks again, and drops the claim if the old owner's entries have resumed. In a model of the claim, pauses of 2 to 20 s depose 0 of 256 live owners, where the old rule deposed 253; if only the journal's writes fail, up to 64 can still go, with text exact. The dispatcher's standby had the same flaw and gets the same rule: its raise fails if the leader has renewed since. A zone lost with a 20 s pause now shifts by the pause: 99% in 46.5 s, 51.4 s with the pause at its worst moment. The simulation's gap the review names was real without a pause too: it dropped replies that ended while their owner was dead. Restarting them makes the zone loss 109,000 replies and 29 s, not 92,000 and 25 s, still inside NFR4's minute.
 - R2-2: accepted. No position is needed. An app connects to `/events` first, then reloads the list and what it shows, so a cut or deletion is in the stream or in the reload; both are final, so either order gives the same screen, and a deleted conversation answers `410`. The reload is what opening the app does anyway. Where the owner died before pushing, the device's connection never broke, so the API server catches up for it: it follows each shard by journal index and asks the new owner for what came after the last one it saw. A per-person position on `/events` would save the reload, at the cost of a counter and one more index.
 - R2-3: accepted. For a planned change, owners report to the standby as well as the leader; then the leader writes the standby the next epoch and stops granting, so the standby starts with the full state.
+- R3-1: accepted. Failure Modes now says "live owners keep their shards, unless only journal writes fail", the wording checkpoint 5 asked for. The figure, up to 64 of 256 shards, stays in Evidence; shown text is exact there too.
