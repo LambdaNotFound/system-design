@@ -116,3 +116,44 @@ Spot-checks:
 - RFC and diagram checks; 1,470 words, Appendix 298 | rerun, both flows viewed | held
 
 Verdict: revise
+
+## Round 4
+
+12/30/26
+
+Summary: Both round 3 objections are closed, and nothing blocking is left. Pages now choose a zone by name, and "sold out" is counted from every unsold seat. The new zone rule covers a zone that goes silent, but not one that still answers fans after losing the primary. A third of an event's pages would stay there, and some fans would miss their turn.
+
+Derivation, carried from round 1 unchanged:
+
+- Each event has one serialized, zone-replicated owner for seats, turns, attempts and clocks.
+- Authorize, record paid only if still open, then capture.
+- 125,000 payments at 600/s take 208 s: queue them fairly per event.
+- A place is a durable row, ranked against a shared counter.
+- One fenced admitter starts turns; snapshots serve maps.
+- The provider breaker is global and needs a probe.
+
+Objections:
+
+- R4-1 | should-fix | Pages leave a zone only when it is unanswered. One cut off from the primary still answers: `503`s, or places from an old copy that never show a turn. A third of pages stay (NFR5). | Bound the age of copies servers may answer from; let a `503` change zone too.
+
+Closed:
+
+- R3-1: resolved. Each event has a hostname per zone, and the page's files come from a CDN.
+- R3-2: resolved. Servers copy unsold seats, free or held, and "sold out" needs none left.
+- Rounds 1 and 2 fixes: still in place.
+
+Spot-checks:
+
+- Pages leave a silent zone within 41 s | `r3zone.py` rerun, 34 + 2 + 5 | held
+- Pages leave a zone that answers `503` | own simulation of the text's rule | failed: 33% still there at 60 s, none if a `503` changes zone
+- "Sold out" never early | `r3zone.py` rerun | held: 0 false from unsold seats, 20,025 of 33,189 copies from free ones
+- One address and one DNS name in each zone | AWS, Network Load Balancers | held
+- A page can time out its own call | MDN, AbortSignal.timeout | held
+- 48,000 connections a second, 6,000 a server; 8.3 GB/s | recomputed | held
+- 41,700 joins a second | `scoping.md` | held
+- NFR1, NFR2 search | `pay3.py` rerun | held: 535,134 states, no violation
+- Silence pauses 20 of 20 runs, none when healthy | `silence.py` rerun | held
+- Requirement rows | brief | held
+- RFC and diagram checks; 1,480 words, Appendix 300 | rerun, both flows viewed | held
+
+Verdict: revise
