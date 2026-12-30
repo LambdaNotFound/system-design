@@ -12,7 +12,7 @@ People chat with a language model that writes each reply over 16 seconds. Nothin
 
 ## Problem Statement
 
-A reply must outlive every connection and machine carrying it, on fixed GPUs. The forcing question is how to keep replies exact while machines fail, and refuse early what the GPUs can't write.
+The forcing question is how to keep replies exact while connections and machines fail, on fixed GPUs, and refuse early what they can't write.
 
 ## Requirements
 
@@ -48,24 +48,25 @@ A reply must outlive every connection and machine carrying it, on fixed GPUs. Th
 
 ### Out of Scope
 
-- Given: models, training, answer quality, insides of sign-in, billing and checker (LLD1, LLD3).
+- Given: models, training, answer quality, insides of sign-in, billing, checker (LLD1, LLD3).
 - Later: tools, web search, running code, images, voice, files, long "thinking" replies, memory across conversations, searching history, sharing, teams, custom assistants, public API, chat without an account, notifications, renaming, titles, editing messages, "try again", legal requests, a second region (LLD2).
 
 ## Estimates
 
 Speeds are DeepSeek's, per 8 GPUs; all assumed.
 
-- **Fleet.** 12,000/0.9=13,333 messages/s, each 2,000×43.7%/32,200 (uncached reading) + 400/14,800 (writing) = 0.054 server-seconds: 722 servers. Uncached, they carry 8,100/s, so routing follows the cache.
+- **Fleet.** 12,000/0.9=13,333 messages/s, each 2,000×43.7%/32,200 (uncached reading) + 400/14,800 (writing) = 0.054 server-seconds: 722 servers. Uncached, 1,190: routing follows the cache.
 - **Saving.** 13,333×400/25=213,333 running replies, ×10 batches/s×26 B=55 MB/s. One journal takes 1 MB/s: 256 suffice.
+- **Connections.** At twice the peak, 24,000 messages/s×300 s open=7.2 million `/events`: 108 API servers of 100,000, a zone spare.
 - **History.** 500 million messages/day×2 KB×1,095 days=1.1 PB: a partitioned store.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines a chat service: an owner process orders each person's changes in a replicated journal and shows only journaled text; one dispatcher picks which messages get a GPU server. It assumes server speeds, commit times and checker capacity (Open Questions).
+This RFC defines a chat service: each person's owner process shows only journaled text; one dispatcher picks which messages get a GPU server. It assumes server speeds, cache hits, commit times and checker capacity (Open Questions).
 
-*Diagram: devices, API servers, reply servers owning 256 shards, DynamoDB, dispatcher with standbys, 722 model servers, safety checker, operators, three zones. Tokens reach devices only through reply servers.*
+*Diagram: devices, API servers, reply servers owning 256 shards, DynamoDB, dispatcher with standbys, 722 model servers, safety checker, operators, three zones.*
 
 Deep dives: the Reply Owner (exact text through failures) and the Dispatcher (overload).
 
@@ -87,7 +88,7 @@ Access patterns: append unless someone else has; read a conversation in order; l
 
 ```text
 journal        shard, index                 kept a day
-shards         shard
+shards         shard, or "dispatcher"
 people         person
 conversations  person, conversation         index: last_activity
 turns          person+conversation, turn
@@ -155,7 +156,7 @@ sequenceDiagram
 
 **Checking.** Until `checked_to` reaches `shown_to`, sends are refused (EC2). Once unchecked text is 2 s old, `shown_to` waits for it (EC3).
 
-**Moving.** When tokens are 3 s overdue, the owner starts a new attempt elsewhere from the text so far and closes the old stream, so its words reach nobody (EC5).
+**Moving.** When tokens are 3 s overdue, the owner starts a new attempt elsewhere and closes the old stream, so its words reach nobody (EC5).
 
 ```mermaid
 sequenceDiagram
@@ -187,29 +188,59 @@ sequenceDiagram
     N-->>D: text
 ```
 
-**Deploys** hand over four shards every 5 s. Replies restart on the same servers, cached: simulated, 99% within 0.8 s, refusing no send (NFR3).
+**Deploys** hand over a shard a second while load is under 0.1 s, so never at the peak: simulated uncached, 99% of replies restart within 1 s and 0.01% of sends are refused (NFR3).
 
-**Pros:** no consensus code. **Cons:** text shows in 100 ms batches plus a commit, inside NFR2's 200; a dead owner pauses its people 6 s; deploys need warm followers.
+**Pros:** no consensus code. **Cons:** text shows in 100 ms batches plus a commit, inside NFR2's 200; a dead owner pauses its people 6 s.
 
 ### Dispatcher
 
-One process tracks each model server's running replies and unread prompt tokens. Owners report changes at once and full state every second, so a standby rebuilds in 2 s (NFR4), or beforehand in a deploy.
+One leader tracks running replies and unread prompt tokens on the fixed fleet (LLD2). Owners report changes at once.
 
 ```text
-speed: 32,200×(1-running/592)    tokens/s for reading
+speed: 32,200×(1-running/592)    tokens/s read
 wait:  unread/speed
-load:  total unread/total speed  counting moved replies not yet placed
+pool:  servers whose last one-token probe, sent every second,
+       was answered within wait+1s
+load:  pool's unread/speed, counting moved replies not yet placed
 
 1. Moved replies take free room first.
 2. How many: free sends while load ≤0.2s, paid while ≤0.5s,
    none while >1% of replies are 2s unchecked or no checker answers (EC3).
-3. Where: the conversation's last server if its wait ≤0.6s,
+3. Where, in the pool: the conversation's last server if its wait ≤0.6s,
    else the least wait; none above 562 replies.
 ```
 
-**Self-adjusting.** Simulated with long replies or cold caches (Appendix), nothing is refused at 90% of capacity; at twice that, over 90% is accepted and no paid send refused (NFR3).
+**Pool.** With no server left, sends are refused at once and moved replies wait (EC1).
 
-**First word in 1.7 s** (Appendix). The owner asks before and after the safety check; undecided at 0.8 s, it refuses as busy (NFR2).
+**Takeover** takes 7 s (NFR4), none in a deploy:
+
+```mermaid
+sequenceDiagram
+    participant A as Leader
+    participant D as DynamoDB, dispatcher row
+    participant S as Standby
+    participant O as Every reply owner
+    loop every second
+        A->>D: renew epoch 5, if still mine
+        S->>D: read
+    end
+    Note over A: freezes
+    Note over O: undecided at 0.8 s, so sends are refused as busy
+    Note over A: 3 s after its last renewal it may grant nothing
+    S->>D: no renewal for 4 s, so epoch 6, if still 5
+    D-->>S: written
+    S->>O: epoch 6, send your full state
+    O-->>S: replies, unread tokens, moves waiting
+    Note over O: from here, ignores epoch 5
+    S->>O: grants, epoch 6
+    Note over A: wakes
+    A--xO: late grant, epoch 5, ignored
+    A--xD: renewal fails, so it becomes a standby
+```
+
+**Any mix.** Simulated (Appendix), nothing is refused at 90% of capacity; at twice that, over 90% is accepted and no paid send refused (NFR3).
+
+**First word in 1.7 s** (Appendix). The owner asks before and after the safety check (LLD3); undecided at 0.8 s, it refuses as busy (NFR2).
 
 **Draining.** A drained server empties in 4,000/25=160 s; the next waits for load under 0.1 s (FR5).
 
@@ -221,13 +252,14 @@ Past 32,000 tokens, `reads_from` jumps until 24,000 remain, so later prompts kee
 
 ## Alternatives Considered
 
-### Reply Owner
+### Reply Owner and store
 
-**Chosen:** One owner per shard, committing to a DynamoDB journal with write-if-empty.
+**Chosen:** One owner per shard, committing to DynamoDB with write-if-empty.
 
 - **Redis Streams, an in-memory log per reply.** Pro: resuming by ID built in. Con: asynchronous replication: a failover can lose shown text (NFR4).
+- **Each reply's writer appends to its own row.** Pro: a dead writer pauses only its replies. Con: 2.1 million writes a second, at 38 times the cost; slower batches break NFR2's 200 ms.
 - **Our own Raft group per shard.** Pro: faster commits and takeovers. Con: a second replicated store to run, whose speed batching hides.
-- **A takeover at every deploy.** Pro: one path. Con: 6 s pauses with nothing failed (NFR3).
+- **Cassandra, self-run.** Pro: any cloud. Con: a replica down past the deletion grace period revives deleted text (FR4).
 
 ### Dispatcher
 
@@ -235,31 +267,22 @@ Past 32,000 tokens, `reads_from` jumps until 24,000 remain, so later prompts kee
 
 - **Reply servers route from shared load reports.** Pro: no leader to lose. Con: simulated with reports 250 ms old, 2.8% of paid refused (NFR3).
 - **A queue instead of refusals.** Pro: short bursts wait. Con: at twice the peak it passes NFR2's 2 s in 3 s.
-- **No sends while a moved reply waits.** Pro: nothing to estimate. Con: one waiting reply refuses everybody (NFR3).
-
-### Store
-
-**Chosen:** DynamoDB for journal and history.
-
-- **Cassandra, a self-run store.** Pro: runs on any cloud. Con: a replica down past the deletion grace period brings deleted text back (FR4).
 
 ## Failure Modes and Observability
 
-Four modes matter:
+Three modes matter:
 
-- **A model server dies or slows.** Its 300 replies move in 4 s.
-- **A zone is lost.** After 6 s of claims, 92,000 replies restart, 28,000 for their dead owners: simulated, 99% within 25 s, when sends return (NFR4).
-- **Caches go cold.** Free sends are refused.
+- **A model server dies or slows.** It leaves the pool in 3 s; its 300 replies move in 4.
+- **A zone is lost.** After 7 s of claims, 92,000 replies restart: simulated, 99% within 25 s, when sends return (NFR4).
 - **DynamoDB slows or stops.** Text pauses; sends are refused within 1 s.
 
 Metrics that track:
 
-- First-word, gap and commit p99; check lag; stops unconfirmed.
-- Load, refusals by plan, cache hits, claims, handovers, moves.
+- First-word, gap and commit p99; check lag; unconfirmed stops; load; pool size; refusals by plan; cache hits; claims; moves.
 
 ## Open Questions
 
-1. **Do model servers reach these speeds, reading without slowing replies, and restart replies from cache?** Current design: assumed. If not, limits change.
+1. **Do model servers reach DeepSeek's speeds, reading while writing, and 56.3% cache hits?** Current design: assumed. If not, limits change and the fleet grows.
 2. **Do 99% of commits take under 50 ms, and zone losses pause them under 20 s?** Current design: assumed. If not, Raft wins.
 3. **Can the checker take 213,000 partial replies a second, and erase them within 30 days?** Current design: assumed, beyond LLD3. If not, EC2 or FR4 fails.
 
@@ -268,7 +291,7 @@ Metrics that track:
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
 | 1 | Owner | Journal, claims, handovers, endings, moves (FR2, FR3, NFR4, EC1, EC5). | none |
-| 2 | Dispatcher | Placement, drains (FR5, NFR1, NFR2, NFR3). | **model server** (external, speeds) |
+| 2 | Dispatcher | Placement, pool, takeover, drains (FR5, NFR1, NFR2, NFR3, NFR4, EC1). | **model server** (external, speeds) |
 | 3 | Checks | Hiding, cuts (EC2, EC3). | Task 1, **safety checker** (external, capacity) |
 | 4 | Conversations | API, prompts, limits, erasure (FR1, FR4, FR5, EC4, NFR5). | Task 1 |
 
@@ -278,7 +301,7 @@ Metrics that track:
 
 ```text
 journal        epoch, changes
-shards         owner, epoch, checkpoint
+shards         owner, epoch, checkpoint or renewal count
 people         window_start, count
 conversations  last_activity, first_words, last_turn, server, reads_from, deleted
 turns          message_id, message, and the reply state below
@@ -323,11 +346,11 @@ enum State {
 ## References
 
 - [DeepSeek-V3/R1 inference system overview](https://github.com/deepseek-ai/open-infra-index/blob/56d86855fcf6e08fdfd45ce6280bd24322c93351/202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md), the server speeds and cache hit rate.
-- [DynamoDB: Condition expressions](https://github.com/awsdocs/amazon-dynamodb-developer-guide/blob/db4b6c89506d63a122635cfa86f24bf6a2c81715/doc_source/Expressions.ConditionExpressions.md), write-if-empty.
-- [DynamoDB: Read consistency](https://github.com/awsdocs/amazon-dynamodb-developer-guide/blob/db4b6c89506d63a122635cfa86f24bf6a2c81715/doc_source/HowItWorks.ReadConsistency.md), consistent reads and copies across zones.
-- [DynamoDB: Partition key design](https://github.com/awsdocs/amazon-dynamodb-developer-guide/blob/db4b6c89506d63a122635cfa86f24bf6a2c81715/doc_source/bp-partition-key-design.md), the 1 MB a second behind the journal count.
-- [DynamoDB: Local secondary indexes](https://github.com/awsdocs/amazon-dynamodb-developer-guide/blob/db4b6c89506d63a122635cfa86f24bf6a2c81715/doc_source/LSI.md), the consistent index on `last_activity`.
-- [DynamoDB: Point-in-time recovery](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/PointInTimeRecovery_Howitworks.html), a backup window of 1 to 35 days.
+- [DynamoDB: Condition expressions](https://github.com/awsdocs/amazon-dynamodb-developer-guide/blob/bfe8e5ee42f3cae9f0b58580f8d3816d21781d6a/doc_source/Expressions.ConditionExpressions.md), write-if-empty.
+- [DynamoDB: Read consistency](https://github.com/awsdocs/amazon-dynamodb-developer-guide/blob/bfe8e5ee42f3cae9f0b58580f8d3816d21781d6a/doc_source/HowItWorks.ReadConsistency.md), consistent reads and copies across zones.
+- [DynamoDB: Partition key design](https://github.com/awsdocs/amazon-dynamodb-developer-guide/blob/bfe8e5ee42f3cae9f0b58580f8d3816d21781d6a/doc_source/bp-partition-key-design.md), the 1 MB a second behind the journal count.
+- [DynamoDB: Local secondary indexes](https://github.com/awsdocs/amazon-dynamodb-developer-guide/blob/bfe8e5ee42f3cae9f0b58580f8d3816d21781d6a/doc_source/LSI.md), the consistent index on `last_activity`.
+- [DynamoDB's API model, in the AWS SDK for Python](https://github.com/boto/botocore/blob/f753cbc437dba6cc5bfb798ba9b3a56248f7253d/botocore/data/dynamodb/2012-08-10/service-2.json), a backup window of 1 to 35 days.
 - [DynamoDB lock client](https://github.com/awslabs/amazon-dynamodb-lock-client/blob/f75e3a292dfce79cd07ac6727382bde1f4ea96df/README.md), judging a lease stale without comparing clocks.
 - [Redis: Replication](https://github.com/redis/docs/blob/4233ea4cfc4b81081243da27aac04a8ac6070e7b/content/operate/oss_and_stack/management/replication.md), acknowledged writes lost in a failover.
 - [Cassandra: Tombstones](https://github.com/apache/cassandra/blob/afbf83d68d22b5106082adc076b26606aa33b58d/doc/modules/cassandra/pages/managing/operating/compaction/tombstones.adoc), deleted data returning after the grace period.
@@ -342,27 +365,29 @@ enum State {
 | --- | --- | --- |
 | A node of 8 GPUs reads 73,700 tokens/s with 56.3% cache hits, or writes 14,800; replies run at 20 to 22 tokens/s | DeepSeek overview, github.com/deepseek-ai/open-infra-index at 56d8685, extract read 12/30/26 | observed for their fleet; assumed for ours |
 | 32,200 uncached tokens/s, 592 replies a server at full writing | 73,700 × (1 - 0.563) = 32,207, if a hit costs nothing; 14,800 ÷ 25 | assumed |
-| 722 servers; 8,100/s with no cache; 5,340/s at 1,600-token replies | NFR1: 12,000 ÷ 0.9 = 13,333; 874 ÷ 32,207 + 400 ÷ 14,800 = 0.0542; 722 ÷ (2,000 ÷ 32,207 + 0.0270) = 8,100; 722 ÷ (0.0271 + 0.1081) = 5,340 | assumed |
+| 722 servers, or 1,190 with no cache, which 722 meets only to 8,100/s; 5,340/s at 1,600-token replies | NFR1: 12,000 ÷ 0.9 = 13,333; 874 ÷ 32,207 + 400 ÷ 14,800 = 0.0542; uncached 2,000 ÷ 32,207 + 0.0270 = 0.0891, × 13,333 = 1,188; 722 ÷ 0.0891 = 8,100; 722 ÷ (0.0271 + 0.1081) = 5,340 | assumed |
 | 25 tokens/s, 500 million messages a day, 2 KB a turn | `scoping.md` Evidence, the staff engineer's guesses | assumed |
 | 26 B a reply per batch | 2.5 tokens × 4 B + 16 B of IDs and offsets | assumed |
-| One key takes 1,000 write units a second of 1 KB | awsdocs/amazon-dynamodb-developer-guide at db4b6c8, `bp-partition-key-design.md` and `ServiceQuotas.md`, read 12/30/26 | observed |
+| 7.2 million open `/events`, 108 API servers | NFR2 and NFR3 hold to twice the peak: 24,000 messages/s × 300 s open for each message; ÷ 100,000 a server = 72, × 3/2 so two zones hold all. Both the 300 s and the 100,000 are guesses with no source; Task 4 measures the second. About 28,000 a shard, so an owner pushes to API servers, not to devices | assumed |
+| A row for each reply costs 2.1 million writes a second, 38 times the journal's write units | 213,333 × 10 = 2.13 million, 1 unit each; the journal: 256 × 10 = 2,560 writes of 21.7 KB, 22 units each, 56,320 units. One write a second for each reply still costs 4 times as much, and shows text in 1 s lumps. A unit is 1 KB, rounded up: `ProvisionedThroughput.md` at bfe8e5e, read 12/30/26 | inferred, from an assumed batch size |
+| One key takes 1,000 write units a second of 1 KB | awsdocs/amazon-dynamodb-developer-guide at bfe8e5e, `bp-partition-key-design.md`, read 12/30/26 | observed |
 | Conditional puts on an absent key; consistent reads, and on a local secondary index; copies in several zones; a 200 means durable | same repository, `Expressions.ConditionExpressions.md`, `HowItWorks.ReadConsistency.md`, `LSI.md`, `Introduction.md`, read 12/30/26 | observed |
 | A write is confirmed by a quorum of replicas across zones | DynamoDB, USENIX ATC 2022, https://www.usenix.org/conference/atc22/presentation/elhemali; search excerpts of summaries only, 12/30/26 | assumed |
-| 400 KB an item bounds a batch: 55 MB/s ÷ 256 ÷ 10 = 21 KB | `ServiceQuotas.md`, as above; arithmetic | observed limit, assumed size |
+| 400 KB an item bounds a batch: 55 MB/s ÷ 256 ÷ 10 = 21 KB | `Limits.md`, same repository and commit; arithmetic | observed limit, assumed size |
 | Expired rows go "typically within 48 hours", so journal 3 days + backups 14 = 17 days, under FR4's 30 | `howitworks-ttl.md`, as above; arithmetic | inferred |
-| A backup window of 1 to 35 days | https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/PointInTimeRecovery_Howitworks.html, search excerpt, 12/30/26; the page is blocked here | assumed |
+| A backup window of 1 to 35 days | boto/botocore at f753cbc, `service-2.json` for DynamoDB, `RecoveryPeriodInDays`: min 1, max 35, read 12/30/26. The guide archived at bfe8e5e predates it and says a fixed 35 | observed |
 | Write-if-empty keeps shown text a prefix of the journal through freezes, claims and lost answers | own random-interleaving model of commit, show and claim: 0 of 20,000 runs lost or changed shown text; with plain puts, 19,600 did | observed on the model |
 | A lease judged stale by a local timer needs no shared clock | awslabs/amazon-dynamodb-lock-client at f75e3a2, `README.md`, read 12/30/26 | observed |
 | A new owner is up in about 6 s | 4 s silence + 1 s polling + 1 s load (10 s × 215 KB/s of journal, and about 833 replies); none yet, Task 1 measures it | assumed |
 | Dispatcher results: every simulation number in the body and Appendix | own simulation, 5 ms steps, 722 servers; prompts lognormal (sigma 1.0, capped 32,000), replies lognormal (sigma 0.8, capped 4,000), arrivals Poisson; a server reads its queue in order at `speed` and writes 25 tokens/s a reply; 100 s warm-up, then 120 s | observed on the model, whose inputs are assumed |
 | Limiting each server's wait (free 0.3 s, paid 0.7 s, spill at 0.15 s) accepted 8,050/s at twice the peak, half paid, with 1.6% cache hits and 33% of paid refused | the same simulation; other thresholds gave 7,900 to 8,050 | observed on the model |
 | Shared reports: 48 routers, each with its own grants added to a 250 ms old view, last server first, else the better of two random: 2.8% of paid refused at twice the peak, half paid; at 1 s, 36% | the same simulation | observed on the model |
-| Zone loss: 92,463 replies restart, 64,592 whose model server died and 27,871 on surviving servers whose owner died, all from 6 s after the loss; 99% by 24.7 s; sends come back in the 25th second, then 8,640/s with a read p99 of 0.55 s from 30 s on; 26.3 s at twice the peak, half paid; with 1,600-token replies, past what NFR1 asks, 51 s | the same simulation, rerun 12/30/26 with load counting the replies still waiting and with owner loss, which round 0's run (99% in 17.4 s, sends back at 20 s) left out; NFR1: 192,000 ÷ 3 = 64,000, and 128,000 ÷ 3 = 42,700 less those that end within 6 s | observed on the model |
-| A zone's recovery stays inside NFR4's minute | 25 s + a commit pause under 20 s (Open Question 2) = 45 s | inferred from assumed inputs |
-| Refusing every send while a moved reply waits gives the same recovery second by second | the same simulation, both rules: a reply waits only while every server's wait is over 0.6 s, when load is already past paid's 0.5 s. They differ when one reply waits and the fleet has room, which the model never produces | observed on the model |
-| Losing 1 server refuses nothing at the peak; losing 10 at once refuses 5,400 sends, all in the one second their 2,900 replies need the room | the same simulation | observed on the model |
-| Handing over 4 shards every 5 s: 48,000 replies restarted in 80 s, 99% within 0.79 s, 0.84 s at most, nothing refused at the peak and no paid send at twice it; 8 shards refuse 0.3%; with nothing cached 0.95 s and 5% refused | the same simulation, with 0.25 s assumed for the two commits, the follower's read and the cancel, and 5% of the 2,200 tokens reread; 256 shards take 320 s | observed on the model, whose inputs are assumed |
-| A server's cache holds the text it is writing, so a restart there rereads little | vllm-project/vllm at 4fe3424, `prefix_caching.md`, "Running request" step 3: a full block is cached as it fills, read 12/30/26; for the given server, LLD1 says only that it keeps a prefix cache | observed for vLLM, assumed for ours |
+| Zone loss: 92,463 replies restart, 64,592 whose model server died and 27,871 on surviving servers whose owner died. Dispatcher leader lost too, so nothing is placed for 7 s: 99% by 23.8 s, sends back in the 24th second, then 8,590/s; at twice the peak, half paid, 25.3 s. Leader alive and dead servers still in the pool for 3 s: 3,000 sends and moves go to them and move again, 99% by 22.0 s, 24.2 s at twice the peak | the same simulation, rerun for round 1 with dead servers staying in the pool until their probes are late, which earlier runs left out; NFR1: 192,000 ÷ 3 = 64,000, and 128,000 ÷ 3 = 42,700 less those that end within 6 s | observed on the model |
+| A zone's recovery stays inside NFR4's minute | 25.3 s + a commit pause under 20 s (Open Question 2) = 45 s | inferred from assumed inputs |
+| Losing 1 server refuses nothing at the peak, and 2 messages reach it before it leaves the pool, 23 at twice the peak; losing 10 at once refuses 4,900 sends, nearly all in the one second their 2,600 replies need the room | the same simulation, dead servers in the pool for 3 s | observed on the model |
+| A dead server leaves the pool in 3 s | a probe each second + 1 s allowed + a wait of at most 0.6 s = 2.6 s. A slow server's wait is wrong by at most 1 s, or it leaves | inferred |
+| A new dispatcher leader grants within 7 s | 4 s silence + 1 s polling + 2 s for the owners' state and its first probes; none yet, Task 2 measures it. The old leader stops at 3 s by its own clock, before the 4 s, and one frozen in mid-grant is refused by its epoch | assumed |
+| Handing over 1 shard a second, nothing cached: at 10,000/s, where load is under 0.1 s, 0.01% of sends refused, no paid one, 99% of replies restarted within 0.91 s, 0.97 s at most; none refused at 8,000/s; 3.6% refused at 12,000/s, where the load rule stops it. 4 shards every 5 s, uncached, still refuse 3.4% at 10,000/s and 1.7% at 8,000/s, so the load rule alone is not enough | the same simulation, with 0.25 s assumed for the two commits, the follower's read and the cancel, and 2,200 tokens reread; 256 shards take 256 s | observed on the model, whose inputs are assumed |
 | Shown text stays a prefix of the journal through handovers mixed with freezes, wrong takeovers and lost answers | own random-interleaving model with the "handed over" entry: 0 of 20,000 runs bad over 39,000 handovers; with plain puts, 19,695 | observed on the model |
 | A retry can take a person past the limit by as many messages as failed and were then retried, not only by one | FR5 uncounts each failure, so each frees a send | inferred |
 | Mean load 0.139 s at 12,000/s and 0.092 at 10,000/s, so drains proceed below about 10,000/s | the same simulation | observed on the model |
@@ -378,5 +403,13 @@ enum State {
 
 - R0: first draft.
 - C1: corrected as the staff engineer asked. (1) Endings: a cut overrides any; a stop or failure after `Finished` counts only with text still hidden (Ending, Checking, the `State` comments). (2) Planned handover: a "handed over" entry and a caught-up follower, 4 shards every 5 s, and a dispatcher standby warmed before a deploy (Reply Owner, Dispatcher, Metrics, Open Question 1, Work Breakdown). (3) Moved replies take free room first and load counts those waiting; the zone loss was rerun, now with lost owners: 99% and sends back at 25 s, not 18 and 20 (Dispatcher, Failure Modes, Appendix table). (4) A retry is never refused `429`, and recounts when it completes or is stopped (API, Prompts, limits, deletion). The two replaced rules went to Alternatives Considered; for room, the first-word sum and the per-server limit went to the Appendix, the PostgreSQL rival was cut and other sentences were shortened. No conflict with a requirement.
+- R1: all six accepted. Dispatcher: the pool rule and an empty pool (R1-1), the takeover and its sequence diagram (R1-2), LLD2 and LLD3 cited. Data model: the `shards` table holds a `dispatcher` row for the leader's lease (R1-2). Alternatives: a row for each reply's writer (R1-3); Cassandra moved into the Reply Owner group; two rivals from checkpoint 1, a takeover at every deploy and no sends while a moved reply waits, cut for words. References and Evidence: DynamoDB links repinned to bfe8e5e, the backup window read from botocore (R1-4). Open Question 1 names the 56.3% hit rate, and Deploys hand over 1 shard a second under 0.1 s of load, the suggestion in D2; the simulation shows the load rule alone, with 4 shards every 5 s, still refuses 3.4% uncached, so the batch shrank too (R1-5). Estimates: open connections (R1-6). Zone loss rerun with dead servers in the pool. changes confirmed: R1-2
 
 ## Objection responses
+
+- R1-1: accepted. Each second the leader sends every server a one-token prompt. A server not answering within 1 s of its predicted wait is out of the pool, within 3 s of dying, and back once a probe is on time. Load and "last server" count only the pool, so a lost zone's speed is gone with it. With none in the pool, sends are refused at once and moved replies wait, then fail at 2 minutes (EC1). Any on-time probe readmits, so a leader that stalls and sees every probe late loses about a second of sends, not its fleet. Simulated with dead servers taking work until they leave: 99% of a zone's replies restart within 25.3 s at worst.
+- R1-2: accepted. The leader renews a row every second and stops granting 3 s after its last renewal; after 4 s a standby raises the epoch with a conditional write, collects every owner's state and grants by 7 s. An owner ignores epochs below the highest it has answered, so a leader frozen in mid-grant grants nothing. Replies being written don't depend on it.
+- R1-3: accepted. Added, with its real gain (no shard takeover) and its kill reason: 2.1 million writes a second, 38 times the write units, and slower batches break NFR2's 200 ms.
+- R1-4: accepted. The links point at bfe8e5e, and each page was opened there; `ServiceQuotas.md` is `Limits.md` at that commit. That guide says the backup window is a fixed 35 days, so the 1 to 35 now rests on the current API model. LLD2 is cited in Dispatcher, LLD3 at the safety check.
+- R1-5: accepted. Open Question 1 asks about the hit rate, and Estimates gives the fleet with none, 1,190. Deploys no longer count on the cache: see the R1 entry.
+- R1-6: accepted. 7.2 million at twice the peak sizes the API servers at 108. The 300 s an app stays open and the 100,000 a server holds are guesses, marked so in Evidence.
