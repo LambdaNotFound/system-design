@@ -76,3 +76,43 @@ Spot-checks:
 - RFC and diagram checks; 1,449 words, Appendix 299 | rerun, both flows viewed | held
 
 Verdict: revise
+
+## Round 3
+
+12/30/26
+
+Summary: Both round 2 objections are closed, and nothing blocking is left. Seat maps now have a mechanism that holds when simulated, and each event has its own address in place of a shared router. That change leaves one gap: when a zone dies, the text says pages move to another, but gives them no way to choose one. Separately, the "sold out" count has no stated source.
+
+Derivation, carried from round 1 unchanged:
+
+- Each event has one serialized, zone-replicated owner for seats, turns, attempts and clocks.
+- Authorize, record paid only if still open, then capture.
+- 125,000 payments at 600/s take 208 s: queue them fairly per event.
+- A place is a durable row, ranked against a shared counter.
+- One fenced admitter starts turns; snapshots serve maps.
+- The provider breaker is global and needs a probe.
+
+Objections:
+
+- R3-1 | should-fix | "Unanswered pages try another zone" has no means: an event has one hostname, and a page can't choose which of its addresses the browser uses. The 39 s bound assumes it can (NFR5). | Say how a page reaches a chosen zone.
+- R3-2 | should-fix | `me` promises an unsold count to a million pages, but servers copy only free seats. Counted from those, "sold out" shows whenever every seat is held (EC3). | Name the unsold count among what servers copy.
+
+Closed:
+
+- R2-1: resolved. Servers copy free seats and turns every 0.5 s and answer maps from memory.
+- R2-2: resolved. Each event has its own hostname and load balancers, so no router is shared. R3-1 is about the replacement.
+- Round 1 fixes: still in place.
+
+Spot-checks:
+
+- Maps at most 1.8 s old; 24 reads a second | `r2map.py` rerun | held: 1.85 s at worst, 0.26% over 2 s with losses
+- Pages leave a lost zone within 39 s | `r2map.py` read and rerun | failed as support: it lets each page pick its zone after 2 s
+- The client, not the service, picks among a name's addresses | AWS, How Elastic Load Balancing works | held
+- How long browsers wait on a dead address | web search | unchecked: only old, conflicting reports
+- A DNS name for each tenant leads to its cell | AWS, Using Amazon Route 53 | held
+- 16 callback destinations, three days of repeats | Stripe webhooks | held
+- NFR1, NFR2 search | `pay3.py` rerun | held: 535,134 states, no violation
+- Requirement rows | brief | held
+- RFC and diagram checks; 1,470 words, Appendix 298 | rerun, both flows viewed | held
+
+Verdict: revise
