@@ -12,7 +12,7 @@ People picking a place need nearby businesses, ranked and reviewed. Nothing runs
 
 ## Problem Statement
 
-Searches rank up to 20,000 matches by changing ratings, and must outlive the database taking writes. The forcing question is how to rank from copies while every rating equals a recount.
+Searches rank up to 20,000 matches by changing ratings, and must outlive the write database. The forcing question is how to rank from copies while every rating equals a recount.
 
 ## Requirements
 
@@ -56,24 +56,24 @@ Searches rank up to 20,000 matches by changing ratings, and must outlive the dat
 - **Ranking.** 17,400 searches/s ÷ 10,266 on six cores (synthetic probe, dense) × 6 = 10.2 cores: one 16-core server; six cover failures.
 - **Size.** 10 million × 1 KB (assumed) + 5.1 GB lookups (probe) = 15 GB: every server holds the country. 2 billion reviews × 1.14 KB with indexes (assumed) = 2.3 TB: one SSD, unsharded.
 - **Copies.** 10,400 pages/s × 25 rows ÷ three copies after a zone loss = 87,000/s, under an SSD's 200,000 (assumed): six database servers.
-- **Primary.** 10,400 own-review lookups/s × 2 disk reads = 20,800/s, a tenth of its SSD, plus 49 changes (assumed): one suffices.
+- **Primary.** 10,400 own-review lookups/s × 2 disk reads = 20,800/s, a tenth of its SSD (assumed): one suffices.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines one PostgreSQL primary for changes and authors' own reviews; other reads use in-memory indexes and database copies, seconds behind. NFR5's minute assumes a 45-second failover (Open Question 2).
+This RFC defines one PostgreSQL primary for changes and authors' own reviews; other reads use in-memory indexes and database copies, seconds behind. NFR5's minute assumes a 50-second failover (Open Question 2).
 
-*Diagram: three zones; apps; search, page, write and lock servers; the primary and five copies; who reads which; the checking service.*
+*Diagram: three zones; apps; search, page, write and lock servers; primary and five copies; who reads which; checking service.*
 
-Deep dives: the Search Index (speed), the Review Ledger (exact totals).
+Deep dives: Search Index (speed), Review Ledger (exact totals).
 
 ### API
 
-Writes carry a `request_id` and the `base_version` last seen, 0 for none. Repeating the latest request returns its result; otherwise a stale version gets `409` and the current record. The app drops a change the person has since replaced (EC1), else resends it, asking first unless replacing its own earlier change.
+Writes carry a `request_id` and the `base_version` last seen, 0 for none. Repeating the latest request returns its result, so the app repeats a save after a `503`; otherwise a stale version gets `409` and the current record. The app drops a change the person has replaced (EC1), else resends it, asking first unless replacing its own earlier change.
 
 - `GET /search?lat&lng&category&open_now&q&cursor` (FR1): 20 of the best 200: name, category, rating, count, distance; `as_of`; how far it looked. `category` may be a staff-kept group.
-- `GET /businesses/{id}?cursor` (FR2): details, rating, count, 20 reviews by latest save, each with author and `version`; the caller's own, marked if hidden; `own_stale` if possibly outdated.
+- `GET /businesses/{id}?cursor` (FR2): details, rating, count, 20 reviews by latest save, each with author and `version`; the caller's own, marked if hidden; `own_stale` if possibly outdated or unread.
 - `GET /businesses/{id}/reviews/{author}` (FR5): for staff, even hidden, with `version`.
 - `PUT`, `DELETE /businesses/{id}/reviews/me` (FR3).
 - `PUT /businesses/{id}` (FR4): details and `closed`; `403` unless the owner. The app picks the ID, so a retried add finds its row (EC1).
@@ -94,7 +94,7 @@ reviews     key: business_id, author_id. stars, text, saved_at,
 outbox      key: id. business_id, author_id
 ```
 
-PostgreSQL, a relational database, commits all three together once another zone has the log; only a standby holding every confirmed commit is promoted (NFR4). Three lock servers, one per zone, grant the primary's 30-second lease by majority, which survives a zone's loss (NFR5). Unable to renew, it stops; crashed, it rejoins as a standby.
+PostgreSQL, a relational database, commits all three together once another zone has the log; only a standby holding every confirmed commit is promoted (NFR4). Three lock servers, one per zone, grant the primary's 30-second lease by majority (NFR5). Unable to renew, it stops; crashed, it rejoins as a standby.
 
 ### Search Index
 
@@ -112,7 +112,9 @@ Each server ranks from an immutable quadtree, a map split in four until leaves h
 
 Ten imaginary 3.7-star reviews offset thin evidence. NFR2's reference scores 4.55, rivals 3.77, 2.99 and 2.70.
 
-**Freshness.** Every 5 s, in one snapshot, a server reads businesses whose `changed_xid` its last snapshot couldn't see (late commits) or exceeds all it has read (IDs reused after a promotion). It drops each one from its old leaf, found by ID, adds it to its new one unless closed, then swaps the root once: a search sees one moment, at most 10 s old (NFR3), and each open business once, moved or reopened (FR4).
+**Freshness.** Every 5 s, in one snapshot, a server reads businesses whose `changed_xid` its last snapshot couldn't see (late commits) or exceeds all it has read (IDs reused after a promotion). One root swap applies them: a search sees one moment, at most 10 s old (NFR3), and each open business once, moved or reopened (FR4).
+
+**Starting.** A server loads from the primary, else from a read copy (NFR5), then again once the primary answers: a copy can hold changes the promoted standby lacks (NFR3).
 
 **Pros:** 7.1 ms worst probed (NFR1). **Cons:** we build word matching.
 
@@ -123,11 +125,19 @@ sequenceDiagram
     participant P as Page server
     participant C as Read copy
     participant DB as Primary
-    Note over S,DB: on starting, load every open business before taking searches
+    alt starting, primary answers
+        S->>DB: every open business
+        DB-->>S: rows, one snapshot
+        Note over S,DB: then poll, taking searches once under 30 s old,<br/>or at once if every server is older
+    else starting, primary doesn't answer
+        S->>C: every open business
+        C-->>S: rows, as old as the copy
+        Note over S,DB: same age rule, and once the primary answers,<br/>load every open business from it, swap, then poll
+    end
     loop every 5 s
         S->>DB: businesses changed since my last snapshot
         DB-->>S: whole rows, totals included
-        S->>S: drop each from its old leaf,<br/>add it to its new one unless closed,<br/>swap the root once
+        S->>S: find each by ID, drop it from its old leaf,<br/>add it to its new one unless closed,<br/>swap the root once
     end
     A->>S: GET /search
     S->>S: walk outward, score, keep 200
@@ -136,12 +146,12 @@ sequenceDiagram
     opt first page not cached in the last 5 s
         P->>C: business and 20 reviews, one snapshot
         C-->>P: rows
-        Note over P,C: no answer in 100 ms: ask one other copy
+        Note over P,C: no answer in 100 ms: ask one other copy, for up to 1 s
     end
     opt signed in
         P->>DB: this author's review
         DB-->>P: review, hidden or not
-        Note over P,DB: no answer in 100 ms: ask a read copy, set own_stale
+        Note over P,DB: no answer in 100 ms: ask a read copy, set own_stale,<br/>and open the page even if it doesn't answer
     end
     P-->>A: page
 ```
@@ -164,7 +174,7 @@ decide: 1; skip unless (judged_version, decided_at) is newer; store the
         decision; totals; outbox row if this hides a later version; commit.
 ```
 
-**Last decision.** Version judged outranks `decided_at`, so old text's decisions never override newer text's (FR5). They cover newer text until it has one: an old "show" may briefly reveal it; an old "hide" resends it, as hidden, for its own (Open Question 4).
+**Last decision.** Version judged outranks `decided_at`, so old text's decisions never override newer text's (FR5). They cover newer text until it has its own: an old "show" may briefly reveal it; an old "hide" resends it, as hidden (Open Question 4).
 
 5,000 hides at 5 ms a commit (assumed) take 25 s, so up to 500 per business commit together (EC2).
 
@@ -196,7 +206,7 @@ sequenceDiagram
 
 ### Pages and the outbox
 
-Page servers read a business and its reviews in one snapshot (NFR3), from a copy under 30 s behind unless none is, and cache first pages for 5 s, because reads rescan just-hidden entries (EC2). Authors' own reviews come from the primary. A read unanswered in 100 ms, queueing included, goes once to another copy; an own review then carries `own_stale`, found or not (NFR3). Copies that keep timing out are skipped until a probe succeeds, unless all do (NFR5).
+Page servers read a business and its reviews in one snapshot (NFR3), from a copy under 30 s behind unless none is, and cache first pages for 5 s (EC2). A read unanswered in 100 ms, queueing included, goes once to another copy, for up to 1 s: rescanning 5,000 just-hidden entries from disk takes 0.5 s (assumed). An own review then carries `own_stale`, found or not (NFR3). Copies failing one-row probes, not slow pages, are skipped, unless all do (NFR5).
 
 A sender reads an outbox row's review, text and version together, sends until accepted (FR5), then deletes only that row, so a hide landing mid-send keeps its own.
 
@@ -206,8 +216,8 @@ A sender reads an outbox row's review, text and version together, sends until ac
 
 **Chosen:** The whole country in each server's memory.
 
-- **A spatial index on the read copies.** Pro: no new servers. Con: ranking fetches every match's row: at 0.2 µs each, 70 cores at peak before scoring, on copies serving pages (NFR1).
-- **Lucene, Elasticsearch's library, replicas copying finished segments.** Pro: mature word matching. Con: its single index writer needs its own failover; meanwhile all search ages.
+- **A spatial index on the read copies.** Pro: no new servers. Con: fetching every match's row, 0.2 µs each, takes 70 cores at peak, before scoring.
+- **Lucene, Elasticsearch's library, replicas copying finished segments.** Pro: mature word matching. Con: its single index writer needs its own failover.
 
 ### Review Ledger
 
@@ -227,7 +237,7 @@ Three modes matter:
 
 - **A zone is lost.** Balancers drop its servers in 15 s (assumed); writes may await a promotion.
 - **The primary or lock majority is slow or down.** Copies age; just-hidden reviews stay public (NFR5).
-- **A search server stops updating.** At 45 s it leaves rotation, unless all do.
+- **A search server stalls or starts.** Over 30 s old, it gets no searches, unless all are.
 
 Metrics that track:
 
@@ -236,20 +246,20 @@ Metrics that track:
 
 ## Open Questions
 
-1. **Does real data rank as fast?** Current design: assumed. At 1 µs a match, the peak needs 348 cores.
-2. **Does failover finish in 45 s?** Current design: assumed. If not, the lease shrinks.
+1. **Does real data rank as fast?** Current design: assumed. At 1 µs a match, 348 cores.
+2. **Does failover finish in 50 s?** Current design: assumed. If not, the lease shrinks.
 3. **Are deciders' clocks within a second?** Current design: assumed. If not, close decisions misorder (FR5).
-4. **Will the review-checking service answer every review sent as hidden, even one it passed?** Current design: assumed. If not, clean replacements stay hidden (FR3, EC4).
+4. **Will the review-checking service answer every review sent as hidden?** Current design: assumed. If not, clean replacements stay hidden (FR3, EC4).
 
 ## Work Breakdown
 
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
 | 1 | Search Index | Quadtree, score (FR1, NFR1, NFR2, EC3). | none |
-| 2 | Store | Schema, failover drill, load test (NFR4, NFR5). | none |
+| 2 | Store | Schema, failover drill losing a lock leader, load test (NFR4, NFR5). | none |
 | 3 | Review Ledger | Saves, decisions, outbox (FR3, FR5, EC1, EC2, EC4). | Task 2, **review-checking service** (external, API) |
-| 4 | Index feed | Polling, loading, closing, promotion test (FR4, NFR3, NFR5). | Tasks 1, 2 |
-| 5 | Pages, owners | Cache, owner changes (FR2, FR4, EC2). | Task 3 |
+| 4 | Index feed | Polling, both starts, closing, promotion test (FR4, NFR3, NFR5). | Tasks 1, 2 |
+| 5 | Pages, owners | Cache, read limits, owner changes (FR2, FR4, EC2). | Task 3 |
 
 ## Appendix
 
@@ -265,10 +275,10 @@ Metrics that track:
 ```rust
 struct Index { root: Arc<Node>, as_of: Snapshot }
 enum Node { Inner([Arc<Node>; 4]), Leaf(Leaf) }
-struct Leaf {  // over 500 only when they share one spot
+struct Leaf {  // over 500 only at one spot
     lat: Vec<f32>, lng: Vec<f32>, hours: Vec<Hours>,
     score_base: Vec<f32>,
-    name_hash: Vec<u64>,        // whole name
+    name_hash: Vec<u64>,
     row: Vec<Arc<Business>>,
     by_term: HashMap<Term, Vec<u16>>,
 }
@@ -278,7 +288,7 @@ struct Feed {
 }
 ```
 
-**Feed query,** `$last` being the previous snapshot, `$high` the highest `changed_xid` read:
+**Feed query** since snapshot `$last`; `$high`, the highest `changed_xid` read:
 
 ```sql
 BEGIN ISOLATION LEVEL REPEATABLE READ;
@@ -286,25 +296,26 @@ SELECT pg_current_snapshot();
 SELECT * FROM businesses WHERE changed_xid > $high
   OR (changed_xid >= pg_snapshot_xmin($last)
       AND NOT pg_visible_in_snapshot(changed_xid, $last));
-COMMIT;
 ```
 
 **Column types.** `UUID`: IDs, `owner_id`. `BIGINT`: `star_sum`. `XID8`: `changed_xid`. `TIMESTAMPTZ`: times. `TEXT`: `name, category, description, address, time_zone`. `FLOAT8`: `lat, lng`. `JSONB`: `hours`. `BOOL`: `closed`.
 
 **Minor rivals.**
 
-- Latest decision wins, whatever it judged: deciders send no version, but a slow "show" unhides newer text (FR5).
+- Latest decision wins: deciders send no version, but a slow "show" unhides newer text (FR5).
 - Search shards by area: smaller machines, but mealtimes load one city's.
-- Latest client timestamp wins: no `409`, but a slow phone clock drops a newer edit (EC1).
-- An old "hide" sends nothing: one send per version, but newer text already passed stays hidden (FR3).
-- Own reviews from a copy, unmarked: simpler pages, but a latest save vanishes unexplained (NFR3).
+- Latest client timestamp wins: no `409`, but a slow phone clock drops newer edits (EC1).
+- An old "hide" sends nothing: fewer sends, but passed newer text stays hidden (FR3).
+- Unmarked own reviews from copies: simpler, but a save vanishes unexplained (NFR3).
+- Search starts only from the primary: one source, but no restarts without it (NFR5).
 
-**Oldest data.** Search: 5 s polling + 5 s applying (assumed). Pages: 30 s behind + 5 s cached.
+**Oldest data.** Search: 5 s polling + 5 s applying (assumed). Pages: 30 s behind + 5 s cached. Copy starts: its last commit.
 
 ## References
 
 - [PostgreSQL: System Information Functions](https://www.postgresql.org/docs/current/functions-info.html), the snapshot functions the feed query uses.
 - [PostgreSQL: Log-Shipping Standby Servers](https://www.postgresql.org/docs/current/warm-standby.html), commits that wait for a standby.
+- [PostgreSQL: Hot Standby](https://www.postgresql.org/docs/current/hot-standby.html), reading from a copy.
 - [Patroni: Replication modes](https://patroni.github.io/latest/replication_modes.html), promoting only a standby that holds every confirmed commit.
 - [PostgreSQL: Using EXPLAIN](https://www.postgresql.org/docs/current/using-explain.html), the time to read a row, behind the spatial index rival.
 - [etcd: Frequently Asked Questions](https://etcd.io/docs/v3.5/faq/), a majority of three outliving the loss of one.
@@ -325,12 +336,15 @@ COMMIT;
 | Rebuilding both leaves of every changed business fits the 5 s allowed | 49 changes/s × 5 s × 2 leaves × 0.5 ms = 0.25 s, from the probe's leaf rebuild | inferred |
 | 17,400 dense searches/s need 10.2 cores | 17,400 ÷ (10,266 ÷ 6), from NFR1 and the probe | inferred |
 | At 1 µs a match the peak needs 348 cores, 22 servers of 16 cores | 17,400 × 20,000 × 1 µs = 348; ÷ 16 = 21.75; the 1 µs is `design-doc/yelp/scoping-interview.md:72` | assumed |
-| 49 changes a second at peak | NFR1's 35 saves; 10 decisions and 4 owner edits from `design-doc/yelp/scoping.md:91` and `:97` | assumed |
+| 49 changes a second at peak, which add little to the primary's reads | NFR1's 35 saves; 10 decisions and 4 owner edits from `design-doc/yelp/scoping.md:91` and `:97` | assumed |
 | 260,000 rows/s, 87,000 a copy after a zone loss | 10,400 × 25 (business, 20 reviews, about 4 index leaves, assumed); ÷ 3. If the primary hangs, own reviews add 10,400 × 2 ÷ 3 = 7,000 a copy | assumed |
 | 2.3 TB a database server | 2 billion × 1 KB = 2 TB. The two review indexes hold 2 billion entries each, of about 44 bytes (two 16-byte IDs) and 52 bytes (those and a time), 12 of them overhead: 2 billion × 2 × 50 ÷ 0.7 full = 0.29 TB. Page fill and overhead are from memory; Task 2 measures both | assumed |
 | 20,800 disk reads/s for authors' own reviews | NFR1's 10,400 pages/s, all signed in, × 2: one index leaf and one row. The index levels above the leaves come to about 1 GB (2 billion entries at 130 a page, then 130 pages a page), so they stay in memory | assumed |
 | One primary's processors take 10,400 key lookups/s | none yet; Task 2's load test measures it, on a server just promoted too | assumed |
-| 100 ms is long enough to wait for the primary | a choice, half of the 200 ms a business page is proposed to take, `design-doc/yelp/scoping.md:45`. A hung primary then holds at most 10,400 × 0.1 = 1,040 page requests at once | inferred |
+| 100 ms is long enough to wait for the primary | a choice, half of the 200 ms a business page is proposed to take, `design-doc/yelp/scoping.md:45`. A hung primary then holds at most 10,400 × 0.1 = 1,040 page requests at once, and 10,400 × 1.1 = 11,440 if every copy asked second hangs too | inferred |
+| A read asked a second time gets 1 s, enough for EC2's page once it has gone quiet | 5,000 hidden entries, each a row read from disk at worst, × 100 µs a read (assumed) = 0.5 s, plus about 50 index pages; the limit is twice that. It starts on a cold copy, so it doesn't count on pages the first read warmed. Task 5 measures it | assumed |
+| Judging a copy by one-row probes, not by page reads, still catches a hung one | EC2's slow page is slow on a healthy copy, so page timeouts prove nothing about the copy. A copy whose disk hangs but answers a probe from memory stops applying the log, and leaves by the 30 s age rule; until then each read it misses costs 100 ms | inferred |
+| An own review that no copy returns either doesn't fail the page | the public part has answered by then, and NFR3 as amended asks only that the author is told | inferred |
 | One local SSD holds 3.75 TB and gives about 200,000 page reads/s | i4i.4xlarge has one 3,750 GB disk and does 400,000 random 4 KB reads/s, https://docs.aws.amazon.com/ec2/latest/instancetypes/so.html, read 12/29/26; the rate halved for PostgreSQL's 8 KB pages (assumed) | inferred |
 | 1 KB a business and a review | `design-doc/yelp/scoping.md:87` and `:93` | assumed |
 | `pg_visible_in_snapshot` tells whether a transaction had completed when a snapshot was taken, for top-level transactions; every ID below `xmin` had | https://www.postgresql.org/docs/current/functions-info.html, read 12/29/26 | observed |
@@ -347,13 +361,21 @@ COMMIT;
 | A commit can wait for any one of several standbys | https://www.postgresql.org/docs/current/warm-standby.html, read 12/29/26 | observed |
 | Only a standby that holds every confirmed commit is promoted automatically | https://patroni.github.io/latest/replication_modes.html, read 12/29/26, quorum mode; per-transaction settings can weaken it | observed |
 | A 30 s lease is usual, 20 s the least | Patroni's `ttl`, https://patroni.github.io/latest/dynamic_configuration.html, read 12/29/26 | observed |
-| 15 s to elect and promote; 5 ms a commit across zones; 15 s for balancers to drop a zone | none yet; Task 2's drill measures them | assumed |
+| 15 s to elect and promote a standby; 5 ms a commit across zones; 15 s for balancers to drop a zone | none yet; Task 2's drill measures them | assumed |
 | Three lock servers, one per zone, keep granting the lease after losing any one zone, and grant nothing once two are gone, so the primary then stops and pages and search go on with old data | a cluster of 3 needs 2 to agree and tolerates 1 failure, https://etcd.io/docs/v3.5/faq/, read 12/29/26. When that store is unreachable Patroni demotes the primary, https://patroni.github.io/latest/faq.html, read 12/29/26 | observed (the zone placement is inferred) |
-| A lock server lost with its zone can hold up the lease by one election of its own | writes stop for about an election timeout while the lock servers elect a leader, https://etcd.io/docs/v3.5/op-guide/failures/, read 12/29/26, which gives no figure. Task 2's drill includes it in the 45 s | observed (the length is not) |
+| Losing the lock servers' leader with the primary's zone restarts the lease's countdown, so failover is 48 s, not 45 s; the RFC says 50 s, inside NFR5's minute | a new leader sets every lease back to its full time plus one election timeout, `lessor.go:473-485`, https://github.com/etcd-io/etcd/blob/v3.5.17/server/lease/lessor.go, called from `server.go:2296`, https://github.com/etcd-io/etcd/blob/v3.5.17/server/etcdserver/server.go; the timeout is 1 s by default, https://etcd.io/docs/v3.5/tuning/; writes stop while they elect, https://etcd.io/docs/v3.5/op-guide/failures/; all read 12/29/26. Up to 2 s to elect (assumed) + 30 + 1 + 15 s to promote (assumed) = 48. Task 2's drill loses both together | assumed (the restart is observed) |
 | Asking a second copy can't overload the copies | at worst every read is sent twice. After a zone loss with the primary hung too, (87,000 + 7,000 own-review reads) × 2 = 188,000 a copy, under the 200,000 above. With one of the three copies hung and skipped, the other two take (260,000 + 20,800) ÷ 2 = 140,400 each. A lost zone, a skipped copy and every read sent twice together would exceed it, at 280,800 | assumed |
-| A starting search server needs no saved index | four of the six servers remain after a zone loss, and one 16-core server carries the peak, so nothing in NFR5 waits for a start. A start reads 10 million × 1 KB = 10 GB from the primary and builds in 17 s on one thread (probe). While no primary answers, a server can't start, and the others go on | inferred |
+| A starting search server needs no saved index | four of the six servers remain after a zone loss, and one 16-core server carries the peak, so nothing in NFR5 waits for a start. A start reads 10 million × 1 KB = 10 GB and builds in 17 s on one thread (probe). It needs no set read rate: it polls until it is under 30 s old before it takes searches | inferred |
+| Search can start while the primary is down, from a copy | the user's choice U6, `design-doc/yelp/loop.md` D4 | observed (a decision, not a measurement) |
+| A copy's snapshot can't seed the feed: it doesn't list the transactions still running, so their later commits would look already seen | in recovery the running IDs go into `subxip` and `xip` stays empty, `procarray.c:2382-2407`, and `pg_current_snapshot` copies only `xip`, `xid8funcs.c:383-397`, both at https://github.com/postgres/postgres/tree/2ea5dd3ba0d7e7c01a352c0debd18e2d45341a55/src/backend, read 12/29/26 | observed (the consequence is inferred) |
+| A copy can hold changes that the promoted standby lacks | the primary sends each copy all it has flushed, without waiting for the standby that confirms, `walsender.c:3254-3263`, same commit, read 12/29/26. Those changes were never confirmed, so NFR4 holds | inferred |
+| A long read from a copy may be cancelled while the primary still sends changes, and is then retried; with the primary down, nothing arrives to cancel it | https://www.postgresql.org/docs/current/hot-standby.html, read 12/29/26 | observed (the second half is inferred) |
+| Loading again from the primary misses nothing; following on from the copy does | A Python model of 20,000 random runs, 11,990 with a promotion: feeding from the copy's snapshot left a wrong row in 3,008 of those, and in 1,220 of the 8,010 without one; rereading from the copy's oldest running ID, in 2,369 and none. A fresh load takes the primary's own snapshot, so the feed rows above cover it. Not run on PostgreSQL: Task 4 tests it. The code is not in the repository | inferred |
+| Loading again is affordable | it needs both indexes in memory for a time, 2 × 15 = 30 GB. At worst all six servers load at once, 60 GB; the primary's SSD has 200,000 - 20,800 = 179,200 page reads/s to spare, 1.4 GB/s, so about 43 s. Searches go on from the copy's data meanwhile (NFR5), and own-review reads it slows go to a copy | assumed |
+| A copy's data is as old as its last replayed commit, which becomes `as_of` | `pg_last_xact_replay_timestamp`, https://www.postgresql.org/docs/current/functions-admin.html, read 12/29/26, gives the time that commit was made on the primary | observed |
+| A server that takes no searches once 30 s old serves none over a minute old, unless all are | 30 + 15 for balancers to act (assumed) = 45 s, under NFR3's 60; at 45 s it would be exactly 60. A healthy server is at most 10 s old | assumed |
 | Read copies answer after the primary is gone | none yet; Task 2's drill shows it | assumed |
-| Reading rows costs PostgreSQL at least 0.2 µs each: 70 cores at the peak, before distances, words, scoring or a sort | the manual's own example filters 10,000 cached rows in 1.995 ms, https://www.postgresql.org/docs/current/using-explain.html, read 12/29/26, on hardware it doesn't name. 17,400 × 20,000 × 0.2 µs = 69.6. A scan in table order is the cheapest case, and an index scan there takes 0.070 ms for 289 rows, 0.24 µs each. It can't stop early, since an index returns rows by distance, not by score | assumed (the example is observed) |
+| Reading rows costs PostgreSQL at least 0.2 µs each: 70 cores at the peak, before distances, words, scoring or a sort | the manual's own example filters 10,000 cached rows in 1.995 ms, https://www.postgresql.org/docs/current/using-explain.html, read 12/29/26, on hardware it doesn't name. 17,400 × 20,000 × 0.2 µs = 69.6. A scan in table order is the cheapest case, and an index scan there takes 0.070 ms for 289 rows, 0.24 µs each. It can't stop early, since an index returns rows by distance, not by score. At 0.24 µs × 20,000 = 5 ms a search it could meet NFR1's 500 ms, so it loses on cost, not on a requirement. An index that carries totals, words and hours itself would skip the row only on pages unchanged since vacuum, https://www.postgresql.org/docs/current/indexes-index-only-scans.html, read 12/29/26, and still visits all 20,000 entries; its cost isn't measured | assumed (the example is observed) |
 | Lucene replicas can copy one writer's finished segments; Yelp's engine does, and left out handling of a crashed writer | https://engineeringblog.yelp.com/2021/09/nrtsearch-yelps-fast-scalable-and-cost-effective-search-engine.html, read 12/29/26 | observed |
 | Lucene would meet the requirements too; it loses on the extra failover, and would win if matching outgrew FR1's plain words | NFR5 allows old data while updates are stopped, so losing the writer breaks no row. The Search Index has no such role: each server polls the primary itself | inferred |
 | An event log confirms a save it may later drop | EC1's check compares `base_version` with the stored version, which only the consumer knows for sure. Two devices saving over version 3 are both confirmed, and the consumer keeps one | inferred |
@@ -367,6 +389,7 @@ COMMIT;
 - C1: revised to checkpoint 1. Requirements: FR5 as amended (U2). API: after a `409` an app resends only a change the person hasn't since replaced, and asks before overwriting another device's (U1, P1); decisions name the `version` judged and are answered one by one, with 1 s of clock drift allowed (U2, P7); search returns `as_of` and the name and category (P2, P7). Data model: `judged_version`. Search Index: no match past 40 km (P4); a moved business leaves its old leaf, found by ID, in the same swap (P2); the feed also reads every `changed_xid` above the highest it has read, which closes the gap at a promotion (P8). Review Ledger: decisions rank by version judged, then `decided_at` (U2). Pages: a 100 ms limit on the primary, then a copy (P6). Estimates: the disk with its indexes (P3), the primary with authors' own reads (P5), and the probe run again on the corrected leaf, 10.2 cores where the first draft had 8. Also both sequence diagrams, the Overview, Alternatives Considered (the latest decision winning whatever version it judged), Failure Modes, Open Questions 2 to 4, Work Breakdown (Tasks 1, 2 and 4), the Appendix (probe table, index types, feed query) and Evidence. No correction conflicts with a requirement.
 - C2: revised to checkpoint 2. Requirements: NFR3 as amended (U5). Review Ledger: an old "hide" that covers newer text writes an outbox row, so that text is sent again, as hidden, for its own decision; an old "show" may briefly reveal it (U4, P9). Data model: the outbox key is now `id` instead of business, author and version, because the walk in Evidence showed that a hide landing mid-send lost its second send under the old key (P9). API: `own_stale` on a business page (U5); author and `version` on the reviews it returns, and a new staff route that reads one review, hidden or not (P11); the two new `400` cases apply to one decision (P10). Pages and the outbox: a copy's answer sets `own_stale`, found or not (U5); the sender reads text and version together and deletes only the row it took (P12). Also both sequence diagrams, Alternatives Considered (an old "hide" sending nothing), Failure Modes, Open Question 4 and Evidence. Moved to the Appendix as minor rivals, for the word budget: the latest decision winning whatever it judged, and authors' own reviews from a copy, unmarked. Cut or tightened for the same budget, with no change of meaning: Problem Statement, Estimates, the Overview and its diagram brief, the PostgreSQL paragraph, the Search Index (the hourly saved index is now only in its diagram and Task 4), Mass hides, Open Question 3, Work Breakdown (Task 4), and the Appendix (one probe row, now in Evidence; the column types regrouped). No correction conflicts with a requirement.
 - R1: answered round 1, all six objections accepted. Search Index: a closed business leaves its old leaf and joins no new one, and a reopened one is added back (R1-2); the hourly saved index is gone, and a starting server loads every open business from the primary (R1-6). Data model and storage: three lock servers, one per zone, grant the lease by majority (R1-4), with the lock majority added to Failure Modes and the lock servers to the diagram brief. Pages: every database read gets 100 ms, then one copy is asked, and copies that keep timing out are skipped (R1-3); `503` now means nothing answered, and copy timeouts are a metric. Alternatives Considered: a spatial index on the read copies, and Lucene replicas copying segments in place of Elasticsearch (R1-1); the event-log rival in its strongest form (R1-5). Also the first sequence diagram, Task 4, References and Evidence. Moved to the Appendix as minor rivals, for the word budget: shards by area, the latest client timestamp, and an old "hide" sending nothing. Tightened for the same budget, with no change of meaning: Problem Statement, Estimates (index and disk are one bullet), API, Search Index, Review Ledger, Store, Failure Modes and the Appendix (the unknown-word probe row is now in Evidence). changes confirmed: R1-2, R1-3, R1-6
+- C4: revised to checkpoint 4. Search Index: a starting server loads from the primary, else from a read copy, and one that used a copy loads everything again once the primary answers, because following on from a copy's snapshot can miss changes or keep ones the promoted standby lacks (U6); this replaces the last sentence of R1-6's response. It polls until under 30 s old before it takes searches, unless every server is older (P15). Failure Modes: a search server leaves rotation at 30 s, not 45 s, so that a balancer's 15 s still fits in the minute (P16, met by a lower limit, not by the server refusing). Pages: the second read gets 1 s, twice what EC2's 5,000 hidden entries take from disk, and copies are judged by one-row probes, not by slow pages (P13); an own review that nothing returns leaves the page open with `own_stale` set (P14). API: `own_stale` when unread (P14); a save is repeated with the same request after a `503` (P17). Overview and Open Question 2: failover is 50 s, not 45 s, because losing the lock servers' leader restarts the lease, and Task 2's drill loses both (P19). Alternatives Considered: the spatial index loses on cost, and no longer cites NFR1; Evidence covers an index that carries the totals (P18). Also the first sequence diagram, Work Breakdown (Tasks 2, 4 and 5), the Appendix (search starting only from the primary, as a minor rival; the oldest data after a copy start), References and Evidence. P20: R1's list of confirmed choices changed should also have named R1-4, which changed Data model and storage; the entry above is left as written. Tightened for the word budget, with no change of meaning: Problem Statement, Estimates (Primary; its 49 changes a second are in Evidence), the diagram brief, Freshness (the leaf steps are in the diagram), the lock servers' sentence, Last decision, the Lucene rival, Open Questions 1 and 4, and the Appendix. No correction conflicts with a requirement.
 
 ## Objection responses
 
