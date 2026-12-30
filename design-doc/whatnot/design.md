@@ -12,7 +12,7 @@ A seller on live video puts up one item at a time, and viewers bid for seconds. 
 
 ## Problem Statement
 
-The obvious version locks the item's database row for each bid that might win. That is correct, and enough for most shows, but 5 ms commits allow 200 changes a second where the biggest may bring 500 (assumed), and nobody watching is told. The forcing question is how to record bids in one order, several to a commit, so a machine can die mid-countdown without losing a leader or naming two winners.
+The obvious version locks the item's database row for each bid that might win. That is correct, but 5 ms commits allow 200 changes a second where the biggest may bring 500 (assumed), and nobody watching is told. The forcing question is how to record bids in one order, several to a commit, so a machine can die mid-countdown without losing a leader or naming two winners.
 
 ## Requirements
 
@@ -57,18 +57,16 @@ The obvious version locks the item's database row for each bid that might win. T
 
 ## Estimates
 
-All rest on NFR1's assumed loads.
-
-- **Changes.** 500 + 1,000 = 1,500/s. The biggest item needs 500 / 200 = 2.5 a commit, so bids share commits.
-- **Messages.** 5.5 million/s to phones (Appendix), 1.1 cores on each of 40 gateways. So 60 hold 50,000 viewers each, or 75,000 with a zone lost.
+- **Changes.** 500 + 1,000 = 1,500/s (NFR1, assumed). The biggest item needs 500 / 200 = 2.5 a commit, so bids share commits.
+- **Messages.** 5.5 million/s to phones (assumed, Appendix), 1.1 cores on each of 40 gateways. So 60 hold 50,000 viewers each, or 75,000 with a zone lost.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines live auctions where one server per show, its owner, orders bids, commits them in batches to a replicated store, and announces only what is committed. Gateways hold connections and every show's latest state. A dead server's auctions stop until others take over, or are cancelled after 60 s (EC1).
+This RFC defines live auctions where one server per show, its owner, orders bids, commits them in batches to a replicated store, and announces leads and results only once committed. Gateways hold the connections. A dead server's auctions show paused until another takes over, or are cancelled after 60 s (EC1).
 
-*Diagram: phones and the seller's app on 60 gateways; bids to the owner among six auction servers; batches to the three-zone store; states to every gateway; charge workers; outside providers.*
+*Diagram: phones, seller's app, 60 gateways, six auction servers, three-zone store, charge workers, outside providers; bids go up, states and heartbeats down to every gateway.*
 
 Deep dives: the Auction Owner (NFR3 under failure) and Fan-out (NFR2, NFR5 at full scale).
 
@@ -86,37 +84,72 @@ Each viewer has one WebSocket, `GET /v1/shows/{id}/live`: states down, bids up, 
 
 ### Data model and storage
 
-Access patterns: change an auction, find a request, replay an auction, find due sales.
+Access patterns: change or replay an auction, find a request, find due sales.
 
-```text
-shows    key show_id: version, owner, video_up, last_result, auction (item, first, step,
-         price, leader, limit, ends_at, stopped_since)
-history  key show_id, auction_no, seq: kind, actor, request_id, amount, is_max,
-         answer, price, ends_at; unique show_id, actor, request_id; kept a year
-sales    key show_id, auction_no: buyer, price, status, attempt, closed_at,
-         due_at, barred; indexes due_at, and buyer if barred
-servers  key server_id: address, beat
+```mermaid
+erDiagram
+    shows ||--o{ history : "one chain per show"
+    history ||--o| sales : "a sold Close writes one"
+    shows {
+        id show_id PK
+        int version "guards every commit"
+        id owner
+        bool video_up
+        json last_result
+        json auction "current item: number, item, first, step, price, leader, limit, ends_at, stopped_since"
+    }
+    history {
+        id show_id PK
+        int auction_no PK
+        int seq PK "gives the order; 1 is Start"
+        enum kind "Start, Bid, Stopped, Resumed, Cancelled, Close"
+        time at "stamped by the owner"
+        json terms "Start only: item, first, step, seconds"
+        id actor
+        id request_id "unique with show_id, actor"
+        cents amount
+        bool is_max
+        enum answer
+        cents price
+        time ends_at
+    }
+    sales {
+        id show_id PK
+        int auction_no PK
+        id buyer "indexed if barred"
+        cents price
+        enum status "CHARGING, DECLINED, PAID, VOID"
+        int attempt
+        time closed_at
+        time due_at "next step, indexed"
+        time pay_by "set by the first decline only"
+        bool barred
+    }
+    servers {
+        id server_id PK
+        string address
+        time beat
+    }
 ```
 
-CockroachDB, a SQL database split into ranges, commits each write in two of three zones (NFR4, LLD3), and a close with its sale. A dead node stalls its ranges for 2 to 7 s.
+History, kept a year, replays an auction alone (FR3).
+
+CockroachDB, a SQL database split into ranges, commits each write in two of three zones (NFR4, LLD3). A dead node stalls its ranges for 2 to 7 s.
 
 ### Auction Owner
 
 Each show's loop takes everything in one order (NFR3) and delays no other show (NFR1):
 
 ```text
-queue:    bids, cancels, video reports, timers, stamped on joining. New bids
-          are BUSY if the oldest has waited 150 ms (EC3).
+queue:    starts, bids, cancels, video reports, timers, stamped on joining.
+          New bids are BUSY if the oldest has waited 150 ms (EC3).
 judge:    in order. Known bid_id: its first answer (FR2). Before the end: apply
           (Appendix); a price rise under 10 s sets the end to stamp + 10 s
           (FR3). Past it: Close first (EC2).
 commit:   one in flight, all judged since the last: shows to v+1 if still v,
           history, a Close's sale.
-release:  once committed: answers, then the state. Too-low bids get OUTBID at
-          once: the price only rises.
-no reply: repeat; the guard lands it once. After 2 s, or if this loop stalled
-          1 s: stop the clock, drop an unsent Close, bids PAUSED (EC1).
-refused:  another owner: drop everything, announce nothing.
+release:  once committed: answers, then the state. Too low for the last
+          committed price: OUTBID at once, since it only rises (NFR3).
 ```
 
 **Why one winner.** Each commit names the version it follows, so a show's history is one chain whoever writes it. A takeover is a commit too, so the old owner's next is refused. No clock or lease decides.
@@ -130,7 +163,12 @@ sequenceDiagram
     P->>G: bid with bid_id
     G->>O: bid
     O->>O: stamp, judge in order
+    opt too low for the last committed price
+        O-->>G: OUTBID at once
+        G-->>P: answer
+    end
     O->>S: commit if version is v, with every change judged meanwhile
+    Note over O: hold every other answer
     S->>S: two of three zones
     S-->>O: committed, v+1
     O-->>G: LEADING or OUTBID
@@ -144,35 +182,15 @@ sequenceDiagram
         G->>P: result
     else another server took over
         S-->>O: refused, version moved
-        Note over O: announce nothing, the auction reopened elsewhere
+        Note over O: drop everything, announce nothing, the auction reopened elsewhere
+    else no reply, here or above
+        O->>S: repeat the same commit, the guard lands it once
+        Note over G,S: after 2 s, or if this loop stalled 1 s, stop the clock (EC1)
+        Note over G,S: drop an unsent Close, answer bids PAUSED
     end
 ```
 
-**Takeover.** Six auction servers, two a zone, commit a beat every second:
-
-```text
-claim:  another's beat unmoved for 3 s while mine land: per show, commit
-        owner = me, Stopped since its last sign of life.
-load:   the auction's bid IDs and answers, up to 150,000.
-go on:  video up: commit Resumed, max(10 s, time left).
-        Stopped 60 s: commit Cancelled (EC1).
-```
-
-Noticing takes 4 s, loading 2 (assumed): inside NFR4's 10, or 30 with the store's 7.
-
-A drop reported by the provider or the seller's app stops the clock until both clear it (EC1, LLD1).
-
-**Pros:** one guard covers order, close and failover. **Cons:** takeover is ours to build.
-
-### Fan-out
-
-Owners send each state (Appendix), never the leader's limit (FR4), to all gateways, at most every 200 ms. Each gateway keeps every show's highest version, 1 MB. A connection's one waiting slot takes the newest, so slow phones delay nobody.
-
-**Price.** 200 ms waiting, 25 writing to 12,500 phones and 200 on the network (assumed) make 425 ms (NFR2). However many bid, a viewer costs 5 updates a second (NFR1).
-
-**Countdown.** States carry the time left, so a phone errs only by the message's delay.
-
-**Coming back.** Phones hear something every second. After 2 s of silence they reconnect within a random second to any gateway, which answers from memory: 4.5 s with one failed try (NFR5). A lost zone's million fit in 30 s (Appendix).
+**Takeover.** Six auction servers, two a zone, commit a beat every second. If a beat hasn't moved for 3 s, a server whose own beats land claims that server's shows:
 
 ```mermaid
 sequenceDiagram
@@ -182,26 +200,55 @@ sequenceDiagram
     participant S as Store
     Note over P,S: the phone's gateway and the show's owner are both lost
     P->>P: 2 s of silence, random wait up to 1 s
+    Note over G: 2 s without the old owner's heartbeat: show its auctions paused
     P->>G: connect, token
     G-->>P: last state, paused
-    N->>S: beat unmoved for 3 s, commit owner and Stopped
+    N->>S: per show, commit owner = me, Stopped since the old owner's last sign of life
     S-->>N: committed
-    N->>S: load bid IDs and answers
-    N->>S: commit Resumed, at least 10 s left
-    S-->>N: committed
-    N->>G: state, running
-    G-->>P: price, leader, time left
-    P->>G: resend the unanswered bid, same bid_id
-    G->>N: bid
-    N-->>G: first answer if recorded, else judged as new
-    G-->>P: answer
+    N->>G: state, stopped
+    N->>S: load the auction's bid IDs and answers, up to 150,000
+    alt video up
+        N->>S: commit Resumed, max(10 s, time left)
+        S-->>N: committed
+        N->>G: state, running
+        G-->>P: price, leader, time left
+        P->>G: resend the unanswered bid, same bid_id
+        G->>N: bid
+        N-->>G: first answer if recorded, else judged as new
+        G-->>P: answer
+    else stopped for 60 s
+        N->>S: commit Cancelled
+        S-->>N: committed
+        N->>G: result, cancelled
+        G-->>P: result
+    end
 ```
 
-**Pros:** reconnects read no database. **Cons:** quiet shows cost a refresh a second.
+Noticing takes 4 s, loading 2 (assumed): inside NFR4's 10, or 30 with the store's 7.
+
+A drop reported by the provider or the seller's app stops the clock until both clear it (EC1, LLD1).
+
+**Pros:** one guard covers order, close and failover. **Cons:** takeover is ours to build; some losing bids await a commit.
+
+### Fan-out
+
+Owners send each state (FR4, Appendix) to all gateways, at most every 200 ms. Each gateway keeps every show's highest version, 1 MB. A connection's one waiting slot takes the newest, so slow phones delay nobody (NFR1).
+
+**Price.** 200 ms waiting, 25 writing and 200 on the network (assumed) make 425 ms (NFR2).
+
+**Countdown.** States carry the time left, so a phone errs only by the message's delay.
+
+**A silent owner.** Each auction server sends every gateway a heartbeat a second. After 2 s without one, the gateway shows that server's auctions paused, stops countdowns and answers new bids `PAUSED` until it hears from an owner, which resends its states on reconnecting (EC1). It decides nothing: takeover reads the store's beats, and bids already sent stay unconfirmed.
+
+**Coming back.** Phones hear something every second, and after 2 s of silence reconnect within a random second to any gateway: 4.5 s with one failed try (NFR5). A lost zone's million fit in 30 s (Appendix).
+
+**Pros:** reconnects read no database. **Cons:** quiet shows cost a refresh a second; a gateway cut off from an owner shows a pause others don't.
 
 ### Charging
 
-Workers charge under the key `sale/attempt` (LLD2), repeat it until answered, and try anew only after a decline, so nobody pays twice (FR5). A decline starts 10 minutes and bars the buyer; owners reread the barred list every second. While the provider is silent, `due_at` moves by the time lost. At 24 hours the sale is `VOID`: resends stop, since keys may be forgotten, and a charge found later is reversed (EC4).
+Workers charge under the key `sale/attempt` (LLD2), repeat it until answered, and try anew only after a decline, so nobody pays twice (FR5). The first decline bars the buyer and sets `pay_by` 10 minutes on. Later ones don't move it, so a second card failing at 9:50 leaves 10 seconds; only provider downtime does (EC4). At 24 hours, when keys may be forgotten, resends stop and the sale is `VOID`.
+
+**Known limit:** owners reread the barred list every second, so bans start and lift up to a second late; bids taken in that second stand.
 
 ```mermaid
 sequenceDiagram
@@ -214,17 +261,19 @@ sequenceDiagram
     alt paid
         P-->>W: succeeded
         W->>S: PAID, if still CHARGING
-    else declined
+    else first decline
         P-->>W: declined
-        W->>S: DECLINED, barred, due in 10 minutes
-        B->>S: new card, via a gateway
+        W->>S: DECLINED, barred, pay_by = now + 10 minutes
+        B->>S: new card, via a gateway, CHARGING
         W->>P: charge, key sale/2
-        Note over W,S: no new card by then, VOID
+        Note over W,P: declined again: pay_by stays
+        Note over W,S: at pay_by, VOID once no charge is unanswered
     else no answer
         W->>P: same key again, with backoff
+        Note over W,S: pay_by, if set, moves by the time the provider was down
         Note over W,S: 24 hours after the close, VOID
         W->>P: look up the charge
-        W->>P: reverse it if it succeeded
+        W->>P: reverse it if it succeeded (EC4)
     end
 ```
 
@@ -234,27 +283,30 @@ sequenceDiagram
 
 **Chosen:** One owner per show, committing batches guarded by a version.
 
-- **The improved database row.** Pro: no takeover; better below about 200 changing bids a second on one item. Con: each holds the row for a 5 ms commit, so NFR1's 500 queue without end.
-- **Kafka, a replicated log.** Pro: ordered batches, and a restarted producer fences the old one. Con: takeovers replay up to 150,000 changes, and sales need a table: two writes a crash can split.
+- **The improved database row.** Pro: no takeover; better below about 200 changes a second. Con: each holds the row for 5 ms, so NFR1's 500 queue without end.
+- **Kafka, a replicated log.** Pro: ordered batches, and a restarted producer fences the old one. Con: sales need a table: two writes a crash can split.
+- **`OUTBID` at once against the judged price.** Pro: losers never wait. Con: if that commit is refused, they lost to a bid that never existed (NFR3).
 
 ### Fan-out
 
 **Chosen:** Owners push the latest state to every gateway.
 
 - **A publish-subscribe broker.** Pro: owners send once. Con: joiners need another source, and its failure silences every show.
-- **Polling a cache.** Pro: no connections to lose. Con: a poll every 300 ms (NFR2) makes 10 million requests a second, against 5.5 million pushes.
+- **Polling a cache.** Pro: no connections to lose. Con: polls every 300 ms (NFR2) make 10 million requests a second against 5.5 million pushes.
+- **No heartbeats.** Pro: fewer messages. Con: a dead owner's countdowns run on for 4 s (EC1).
 
-### Store
+### Store and sales
 
-**Chosen:** CockroachDB across three zones.
+**Chosen:** CockroachDB across three zones; one payment window a sale.
 
-- **PostgreSQL with a synchronous standby.** Pro: simpler, and one primary carries the load. Con: losing it stops every auction, and Patroni, its failover manager, waits 20 s or more, past NFR4's 10.
+- **PostgreSQL with a synchronous standby.** Pro: simpler; carries the load. Con: losing it stops every auction, and Patroni, its failover manager, waits 20 s or more, past NFR4's 10.
+- **10 minutes from each decline.** Pro: every card gets full time. Con: failing cards hold a seller up to 24 hours (FR5).
 
 ## Failure Modes and Observability
 
 Four modes matter:
 
-- **An auction server dies or is cut off.** Its 833 shows stop for about 6 s.
+- **An auction server dies or is cut off.** Its 833 shows pause until another claims them.
 - **A gateway dies.** 50,000 phones reconnect; auctions go on.
 - **The store is slow or down.** Clocks stop; past 60 s, auctions are cancelled on return.
 - **A video drop goes unreported.** Bidding goes on blind: a gap.
@@ -262,7 +314,7 @@ Four modes matter:
 Metrics that track:
 
 - Answer time by show size, commit time, `BUSY` answers.
-- Ownerless shows, state age at gateways, oldest unpaid sale.
+- Ownerless shows, pauses only some gateways show, state age at gateways, oldest unpaid sale.
 
 ## Open Questions
 
@@ -277,7 +329,7 @@ Metrics that track:
 | 1 | Auction loop | Judge, batch, close (FR1, FR2, FR3, NFR3, EC2, EC3, EC5). | Task 3 |
 | 2 | Takeover | Beats, claims, stops (NFR4, EC1). | Task 1, **video provider** (external, drop reports) |
 | 3 | Store | Schema, node-loss drill (NFR4). | none |
-| 4 | Gateways | Fan-out, reconnect drill (FR4, NFR1, NFR2, NFR5). | Task 1 |
+| 4 | Gateways | Fan-out, heartbeats, reconnect drill (FR4, NFR1, NFR2, NFR5, EC1). | Task 1 |
 | 5 | Charging | Workers, barring, reversal, sales list (FR5, EC4). | Task 3, **payment provider** (external, keys) |
 
 ## Appendix
@@ -352,20 +404,25 @@ URLs under `raw.githubusercontent.com` were read at the branch head on 12/30/26;
 | 7.9 µs of CPU a 200-byte TLS message, 344 µs a TLS handshake | Go probe, server process CPU only, 9,000 loopback connections on 4 cores, 12/30/26: 6.6, 7.3 and 7.9 µs in three rounds, the highest used. No WebSocket framing or real network card in it, so Task 4 measures again | observed (the probe), assumed (for production) |
 | 1.1 cores a gateway after a zone loss | 5.5 million / 40 = 137,500/s × 7.9 µs = 1.09 core-seconds a second | assumed |
 | 25 ms to write one state to the big show's phones on one gateway | 500,000 / 40 = 12,500 × 7.9 µs = 99 ms of CPU / 4 cores | assumed |
-| 425 ms from commit to phone | 200 (longest wait for the next send) + 25 + 200 (network, none yet, measure at phones in Task 4) | assumed |
+| 425 ms from commit to phone | 200 (longest wait for the next send) + 25 (row above) + 200 (network, none yet, measure at phones in Task 4) | assumed |
 | 4.5 s to reconnect after a gateway is lost | at most 2 s of silence, since something arrives each second, + up to 1 s of random wait + 1 s for a try at the dead address (1 in 60, so over 1% and counted) + 0.5 s to connect (assumed) | assumed |
 | 1 million viewers back within 30 s | 1,000,000 / 40 = 25,000 a gateway × 344 µs = 8.6 core-seconds = 4.3 s on two cores, after at most 3 s of silence and waiting; a third of first tries hit a dead address and wait 1 s | assumed |
-| Bid answers: p99 51, 60 and 115 ms at 5, 20 and 50 ms a commit | Python simulation, 300 s of Poisson arrivals at 5,000/s, 1 in 10 changing, one commit in flight, 1 commit in 100 taking 50 ms, 12/30/26; judging time and hops between servers left out | inferred |
+| Bid answers: p99 51, 60 and 115 ms at 5, 20 and 50 ms a commit | Python simulation, 300 s of Poisson arrivals at 5,000/s, 1 in 10 changing, one commit in flight, 1 commit in 100 taking 50 ms, 12/30/26. It holds every losing bid for the commits judged before it, so it bounds the design, which answers some at once; judging time and hops between servers left out | inferred |
 | Two versions of an auction can't both close, no bid counts twice, and nothing uncommitted is announced, for any delay, repeat or lost reply | Python model, 20,000 random runs with three servers claiming a show at random, 79,724 takeovers, 12/30/26: no violation with the version guard; 19,006 runs with a violation without it | observed (the model) |
 | The price rises on every rival bid taken, the highest limit leads, the earliest of equal limits leads, and replaying only the recorded changes gives the same state | Python check of the Appendix's rule, 200,000 random auctions, 1,300,303 bids, no violation, 12/30/26. It also gives the worked examples of `design-doc/whatnot/scoping-interview.md` 1.10 and C15 | observed |
-| A too-low bid can be refused before the current commit ends | the committed price never falls while an auction runs (row above), so a bid under it stays under it | inferred |
+| Only a bid too low for the last committed price can be told `OUTBID` before the current commit ends | the committed price never falls while an auction runs (row above), so such a bid stays too low even if the commit is refused. Python model, 100,000 random auctions with 3 commits in 10 refused, 12/30/26: 0 answers rested on a price that was never recorded or not yet; answering from the judged price instead gave 212,585 that did, of 659,477 | observed (the model) |
+| History entries alone give the leader, price and clock | the same model: each auction rebuilt from its Start entry, stamps and later entries, no difference in 100,000 | observed (the model) |
+| The new history fields fit in 200 B an entry | a stamp is 8 B on every entry; the terms are on Start only | inferred |
+| Heartbeats cost 360 messages a second, 6 at each gateway | 6 servers × 60 gateways × 1 a second | inferred |
+| Gateways show a dead server's auctions paused within 2 s of its death, before the new owner's claim at 4 s | the last heartbeat is sent no later than the death, and the limit is 2 s without one; the claim is the row below on lost servers | inferred |
+| With a deadline from each decline, a sale could stay unpaid for 24 hours; with one deadline, 10 minutes and the provider's downtime | FR5, EC4: each decline would restart 10 minutes, and only the 24-hour cap ends that | inferred |
 | CockroachDB commits a write once a majority of a range's replicas have it, and a dead node's leases move within a few seconds | https://raw.githubusercontent.com/cockroachdb/docs/main/src/current/v26.3/architecture/replication-layer.md, read 12/30/26 | observed |
 | The move takes 2.04 to 6.70 s | `pkg/base/config.go`, leader lease table, https://raw.githubusercontent.com/cockroachdb/cockroach/release-26.2/pkg/base/config.go, read 12/30/26; the code's own worst case, with round trips of up to 400 ms | observed |
 | A transaction over several ranges commits in one round of consensus | https://raw.githubusercontent.com/cockroachdb/docs/main/src/current/v26.3/architecture/transaction-layer.md, Parallel Commits, read 12/30/26 | observed |
 | A commit whose reply is lost is ambiguous, and is safe to repeat if it checks the expected state first | https://raw.githubusercontent.com/cockroachdb/docs/main/src/current/v26.3/common-errors.md, read 12/30/26 | observed |
 | A lost auction server's shows are back within about 6 s, a lost zone's within 13 | beat every 1 s + unmoved for 3 s = 4 s; loading 30 MB in 2 s (none yet, Task 2 measures); a zone adds the store's 6.7 s | assumed |
 | 833 shows a server | 5,000 / 6 | inferred |
-| A decline bars the buyer within a second everywhere | servers reread the list with each beat, and one whose beats don't land for 2 s stops its auctions | inferred |
+| A ban starts and lifts within about a second everywhere, and bids taken before then stand | servers reread the list with each beat, and one whose beats don't land for 2 s stops its auctions; FR5 sets no time, and the delay was accepted at checkpoint 1 (`loop.md`, D1) | inferred |
 | Providers may forget a key after 24 hours, and then run a repeated charge again | Stripe, Idempotent requests, https://docs.stripe.com/api/idempotent_requests, search excerpt 12/30/26 | assumed |
 | No resend is ever older than the key: the first charge is sent after the close, and resends stop 24 hours after the close | EC4 and the row above | inferred |
 | A video provider's events can be lost, so the seller's app reports too | Amazon IVS sends change events on a best-effort basis, https://docs.aws.amazon.com/ivs/latest/LowLatencyUserGuide/eventbridge.html, search excerpt 12/30/26; no delay is documented there | assumed |
@@ -377,5 +434,6 @@ URLs under `raw.githubusercontent.com` were read at the branch head on 12/30/26;
 ## Revision log
 
 - R0: first draft.
+- C1: made the four corrections and stated the known limit. (1) `history` entry 1 is a Start holding item, first price, step and length, and every entry carries the owner's stamp. (2) `OUTBID` goes at once only to a bid too low for the last committed price; every other judged answer waits for its commit. (3) `pay_by` is set by the first decline and moved only by provider downtime; a charge unanswered at `pay_by` settles before the sale is void. (4) Auction servers send gateways heartbeats, and a gateway shows a silent server's auctions paused; an owner resends its states on reconnecting, so a gateway that missed some is current again. The ban's one-second lag is a stated limit. No conflict with a requirement. The replaced options are in Alternatives, except keeping the terms only in `shows`, which breaks FR3 outright and was a gap, not an option. To stay at 1,500 words, the schema moved from a text block to an `erDiagram` and the takeover steps, the lost reply and the refused commit into the sequence diagrams, the takeover one now under Auction Owner; nothing else confirmed changed. Edited: Problem Statement, Estimates (wording only), Overview, Data model and storage, Auction Owner, Fan-out, Charging, Alternatives Considered, Failure Modes and Observability, Work Breakdown, Evidence.
 
 ## Objection responses
