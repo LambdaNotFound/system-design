@@ -43,7 +43,7 @@ The fleet can't encode the daily peak, and no site can hold the catalog or guess
 | EC1 | A million people, spread over the sites like other viewers, open a video within 5 minutes that nobody has watched in a year: 99% start within NFR3's 4 seconds, and nobody watching anything else notices (assumed). |
 | EC2 | One channel uploads 50,000 videos at once: only its own versions wait, low quality included, and an upload that would take it past 20 TB a day is refused before sending, as an exception to FR1 and NFR2 (assumed). |
 | EC3 | Uploads run above NFR1's daily wave, up to twice its peak for up to 3 hours in any 2 days: low-quality versions keep their time, and the standard set may miss its 3 hours until a day after the surge ends, as an exception to NFR2 (assumed). |
-| EC4 | The service that decides who may play is down, and not because one machine or zone was lost, which NFR4 covers: for up to 1 hour from the start, videos last known to be public and allowed go on starting and playing, on permission that only the control side gives and never an edge site by itself, other plays are refused, after the hour every play is refused or stopped until the service is back, and a withdrawal made meanwhile shows as pending until then, as an exception to FR3, FR4, FR5, NFR2 and NFR5 (assumed). |
+| EC4 | The service that decides who may play is down, and not because one machine or zone was lost, which NFR4 covers: for up to 1 hour from the start, videos last known to be public and allowed go on starting and playing, on permission that only the control side gives and never an edge site by itself, other plays are refused, after the hour every play is refused or stopped until the service is back, uploads already started still take bytes while starting or finishing one, publishing and seeing a video's state wait until then, a withdrawal made meanwhile shows as pending until then, and after an outage of up to 1 hour NFR2 may be missed for a day, as an exception to FR1, FR2, FR3, FR4, FR5, NFR2 and NFR5 (assumed). |
 | EC5 | A file can't be read, or crashes the workers that try it: after 3 tries that failed because of the file, not because a machine or zone was lost, the versions that can't be made show as failed, the whole video fails if the low quality is one of them, any ready version otherwise still plays, and no other video misses NFR2 because of it. |
 
 ### Out of Scope
@@ -62,7 +62,7 @@ Inputs assumed.
 
 ### Overview
 
-This RFC defines a video service that encodes low quality first and serves from sites whose permission lasts 4 minutes. It assumes LLD5, and at most 8.8 core-hours per video-hour (Open Questions 1, 2).
+This RFC defines a video service that encodes low quality first and serves from sites whose permission lasts 4 minutes. It assumes LLD5, and at most 8.8 core-hours per video-hour.
 
 *Diagram: API servers, object store, encoding leader and cores, checker, catalog, decision copies, Play servers, home servers, sites; bytes and decisions on the arrows.*
 
@@ -178,7 +178,7 @@ stateDiagram-v2
 
 **Attempts** are published once, so late workers and leaders can't change ready versions (NFR4). A new leader, elected in 15 s, lists 34,000 videos in progress in 4 s (assumed).
 
-**Failures.** Tasks run sandboxed. The third try runs the previous build. Three fail the version, and a failed low quality the video (EC5).
+**Failures.** Tasks run sandboxed. Three failed tries fail the version, and a failed low quality the video (EC5).
 
 **Pros:** exact order, little state. **Cons:** a leader bug stops all encoding; joining writes everything twice.
 
@@ -204,7 +204,7 @@ sequenceDiagram
         U->>S: list the video's parts
         U-->>A: confirmed parts, send the rest
     end
-    Note over A,C: catalog silent: parts still go on, checked against two decision copies,<br/>while a new upload or a finish gets 503 and is resent ever less often
+    Note over A,C: catalog silent: parts still go on, checked against two decision copies,<br/>while a new upload or a finish gets 503 and is resent ever less often.<br/>Until a finish is taken, the app says the upload isn't finished yet
     A->>U: finish, hash of hashes<br/>(two devices can't mix files)
     U->>C: low quality due now
     U-->>A: 202
@@ -230,7 +230,7 @@ sequenceDiagram
 
 ### Checker
 
-Once low quality is ready, the leader has a worker send the checker a copy, repeating ever less often until a decision is saved (LLD3, FR3).
+Once low quality is ready, a worker sends the checker a copy, ever less often until decided (LLD3, FR3).
 
 ### Edge Serving
 
@@ -249,9 +249,9 @@ flowchart LR
     A -- "older, or no second copy" --> N["Can't decide: refuse"]
 ```
 
-A change is confirmed once two of three copies show it. The third is at most 30 s behind, so running plays stop within 4.5 minutes (NFR5). Any two include one that knows. A spare Play fleet, one release behind, covers bad ones.
+A change is confirmed once two of three copies show it. The third lags at most 30 s, so running plays stop within 4.5 minutes (NFR5). Any two include one that knows. A spare Play fleet, one release behind, covers bad ones.
 
-**Catalog silent.** Started uploads still take parts, and withdrawals are saved in the object store, checked against two decision copies. Once the catalog answers, before the video can go public, saved privates and deletes are always applied, blocks by `sequence`. Starting, finishing and publishing get `503` until then; apps resend (FR1, EC4).
+**Catalog silent.** Started uploads still take parts, and withdrawals are saved in the object store, checked against two decision copies. Once the catalog answers, before the video can go public, saved privates and deletes are always applied, blocks by `sequence`. Starting, finishing and publishing get `503` until then; the app resends, showing the upload as unfinished (EC4).
 
 **Delete** erases the key. Stores purge old rows in 9 days, backups last 14 and failed key disks are shredded, so leftovers are unreadable a week early (FR5).
 
@@ -368,8 +368,8 @@ sequenceDiagram
 Three modes matter:
 
 - **A zone is lost.** Standard work waits up to 7.8 hours, recovering 7 after its return.
-- **The catalog goes silent.** EC4's rule applies. An hour's low-quality backlog clears in 20 minutes. With one copy left, plays stop: a gap.
-- **A bad encoder build fails good files.** The third try saves them, late; 10 channels saved so in an hour trigger a rollback.
+- **The catalog goes silent.** Owners can't see states. After an hour's outage low quality catches up in 20 minutes; the standard set may run late for a day (EC4). With one copy left, plays stop: a gap.
+- **A bad encoder build fails good files.** The previous build saves them, late; 10 such channels in an hour trigger a rollback.
 
 Metrics that track:
 
@@ -489,8 +489,9 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 | Any copy 30 s old or less decides as safely as the zone's own | a copy's `as_of` says it holds every change up to then, in whichever zone it sits. A confirmed withdrawal shows in two copies, and the one left is used alone only if at most 30 s behind, so the 30 s and 4.5 minutes above don't depend on which copy is asked. The rule works per slice, so one lost server moves only its slices' reads | inferred |
 | Losing one copy's server, or a whole copy, overloads nothing | normal load is 972,000 ÷ 3 = 324,000 a copy; with one copy gone, 972,000 ÷ 2 = 486,000, under the 650,000 a copy is sized for. Private plays go on, since a fresh copy is left; a rebuilt server decides again once its `as_of` is fresh | assumed |
 | Started uploads go on while the catalog is silent | the decision copies hold what a part needs: whose video it is, whether it is deleted, and its key; the object store refuses a second, different part. A video created too recently to show in two copies gets `503` until the catalog is back. The 8 idle days outlast the outage. Adds at most 460/s × 225 MB ÷ 1 MB × 2 lookups ÷ 3 copies = 69,000 lookups a second a copy, with every part at the smallest size | inferred |
-| A new upload, a finish and a publish can't go on | a new upload is checked against the channel's daily total, which only the catalog holds (EC2); a finish sets the due times the leader reads; a public is accepted only by the catalog, which the recovery rule for saved withdrawals rests on. `request_id` and the hash of hashes make the resent calls safe | inferred |
+| A new upload, a finish, a publish and a look at a video's state can't go on | a new upload is checked against the channel's daily total, which only the catalog holds (EC2); a finish sets the due times the leader reads; a public is accepted only by the catalog, which the recovery rule for saved withdrawals rests on; waiting and failed versions, with their reasons, are only in the catalog, since a decision copy holds the ready ones (FR2). EC4 as amended 12/30/26 allows all four. `request_id` and the hash of hashes make the resent calls safe | inferred |
 | An hour's low-quality backlog clears in 20 minutes | NFR1, at the daily peak: 460/s × 3,600 = 1.66 million videos × 22 tasks (18 pieces, audio, probe, join, checker) = 36.4 million tasks, over 40,000 − 460 × 22 = 29,900 a second, the leader's rate less new arrivals: 1,220 s. By cores alone it is 12 minutes: 82,800 ÷ (500,000 − 82,800). Resent calls, spread over 10 minutes, add about 5,500 a second (1.66 million starts and as many finishes) | assumed |
+| After an hour's outage the standard set may miss 3 hours, for less than a day | fluid simulation with no encoding for 1 hour, starting at every hour of the day: the longest wait is 2.98 h at 8 core-hours, 3.14 at 8.13 and 4.01 at 8.8; the last late set is ready 11.5 h after the outage at 8.13 and 15.3 h at 8.8, inside EC4's day | assumed |
 | EC4's hour can't run over | `as_of` is never later than the outage's start, and every grant ends by `as_of` + 1 hour | inferred |
 | 972,000 lookups a second, 650,000 on one copy in EC4 | NFR1: 280,000 + 83 million ÷ 120 s; two of three copies asked for each. With a zone lost it is 486,000, below | assumed |
 | A copy is 11 TB | NFR1: 57 billion × 200 B: about 150 for IDs, versions, key and five file names, the rest overhead; the row size is none yet, measure after Task 4 | assumed |
@@ -517,6 +518,7 @@ Three throwaway simulations are cited below. **Fluid:** arrivals of 41,400 × (1
 - C3: closed the three gaps. (1) A saved withdrawal's name holds the change it was, the owner's `setting_version` or the checker's `sequence`, and it is applied by the normal request's rule, so one that a newer change has overtaken is dropped; a delete always applies. Taken alone, that rule would also drop a private saved right after the same app's own public whose answer was lost, after a `202`. So the app adds its unanswered changes to the `setting_version` it read, and the API server checks two decision copies, not one. A public from the owner's other device, not yet confirmed when the private is saved, can still win; the Evidence says so. (2) The player counts the seconds left from when it sent the request, on a clock that runs while the device is asleep. (3) After a stop for being offline, or because the site was, the player starts a new play from the same spot. No conflict with a requirement. To stay in budget, the sentence on what counts as a try went, since the encoding state diagram says it. Edited: API, Data model and storage, Encoding (wording only), Edge Serving, Failure Modes and Observability (wording only), Evidence.
 - C4: changed the recovery rule. When the catalog returns, a saved private or delete is always applied, whatever `setting_version` the catalog holds; a saved block still follows the checker's `sequence`. The exception for the owner's other device is gone. Both of C3's fixes stay: the count of unanswered changes, and the check of two decision copies. The rule needs one guard the version check used to give: a stalled job must not apply a private a second time, over a public accepted after recovery, so it commits only if the saved object is still there and the setting hasn't moved since it looked. The Evidence says this, how a repeat of such a private is answered, and the accepted cost, an old retry hiding a video whose newer public wasn't confirmed. No conflict with a requirement. The replaced check is under the Appendix's minor rivals; small wording cuts there made room. Edited: Edge Serving (Catalog silent, the withdrawal diagram), Appendix, Evidence.
 - R2: second attempts are for low-quality pieces only, at most a tenth of a file's (R2-1); a zone's Play servers use any copy that is 30 s old or less, not only their own (R2-2); a rollback counts only files the previous build saved, from 10 channels in one hour (R2-3); with the catalog silent, started uploads still take parts, while new uploads, finishes and publishing get `503` and are resent, and the backlog's recovery time is stated (R2-4). To stay in budget, the Checker section's line on who may watch meanwhile went, since the decision flowchart says it, with the note on a bad release under Failures, which Failure Modes says, and Open Question 1's 12.1 core-hours, which the Evidence keeps. Edited: Encoding, Checker (wording only), Edge Serving, Failure Modes and Observability, Open Questions (wording only), Evidence. changes confirmed: R2-2, R2-4
+- C6: carried EC4 as amended 12/30/26, verbatim, and closed the two gaps. (1) "The catalog goes silent" now says that owners can't see states and that the standard set may run late for a day after an hour's outage. Simulated with no encoding for that hour, the last late set is ready 11.5 h after it at 8.13 core-hours and 15.3 h at 8.8 (Evidence). (2) Until a finish is taken, the app shows the upload as unfinished, in the text and in the upload diagram. One narrow conflict with the amended row stays, stated in Evidence since R2: an upload started so shortly before the outage that two decision copies don't show it yet gets `503` for its parts until the catalog is back, though EC4 says uploads already started still take bytes. Answering `POST /uploads` only once two copies show the video would close it, at the cost of a slower start for every upload; that changes the API, so it is left to the lead. To stay in budget, the line saying the third try runs the previous build went from Failures, since the state diagram and Failure Modes say it, with a pointer to the Open Questions in the Overview. Edited: Requirements (EC4), Overview (wording only), Encoding (Failures, the upload diagram), Checker (wording only), Edge Serving (Catalog silent; Decision copies, wording only), Failure Modes and Observability, Evidence.
 
 ## Objection responses
 
