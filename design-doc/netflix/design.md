@@ -80,7 +80,7 @@ Players try regions in turn, after 1 s, `421` or `503`, then jittered back-off. 
 - `PUT /v1/titles/{id}`: files, checksums, release times by country; `409` if pulled or changed.
 - `PUT`, `DELETE /v1/titles/{id}/releases/{country}`: last accepted wins; `409` once released.
 - `POST /v1/titles/{id}/pull`: countries.
-- `GET /v1/titles/{id}`: pull progress; coverage by country, none after its first evening (FR4).
+- `GET /v1/titles/{id}`: pull progress; coverage by country (FR4).
 - `PUT`, `DELETE /v1/drains/{target}` (FR5): `409 NO_ROOM`. `GET /v1/drains?after=`: 100 a page.
 
 ### Data model and storage
@@ -101,7 +101,7 @@ The first three can't fork: CockroachDB, a SQL database, commits by majority acr
 
 Country comes from the address (LLD2). No plan answer in 150 ms: a last "yes" under 24 hours old passes (EC3). DRM keys need a grant and end with it (EC5).
 
-No position in 100 ms, or a store known down: `503`, since starting at zero would overwrite it. Refused by every region in reach, the player starts `without_position` (FR1).
+No position in 100 ms, or a store known down: `503`, since zero would overwrite it. Refused by all in reach, the player starts `without_position` (FR1).
 
 `started_at` is the region's clock less `unpaused_seconds_ago`, so a delayed un-pause can't outrank a newer viewing. 45 s between reports leaves 15 for copying (FR3).
 
@@ -171,7 +171,7 @@ sequenceDiagram
 
 Play servers hold all rights in memory, complete up to time R. A title is open if due 1 s before R, not pulled, and `placed`: a site serving the country held every file (FR4). Releases change only before they're due, so nothing opens early (NFR5).
 
-Once R is 30 s old, servers read by majority. Failing that, for 24 hours they start what was open at R and answer other Plays `421` (EC2).
+Once R is 30 s old, servers read by majority. Failing that, for 24 hours they start what was open at R, else answer `421` (EC2).
 
 ```mermaid
 sequenceDiagram
@@ -205,8 +205,8 @@ One leased controller plans files:
 ```text
 plan   need = a file's forecast peak Gbps at this site
   1. Need over 2% of a server: a copy on every server (NFR1).
-  2. Others by need per byte: one copy, by consistent hashing of the
-     title, until full.
+  2. Others by need per byte: one copy, consistently hashed by title,
+     until full.
   3. Any version brings its title's lowest quality (FR2).
 fill   nightly, 810 GB a server, most need per byte first
   4. From the same site, else a full site. Ten seeds read the store (LLD3).
@@ -260,9 +260,9 @@ The rules:
 
 ```text
 region  home = this viewer's site if none were down or full.
-        List five servers and their versions: up to two at
-        the best site, the rest elsewhere, drawn by room at the
-        lowest quality, L: C/L-h-g-owed.
+        List five servers: up to two at the best site, the rest
+        elsewhere, drawn by room at the lowest quality, L:
+        C/L-h-g-owed.
         Offer versions held at two listed sites, L always, or all of
         a one-site title (FR4).
 server  C capacity, h home streams averaging r, g guests,
@@ -270,24 +270,25 @@ server  C capacity, h home streams averaging r, g guests,
         guest cap = max(L, (C-h*r)/g)
         home cap = (C-g*L)/h, once guests are at L
         moved stream enters if (h+g+1)*L<=C
-        new Play, drained or under-L stream enters if
-        (h+g+owed+1)*L<=C
-link    the same rules on each server's share of the viewer's link,
-        split by streams plus owed; the lower cap wins.
+        any other enters if (h+g+owed+1)*L<=C
+link    room and rules repeat on each server's share of the viewer's
+        link, split by streams plus owed; the lower wins.
 player  best offered version under the cap and measured rate
         (FR2, NFR2).
         No byte for 3 s: next holder of L, then climb.
-        No byte for 2 s: next site's. FULL or 404: next at once.
-        Under L: next site's, once, not as moved, or stay if FULL:
-        a site shares its link.
-        List used up: ask a region, which refuses if no site has room.
+        1 s more: next site's. FULL or 404: next at once.
+        Under L: next site's, once.
+        Two lists running put another site first: go there, unless
+        left under L (NFR3).
+        Neither counts as moved; if FULL, stay.
+        List used up: ask a region.
 ```
 
-**`owed`.** Every 5 s each server tells every region its copies, links' capacity, and streams by provider and `backup`, each minute by title. Regions sum these into `owed` and link shares; servers obey the strictest answer, or the last.
+**`owed`.** Every region sums servers' 5 s reports of each stream's `backup` into `owed` and link shares; servers obey the strictest answer, or the last.
 
-**Drain.** One transaction checks that drained streams fit at L on their titles' other holders beside `owed` (FR5).
+**Drain.** One transaction checks that drained streams fit at L beside `owed`, on their titles' other holders and links to them (FR5).
 
-**Pros:** nothing admits past capacity (EC1, LLD1), and a move takes no region and 7 s: 3 + 2, then 2 to load (NFR4). **Cons:** `owed` room refuses Plays; until lists refresh, guests stay low and refused under-L streams may stall (EC1).
+**Pros:** nothing admits past capacity (EC1, LLD1), and a move takes no region and 8.4 s: 4 waiting, 0.4 connecting, 4 loading at L (NFR4). **Cons:** `owed` room refuses Plays; guests stay low until 95 s after a repair; refused under-L streams may stall (EC1).
 
 ```mermaid
 sequenceDiagram
@@ -299,22 +300,32 @@ sequenceDiagram
     loop every 5 s, every server to every region
         A->>R: copies, link capacity, streams by provider and backup
         F->>R: the same
+        Note over A,R: each minute, streams by provider and title too
         R-->>F: owed (most streams one other site's loss sends here), link shares
     end
     P->>A: next segment, backup = Server 3
     Note over A,B: the whole site dies
     Note over P,A: 3 s without a byte
-    P->>B: same segment, lowest quality
-    Note over P,B: 2 s without a byte
+    P->>B: same segment, lowest quality, moved
+    Note over P,B: 1 s more without a byte
     P->>F: same segment, lowest quality, moved
     alt room at the lowest quality, the owed room included
-        F-->>P: segment and guest cap, about 7 s in
+        F-->>P: guest cap, then the segment, loaded about 8.4 s in
     else full
         F-->>P: 409 FULL, try the next site at once
     end
     Note over R: a server silent for 15 s, as these are,<br/>is dropped from new lists
     P->>R: report, servers tried
     R-->>P: fresh servers, and the versions each holds
+    Note over A,B: the site is back
+    P->>R: its next reports, 45 s apart
+    R-->>P: Server 1 first, in two lists running
+    P->>A: next segment, entering as a new Play does
+    alt room at the lowest quality beside owed
+        A-->>P: segment and home cap
+    else full
+        A-->>P: 409 FULL, stay on Server 3 and try again after the next list
+    end
 ```
 
 ```mermaid
@@ -325,14 +336,14 @@ sequenceDiagram
     participant A as Server being drained
     participant P as Player
     O->>R: PUT /v1/drains/A
-    R->>R: do A's streams, and other drains', fit at L on other<br/>servers holding their titles, beside owed recounted without A?
+    R->>R: do A's streams, and other drains', fit at L on other<br/>servers holding their titles, and on the links to them,<br/>beside owed recounted without A?
     alt they don't fit, or A is a title's only holder
         R-->>O: 409 NO_ROOM
     else they fit
         R->>DB: save the drain, unless another landed meanwhile
         R-->>O: accepted
-        DB-->>R: every region drops A from its lists
-        R-->>A: draining, on its next report
+        DB-->>R: every region drops A from its lists, and leaves room<br/>for A's remaining streams out of new Plays' lists
+        R-->>A: draining, on its next report: no stream enters now
         P->>A: next segment
         A-->>P: segment, and move away
         P->>P: next server listed with this version, entering as a new<br/>Play does. If FULL, stays on A and tries the next
@@ -351,7 +362,7 @@ sequenceDiagram
 
 **Chosen:** Regions rank, servers cap, players move.
 
-- **Regions move every stream.** Pro: best balance. Con: a dead server's streams wait for a region (NFR4).
+- **A fixed reserve per server.** Pro: no `backup`, no sums. Con: the safe share is 25% between four linked sites, 86% behind a provider's only site, and shifts with drains. Too small strands viewers (NFR4); too big refuses Plays beside free room (EC1).
 
 ### Data model and storage
 
@@ -371,8 +382,7 @@ Five modes matter:
 
 Metrics that track:
 
-- Local share, stalls, start time, room beside `owed`.
-- Age of R; due titles under two sites; Plays without positions.
+- Local share, stalls, start time, room beside `owed`, age of R; due titles under two sites; Plays without positions.
 
 ## Open Questions
 
@@ -400,12 +410,11 @@ Metrics that track:
 
 **Hot files.** In a simulated 20-server site, half its streams on one title, step 1 copied 35 files and left the busiest server 24% above average. Single copies needed 7.9 servers' capacity on one.
 
-**A site of 112,000 streams dies.** One full-site server, 70% busy, has 60 Gbps spare: 0.54 Mbps a guest.
-
 **At double the load** links to full sites fill first, at 70 Tbps of misses, and are capped.
 
 **Minor rivals.**
 
+- Regions moving every stream: best balance, but a dead server's viewers wait for a region (NFR4).
 - Anycast, the network's nearest site: any player works, but it ignores load, so a dead site swamps one neighbour (EC1).
 - Server lists without versions: smaller answers, but colder files have one copy a site, so a move can meet only `404`s (FR2, NFR4).
 - Hashing files, not titles: evener load, but changing quality can change servers (FR2).
@@ -449,9 +458,11 @@ Metrics that track:
 | `owed` makes any one site's loss fit at L | a server lets in a new Play only while (h + g + `owed` + 1) × L ≤ C, and one site's loss adds at most `owed`, since each stream names one `backup` at another site and `owed` is the largest sum over one site's streams. A server's loss is covered too: it sends no more than its site's. Counts are up to 5 s old, so an overshoot meets `409 FULL` and the next site on the list; a server past its room is drawn as nobody's `backup`, and lists refresh within 45 s. That enough backup room exists is LLD1's premise | inferred |
 | A drain that ignores `owed` can leave no room; one that keeps it can't | simulation run 12/30/26, five sites of three servers, room for 1,000 streams each at L, filled to 80% streams plus `owed`, then one site drained and the worst next site loss taken: ignoring `owed`, a server ends at `1048` to `1061` of 1,000; keeping it, the check finds no room for `857` to `915` streams, so the drain is refused. At 62% both fit and nobody is refused, `888` to `891` with `owed` kept | observed (the simulation), its sizes assumed |
 | Every region can compute `owed` alone | every server sends every region its own counts, so no region needs another's lists. With one region gone the others answer; with all gone, a server keeps its last. The strictest answer is the highest `owed` and the lowest link share, so a region missing some servers' reports can't loosen it | inferred |
-| The 5 s reports are small | they are keyed by provider and `backup`, at most a few hundred rows a server; the counts by title, at most 28,000 rows a server, go each minute: 50M ÷ 60 s = 830,000 rows a second into a region, at worst | assumed (rows a server) |
+| The 5 s reports are small | they are keyed by provider and `backup`, at most a few hundred rows a server; the counts by provider and title, at most 28,000 rows a server since each row needs a stream, go each minute: 50M ÷ 60 s = 830,000 rows a second into a region, at worst | assumed (rows a server) |
 | `backup` and `moved` can't be used to fill a server | a grant counts once, so a false `backup` moves one stream's worth of `owed`, and a false `moved` takes one stream's room; no stream passes C | inferred |
-| A full link behaves as a full server | the link's capacity K, read from the site's router so that a dead port counts, is split by streams + `owed` + 1; then a server's test on its share, (n + `owed` + 1) × L ≤ share, is the same as the link's, sum × L ≤ K. Checked on 10,000 random links of five servers, 12/30/26: `link split: server test == link test` | inferred, observed |
+| A full link behaves as a full server | the link's capacity K, read from the site's router so that a dead port counts, is split by streams + `owed` + 1; then a server's test on its share, (n + `owed` + 1) × L ≤ share, is the same as the link's, sum × L ≤ K. On a link, `owed` counts only that provider's streams. Checked on 10,000 random links of five servers, 12/30/26: `link split: server test == link test` | inferred, observed |
+| No fixed reserve is safe and sparing at once: 25% is enough between four linked sites, 86% is needed behind a provider's only site | room 1,000 at L on each link, filled with new Plays until the rule refuses, then the worst site lost, run 12/30/26. The site inside a provider serves 86% and the one link behind it 14%, so its loss sends 86 ÷ 14 = 6.1 times the link's own streams. Reserve 25%: the link holds 750 and ends at `5357`; four linked sites hold 750 each and end at exactly `1000`. Reserve 86%: the link ends at `1000`, but each of the four refuses past `140` streams, though 750 are safe. `owed` gives 140 and 750 | observed (the simulation), its sizes assumed |
+| A reserve set for each server every night doesn't fix it | drain the inside site of a provider with two linked sites: each link goes from 7 streams of its own and 43 owed (86%) to 50 and 50 (50%). Kept at 86%, it refuses the drained streams it has room for; set at 50%, it was short before the drain. Knowing the new share means adding up streams by `backup`, which is `owed` | inferred |
 | Under L, a player goes to the next site, once | servers of a site share the viewer's link, so another there doesn't help; still under L at a second site, the viewer's own line is the cause, which NFR2 leaves out | inferred |
 | A player under L enters as a new Play, never as `moved` | its server hasn't failed, and only NFR4's failures need the `owed` room: with N such movers let in as `moved`, up to N × L of that room is gone when a site dies, and home lines, which no failure bounds, set N. Under the new-Play test, `owed` still fits at L after each entry. Refused, it keeps its server, and its next report, at most 45 s away, brings a fresh list; a stall until then is EC1's exception to NFR2 | inferred |
 | A hit needs 70 Gbps a server, links carry 23 | NFR1's half of a site's streams: 200 Gbps × 0.7 × 0.5; misses at 14 ÷ 86 × 140 Gbps = 22.8, 33% of 70. Assumes links sized for misses. Once fetched, a file crosses a link once, so links with room for a whole hit would make the rival work | assumed |
@@ -465,6 +476,8 @@ Metrics that track:
 | Every version offered, and the lowest always, can have holders at two listed sites | full sites hold every file; the exception is a title at one site only, which FR4, as amended 12/30/26, lets stop with its server or site; it is offered in every version, since `placed` means that site held every file | inferred |
 | A title's second site takes 8 minutes a title-hour, at peak too | 18 GB × 8 ÷ 300 Mbps = 480 s; the sender gives up 0.3 of 200 Gbps, 0.15%; D2 in `loop.md` asks for it before any other fill. If no holder is left, a seed reads the store again at the same rate | assumed (the rate and 18 GB are) |
 | Room for a drain counts only on other holders of what the drained viewers watch, so a title's only holder is refused | FR5's "wouldn't fit elsewhere": a server without the title answers `404`; step 2 keeps one copy of a colder title a site. Step 7 ends the refusal once a second site holds the title | inferred |
+| A drain is checked on links as on servers | each provider and title's streams on the target must fit at L on other holders, and through the links from those sites to that provider, beside `owed` on both; regions have the streams by provider and title, the copies and the links' capacity from the servers' reports. Without it, a provider's only site can be drained when its links are the limit: a server has room for 400,000 ÷ 28,000 = 14 times its evening's streams at L, while links sized for 14% misses at 70% busy have 5 × 0.14 ÷ 0.7 = 1 Mbps a viewer, room for twice at one linked site, and exactly once at two that back each other. Past that the drain is refused, not left unfinished | inferred; its sizes assumed |
+| An accepted drain ends within 5 minutes | its streams' room is shown to exist, regions leave that room out of new Plays' lists, rerunning the check on every 5 s of counts, and a refused stream tries the next listed server with each segment and gets a fresh list, drawn by room on server and link, about six times in 5 minutes. Counts lag 5 s, so single refusals happen; measure in Task 5's drill | inferred |
 | Refusing at once keeps an outage of positions within the regions' room | 14,000 usual Plays a second × (3 refusals + 1 repeat) = 56,000 calls, over the 45,000 three regions can do in full; only 14,000 of them do the full work | assumed (usual peak is) |
 | Three refusals leave the first picture at 1.7 s | 1.25 + 3 × 0.15 s, connections to other regions already open; measure in Task 5 | assumed |
 | A site's hot files are at most 35 per server | 70% of capacity ÷ 2% of a server | inferred |
@@ -481,8 +494,10 @@ Metrics that track:
 | After a cut over 3 hours, stored hints aren't enough and regions need a repair pass | [cassandra.yaml, line 80](https://github.com/apache/cassandra/blob/afbf83d68d22b5106082adc076b26606aa33b58d/conf/cassandra.yaml#L80), `max_hint_window: 3h` | observed |
 | A stock player waits 10 s for a first byte, so ours needs shorter limits | [hls.js config.ts, line 600](https://github.com/video-dev/hls.js/blob/2655911e99e8298fc8a28688c9f08e57976c9149/src/config.ts#L600), `maxTimeToFirstByteMs: 10000` | observed |
 | A player can follow a refreshed ranking and drop a failing server by itself | [content-steering-controller.ts](https://github.com/video-dev/hls.js/blob/2655911e99e8298fc8a28688c9f08e57976c9149/src/controller/content-steering-controller.ts) | observed |
-| A move takes about 7 s at worst | 3 + 2 + 4 s of video × 0.5 Mbps ÷ 1 Mbps = 7 s, connection trips left out; measure in Task 2 | assumed |
-| 0.54 Mbps for each of 112,000 guests | (200 − 28,000 × 5 Mbps = 60 Gbps) ÷ 112,000 | assumed |
+| A move takes 8.4 s at worst, 9.2 s after two refusals | 3 + 1 s of waiting + a 0.4 s connection (the trips of the Appendix's first picture) + 4 s of video × 0.5 Mbps ÷ 0.5 Mbps = 8.4 s, at the least rate a guest gets, L, on a server that is full. The second wait covers its own connection and first byte: the server sends the quality cap ahead of the video, so 1 s is over twice the 0.4 s assumed. Five servers listed, two at home, leave three to try, so at most two refusals of 0.4 s come first: 9.2 s. With the old second wait of 2 s that would be 10.2, past NFR4. Measure in Task 2 | assumed (trips and segment length are) |
+| A guest gets at least L | the entry tests keep (h + g) × L ≤ C on the server and on its link share, and the guest cap is never under L. For scale, a site of 112,000 streams landing on one server 70% busy leaves 60 Gbps ÷ 112,000 = 0.54 Mbps each | inferred; its sizes assumed |
+| Guests are low for up to 95 s after a repair | a returned server's report within 5 s, then two lists 45 s apart: 5 + 45 + 45 | inferred |
+| Going back can't stall, flood or swing | the player asks for its next segment while the server it uses still serves it, so silence or `409 FULL` sends it back there; it enters under the new-Play test, so it can't use `owed` room; players report at their own times, so 112,000 return over 45 s, 2,500 a second; two lists running keep a site that comes and goes for under 45 s from pulling anyone; and a player never returns to a site it left under L, so a slow path to home can't send it back and forth. That last player stays remote until its next Play, at a rate under L. A site with no room isn't listed first, so a guest of a full site returns once it has room | inferred |
 | Held-back plays clear in 18 s | 14,000 ÷ 3 × 60 s = 280,000; ÷ (30,000 − 14,000) = 17.5 s | assumed |
 
 ## Revision log
@@ -492,6 +507,7 @@ Metrics that track:
 - C2: FR4 carries the amended row of 12/30/26, which closes C1's conflict. A due or released title under two sites gets its second site before any other fill, at peak too, about 8 minutes a title-hour (Placement and Fill with its diagram, Evidence). The drain check counts room only on other holders of the drained viewers' titles, so a title's only holder can't be drained (Steering and Failover with the drain diagram, Evidence). The stated limit follows the row: a title at one site isn't covered by NFR4 (Overview), its viewers stop if no holder is left (Failure Modes), the metric counts due titles under two sites (Metrics), and opening only at two sites is a minor rival (Appendix). Also fixed: a title at one site is offered in every version, where the rule as written left it only the lowest (Steering and Failover). For the word budget, with no change of meaning: Estimates, Play and positions, Rights and the `*Diagram:` brief were tightened, the "seven title-hours" bound gave way to the rate in step 7, and the 12% figure for hashing files stays in Evidence only. No endpoint, entity, key or store changed.
 - R1: all six objections accepted. `owed` is computed from each stream's `backup`, which players name in every segment request, and drains keep it (API, Steering and Failover with both diagrams, Play diagram). Links follow the servers' rules, and a player under L moves to the next site, once (Steering and Failover). Reports size the regions (Estimates). The placement rival is push to full sites with fetch on first miss (Alternatives Considered). Coverage counts room and is stored in `releases` (Placement and Fill, Data model and storage, API). The Rights diagram loses its link at 19:59:30. For the word budget, moved to the Appendix: the refill time and the rival that refuses a Play without a position. Now only in Evidence: the 300 Mbps × 6 h step, 8 minutes a title-hour, and the missing fifth of a five-server full site. Dropped: idle reserves as a rival, 360 GB a server in the fill tree, and refills loading their sources as a con of placement, which the fill-cap rival still names. What a player does after `without_position` is told by its diagram alone. changes confirmed: R1-1, R1-5
 - C4: both gaps of D4 closed. A player under the lowest quality enters the next site as a new Play does, never as `moved`, and stays where it is if refused, so slow home lines can't use the room kept for a dead site; it may stall until its list refreshes (API, Steering and Failover, Evidence). Coverage is computed and stored only from submission until the title's first evening in a country ends, so older titles show none (API, Placement and Fill step 9, Evidence). For the word budget, with no change of meaning: the 15 s of silence that drops a server is told by the failover diagram alone, the drain's recount without its target by the drain diagram alone, and the video length behind a move's last 2 s by Evidence alone; Estimates, Play and positions, and step 8 lost a few words. Conflict with a requirement: none. No endpoint, entity, key or store changed.
+- R2: all four objections accepted. The drain check covers the links to the other holders, and new Plays are kept off the room a drain was promised (Steering and Failover with the drain diagram, Evidence). A move is counted at one rate, L, with its connection: 8.4 s, after cutting the second wait from 2 s to 1 (Steering and Failover with the failover diagram, Evidence). A player goes back when two lists running put another site first, as a new Play enters (Steering and Failover with the failover diagram, Evidence). A fixed reserve per server is a rival with its kill reason (Alternatives Considered, Evidence). For the word budget: regions moving every stream moved to the Appendix's minor rivals; what servers report every 5 s, and each minute, is told by the failover diagram; the 112,000-stream example moved from the Appendix to Evidence; that coverage ends after the first evening is told by step 9 alone, that lists name versions by the API alone, and that a region refuses when no site has room by the API's `409 FULL`; a few words were trimmed in Play and positions, Rights, step 2 and Metrics. changes confirmed: R2-1, R2-2, R2-3
 
 ## Objection responses
 
@@ -503,3 +519,10 @@ Metrics that track:
 - R1-4 | accepted | The rival is now the strong form: push to full sites, fetch from them on first miss. It loses on FR4. Before release only full sites hold checked copies, and links sized for misses carry a third of a hit's demand, so coverage can't reach 95% (Alternatives Considered). Evidence says what would reverse it: links with room for a whole hit.
 - R1-5 | accepted | Coverage is the share of a title's forecast Gbps in a country that VERIFIED copies can serve beside other files, by server, then link. The placement controller computes it every minute and stores it in `releases` (Placement and Fill step 9, API, Data model and storage, Evidence).
 - R1-6 | accepted | The text stands and the diagram was wrong: the link is now lost at 19:59:30, so R is 35 s old at the Play, the majority read fails, and `421` follows (Rights).
+
+### Round 2
+
+- R2-1 | accepted | The check now needs room at L on the titles' other holders and on the links from them to the drained viewers' providers, beside `owed` on both; if links are short, the drain is refused. While an accepted drain empties, regions leave its streams' room out of new Plays' lists, and the draining server lets no stream in. Lists are drawn by room on the server and its link share, so a refused stream finds the room on a later list, within the 5 minutes (Steering and Failover with the drain diagram, Evidence).
+- R2-2 | accepted | One rate now: L, 0.5 Mbps, the least a guest gets, so 4 s of video takes 4 s to load, plus 0.4 s to connect. With the old waits that is 9.4 s, and 10.2 after two refusals, so the second wait is 1 s, not 2: 8.4 s, and 9.2 after the most refusals a list allows (Steering and Failover with the failover diagram, Evidence).
+- R2-3 | accepted | When two lists running put another site first, the player goes there at its next segment. It enters as a new Play does, not as `moved`, stays where it is if refused, and never returns to a site it left under L. Guests are home within 95 s of a repair, if there is room, and Cons says so (Steering and Failover with the failover diagram, Evidence).
+- R2-4 | accepted | The rival is in Alternatives Considered. A reserve that is safe differs by server, 25% between four linked sites and 86% on the one link behind a provider's only site, and one drain changes it. A smaller one leaves a dead site's viewers no room (NFR4), a larger one refuses Plays beside free room (EC1). Evidence has the simulation, and why a share set nightly for each server fails too.
