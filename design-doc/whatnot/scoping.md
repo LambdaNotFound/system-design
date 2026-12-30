@@ -88,6 +88,8 @@ This environment's network blocks most hosts. The persona fetched [7] and saw th
 
 12/30/26, a fresh reader with eight questions. It would build the right system. To the staff engineer as C5 to C9: viewers back before their auction is, an auction that resumes before its own viewers are back, two deadlines for one unpaid sale, what EC1 is an exception to, and what "busy" is measured by. Wording: when a ban ends, the first bid and the clock, where a bid counts as received. Left to the design: what a stopped clock looks like, how a resend is told from a new bid, how a dropped video is noticed.
 
+12/30/26, first final check. It would build the right system, and found nothing that makes it unbuildable. To the staff engineer as C10 to C14: the bid rate over all shows, a machine lost after the clock ran out but before the close was recorded, a burst that outlasts its 10 seconds, who is barred while the provider is down, and what refunds out of scope means for a reversal. Wording: whether viewers get every price or the latest, what an ordinary bid sets the price to, whether busy is an answer. Left to the design: how long a resend is recognized, how a dropped video is noticed, who reads the history.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
