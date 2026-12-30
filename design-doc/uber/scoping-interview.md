@@ -93,3 +93,96 @@ The dump that came with it, in the persona's words:
 > - No free drivers: keep trying up to 5 minutes (guess), then say so plainly.
 > - A driver goes offline holding an offer.
 > - Two phones signed in as one driver.
+
+## Round 1 of 3: Problem and core behavior
+
+> Restatement: right. The three collapsed rows: fine. On signing: I'll decide and sign as the persona. Record it as that, on the user's instruction, not as the user's own approval.
+
+### 1.1
+Question: The boundary: what is out, and is there anything to add or bring back?
+Default: out are surge pricing; payments, payouts and tips; shared, scheduled and multi-stop rides; food; airport queues; car classes beyond one; route-finding; ratings, chat, safety, vetting, fraud and fake GPS; ride history; position history; losing a whole region.
+Asked: 12/30/26
+Answer: "Add to the out list: changing the drop-off mid-ride, calls between rider and driver, and operators' tools. Bring nothing back." (12/30/26)
+
+### 1.2
+Question: What does a request take, and what does the rider see while waiting?
+Default: pickup, drop-off and an accepted fare; one unfinished ride per rider.
+Asked: 12/30/26
+Answer: "Take it. While waiting, the rider sees "looking", how long they've waited, and that it stops at 5 minutes. No list of drivers tried, no queue position: declines are noise to them. The fare is fixed at request, even if a second driver takes over." (12/30/26)
+
+### 1.3
+Question: How is a good match worded so someone can pass or fail it?
+Default: a ride goes to a free driver among those with the shortest travel times to it.
+Asked: 12/30/26
+Answer: "Your wording is lazy: "among those with the shortest times" passes almost anything. Mine: "Riders waiting together get free drivers within a 10-minute drive (guess), longest-waiting riders first when drivers are short, paired so that the total drive to pickup is the least possible." Check: replay a recorded round through an exact solver; the same riders must be served, with the total within 5% (guess)." (12/30/26)
+
+> This changes F2, where I said the total wait beats whoever tapped first. That holds only while there are enough drivers. When they're short, least-total can pass over an awkwardly placed rider every round until they time out. Cost of my rule: some longer drives to pickup in a crunch.
+
+### 1.4
+Question: What does a driver see in an offer, and do repeated misses change anything?
+Default: one offer at a time, 15 seconds; a decline or a timeout sends the ride to another driver, never the same one again.
+Asked: 12/30/26
+Answer: "Take it. The driver sees pickup point, drive time to it, drop-off, fare and a countdown. Showing the drop-off costs some cherry-picking, but hiding it just turns declines into cancellations. Three timeouts in a row (guess) put the driver offline, and the app says so: that phone is on a dashboard with nobody looking. Declines never count against them. A ride sent on keeps its original request time, so it goes near the front." (12/30/26)
+
+### 1.5
+Question: Which states does a ride have, who moves it, and can it go backwards?
+Default: looking, driver on the way, arrived, on the ride, finished, cancelled, no driver found.
+Asked: 12/30/26
+Answer: "Your states are right. The driver moves it to arrived, on the ride, and finished. The system moves it to driver on the way (on an accept) and no driver found. One backwards move only: from "on the way" or "arrived" to "looking", when the driver drops out. The rider then gets a fresh 5 minutes. Finished, cancelled and no driver found are final. The driver may finish anywhere, since people get out early." (12/30/26)
+
+### 1.6
+Question: Who can cancel, and until when?
+Default: the rider and the driver, any time before pickup; after a driver cancels, the ride looks again.
+Asked: 12/30/26
+Answer: "Take it, with one hole filled: the driver has arrived and the rider never shows. After 5 minutes at the pickup (guess) the driver can end the ride as a no-show, and it does not look for another driver. Otherwise we'd send drivers one by one to an empty kerb. After pickup nobody cancels; the driver finishes early." (12/30/26)
+
+### 1.7
+Question: What do rider and driver see after acceptance, and who else can read a ride?
+Default: the rider sees the car and an arrival time, the driver the pickup point.
+Asked: 12/30/26
+Answer: "Take it. Only the rider and the ride's current driver can read it; a driver who dropped out loses access. The rider stops seeing the car at drop-off. Support reading rides is out." (12/30/26)
+
+### 1.8
+Question: How does a driver go online and offline, and what if two phones share one account?
+Default: offline with an offer is a decline; offline is refused during a ride; the latest sign-in wins.
+Asked: 12/30/26
+Answer: "Latest sign-in wins, mid-ride too: the new phone takes over the ride, and the old one is told it's signed out and its messages are refused. Otherwise a dead battery strands a passenger's ride. Offline during an offer is a decline. Offline during a ride is refused. A rider may watch on two phones; that harms nothing." (12/30/26)
+
+### 1.9
+Question: Is there an operator action the design would change for?
+Default: none.
+Asked: 12/30/26
+Answer: "None. Pausing a city is useful, but it's a switch in front of matching and changes nothing in the design." (12/30/26)
+
+### 1.10
+Question: Which functions stay, at most five, and what check proves each?
+Asked: 12/30/26
+Answer: "Five:" (12/30/26)
+
+> - **Request.** Ask twice while a ride is unfinished: still one ride, and it reads back the fare accepted.
+> - **Match and offer.** The 1.3 replay, plus: decline, and let another offer time out; each time the ride reaches a different driver, and no driver ever holds two offers or an offer and a ride.
+> - **Carry the ride.** Try every move from every state: only the listed ones succeed, and both phones show the same state.
+> - **Follow.** After acceptance the rider sees that driver's car and an arrival time; before it, and after drop-off, no position; a stranger gets nothing.
+> - **Driver on and off.** An offline driver gets no offers, one who comes online does, and going offline mid-ride is refused.
+>
+> Cancelling belongs in "carry the ride", not in a sixth row.
+
+### 1.11
+Question: Is a driver about to finish nearby offered the next ride?
+Options: (a) not until free; (b) one ride ahead, shorter waits, but a second promise that can break.
+Asked: 12/30/26
+Answer: "(a), not offered until free. Cost: a driver two minutes from finishing next door is ignored, so some pickups are slower and drivers sit idle between rides. I want "one driver, one promise" to be a rule with no exceptions, because that's the invariant the whole design defends. Name (b) as the first extension." (12/30/26)
+
+### 1.12
+Question: Can a better driver replace one who has accepted?
+Options: (a) no, a match is final unless someone cancels; (b) yes before pickup, less driving, but people are told two things.
+Asked: 12/30/26
+Answer: "(a), final unless someone cancels. Cost: we knowingly keep some worse pairings when a closer car frees up seconds later. A swap means retracting something two people were told, and the 2-second batch already gets the cheap part of that gain." (12/30/26)
+
+### 1.13
+Question: What happens when no driver is free?
+Options: (a) the rider waits in the system up to 5 minutes, needs a fair order; (b) told at once and asks again, moves the retries to phones.
+Asked: 12/30/26
+Answer: "(a), wait up to 5 minutes. Fair order is 1.3's rule: oldest request first among those a free driver can reach. Cost: we hold waiting state and must bound the retry work ourselves. With (b), phones hammer us at the worst moment, and the winner is whoever taps fastest. A rider with nobody in reach still waits, since drivers come online and finish rides." (12/30/26)
+
+> Basis: judgment throughout, except batching, which follows the excerpt of Uber's matching page [4]. Confidence: high on 1.5, 1.8, 1.11 and 1.12; medium on 1.3 and 1.13; low on the exact 10 minutes, 5 minutes and three timeouts.

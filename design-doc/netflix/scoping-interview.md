@@ -194,3 +194,89 @@ Question: How often does the player report progress?
 Options: (a) every minute plus pause, seek and stop, costs about 830,000 writes a second; (b) every 5 minutes, pause and stop, costs up to 5 minutes after a crash.
 Asked: 12/30/26
 Answer: "(a). Option (b) breaks the one-minute promise in 1.4 whenever a device crashes. The 830,000 writes a second are small overwrites that split cleanly by profile, so I'd pay for them. Pauses, seeks and stops come on top; I don't know how many, so assume 20% more, about 1 million a second (guess). The one-minute report can also carry the refresh in 1.12, so (c) needs no extra calls." (12/30/26)
+
+## Round 2 of 3: Scale, failure and correctness
+
+> Draft read; it matches what I said. Five rows: NFR1 scale (2.1), NFR2 speed and smoothness (2.2, 2.3), NFR3 locality (2.4), NFR4 surviving failure (2.5, 2.6, 2.8), NFR5 release and pull (2.7). Put 2.10, 2.11, 2.12 and the cut-off region in edge cases, and 2.9's meaning in FR4.
+
+### 2.1
+Question: Which scale numbers are requirements, which does the design derive, and is there growth to hold?
+Default: 50M streams, 250 Tbps, 30,000 Play calls a second, 1M progress reports a second, 540 TB, 3,000 sites.
+Asked: 12/30/26
+Answer: "Requirements: 50M streams, 5 Mbps average, 30,000 Plays a second, 30,000 hours of titles (540 TB), 3,000 given sites. Add one: a single title can be half of a site's streams (guess), since that breaks placement. Derived: 250 Tbps, 1M reports a second. No growth to hold; the design says what breaks first at double." (12/30/26)
+
+### 2.2
+Question: How fast is Play, and is the time to a picture ours to promise at the 99th percentile?
+Default: 99% of calls within 300 ms at the server; 99% of plays show a picture within 2 s on 10 Mbps.
+Asked: 12/30/26
+Answer: "I change my mind: the picture target isn't ours to promise on every device. Keep 300 ms at the server for 99% of Play calls. Promise 99% within 2 s only on a current reference device with a steady 10 Mbps line. Measure old TVs, promise nothing. Cost: the worst experiences sit outside the target." (12/30/26)
+
+### 2.3
+Question: What number does "unbroken" have?
+Default: stalls under 1 second an hour on average, on a line that holds the lowest quality.
+Asked: 12/30/26
+Answer: "Reject the average: it hides one viewer stalled for minutes. Mine: 99% of viewing hours have no stall, on a line that holds twice the lowest quality (guess)." (12/30/26)
+
+### 2.4
+Question: What makes 95% served locally believable when a one-server site holds 22% of the files, and which exchange sites count?
+Default: 95% of peak bytes from a site inside, or directly connected to, the viewer's provider.
+Asked: 12/30/26
+Answer: "Keep 95%, across all peak bytes, not per provider. A provider counts as connected only if its network links directly to ours, at an exchange or privately; being in the same city doesn't count." (12/30/26)
+
+> The 22% is storage, not demand. If popularity follows a Zipf curve with exponent 1 (guess), the top 22% of files draw about 86% of viewing. So a one-server site **can't** reach 95% alone; a connected exchange site holding the whole catalog must cover the rest. Providers with neither will miss, so report the share per provider.
+
+### 2.5
+Question: What does losing a server or a site cost a viewer, how long may the move take, and how much failure at once must hold?
+Default: a server costs no visible stall; a site costs at most lower quality.
+Asked: 12/30/26
+Answer: "Server: players move within 10 s, with no stall for anyone holding 10 s of video; just after Play or a seek, a short stall is allowed. Site: the same, at lower quality. Must hold: any one site, at peak. For a whole city I promise only containment: however many sites die, the overload never takes down one that's still up. Cost: a city-wide loss may refuse plays there." (12/30/26)
+
+### 2.6
+Question: What does losing a control region cost, and what happens when every region is unreachable?
+Default: running streams don't notice, and new plays work again within 1 minute.
+Asked: 12/30/26
+Answer: "Agree on 1 minute, including the rush of returning players. If every region is unreachable, running streams continue to the end of the title, within the 12-hour grant. The next episode is a new Play and fails." (12/30/26)
+
+### 2.7
+Question: How exact are release and pull times, and what does a control region do while it is cut off from the others?
+Default: playable within 1 minute of release and never before; refused within 1 minute of a pull.
+Asked: 12/30/26
+Answer: "Agree on both times. The cut-off region:" (12/30/26)
+
+> - Titles already open: it keeps starting them on what it last knew. I already accept 12 hours of exposure after a pull; refusing everything would turn a network fault into an outage. Cost: a pull can be missed there until contact returns, so the content team sees "in force" only when every region confirms.
+> - Titles not yet open: it refuses them until it has heard from the others after the release moment. Otherwise it could miss a postponement and break "never before". Cost: those releases open late there.
+
+### 2.8
+Question: How far behind may a resume point be, across regions and after losing one, and what may be lost for good?
+Default: 1 minute, always.
+Asked: 12/30/26
+Answer: "Within 1 minute normally, across regions too. After losing a region, within 2 minutes, for viewings active or just ended at that moment. That extra minute may be lost for good; older positions may not." (12/30/26)
+
+### 2.9
+Question: What does "ready, per country" mean, so that someone can test it?
+Default: the sites serving that country could deliver the expected first-evening demand at 2.4's share.
+Asked: 12/30/26
+Answer: "Yes, tightened: ready means checked copies are in place, at sites serving that country, to serve 95% of *that title's* forecast first-evening demand. Not ready warns; it doesn't block release." (12/30/26)
+
+### 2.10
+Question: What may happen when the popularity forecast is wrong?
+Default: 2.4 may be missed for that title, and is back within 1 hour.
+Asked: 12/30/26
+Answer: "Agree on 1 hour. All versions of one title-hour are 18 GB, 8 minutes at the reported 300 Mbps fill rate. A ten-hour season takes 80 minutes, so copy the episodes being watched first. Until then, quality may drop." (12/30/26)
+
+### 2.11
+Question: A provider's only site dies at peak: what gives, and who measures "full"?
+Options: (a) lower quality for everyone there; (b) refuse some new plays; (c) both, in that order.
+Asked: 12/30/26
+Answer: "Confirm (c). Lower the affected provider's viewers first, neighbours' own viewers second. Refuse only when even the lowest quality won't fit. Two measurers: each server knows its own load and turns away new streams when full; only players can see a full link into the provider, from their measured speed. Cost: some members get "try later" while others watch." (12/30/26)
+
+### 2.12
+Question: Entitlement or DRM is down or slow: what happens to new plays?
+Options: (a) refuse them; (b) start them on the last known answer for a while, costs some plays that shouldn't have happened.
+Asked: 12/30/26
+Answer: "Split it." (12/30/26)
+
+> - Entitlement: (b). Use a "yes" up to 24 hours old (guess), for the plan only, as an exception to FR1. Country and release time are always checked. Cost: someone who cancelled may watch for a day; someone with no recent answer is refused.
+> - DRM: (a). No key, no picture, so there's nothing to fall back on. New plays stop, so DRM must be as available as Play. Say that in LLD2, or 2.6's minute isn't ours to promise.
+>
+> **Least sure: the 95%,** because it rests on a guessed curve. The top 22% of files draw 71% at exponent 0.8 and 96% at 1.2. If the curve is flat, small sites save little: storage and links move to big connected exchange sites, sites inside providers become an optimization, and deep dive (a) turns from "which files go where" into "how much link to the exchange". The API, resume and release rules don't change.
