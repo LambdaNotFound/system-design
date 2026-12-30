@@ -8,6 +8,8 @@ Exit check: 12/30/26, not offered
 Covered: 12/30/26
 Decomposed: 12/30/26
 Reader test: 12/30/26
+Swept: 12/30/26
+Humanized: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -96,5 +98,13 @@ This environment's network blocks most hosts. The persona fetched [1], [2], [3] 
 | C4 | NFR2, NFR5 | A million sleeps of one team end at once | the minute; or the share | the share (3.6) | 12/30/26 |
 | C5 | FR4 | A run ended at once may leave accepted messages unseen | | said in FR4 (3.7) | 12/30/26 |
 | C6 | EC2 | A program that never ends dies at the limit | | it restarts itself under the same ID (3.1) | 12/30/26 |
+| C7 | NFR5, NFR2 | Lent capacity comes back within 10 seconds, not 200 ms | | the 10 seconds are named | 12/30/26 |
+| C8 | EC4, NFR5 | Teams within their share are refused too when the store is behind | name it; or never refuse them | named: they are refused last | 12/30/26 |
+| C9 | EC2, FR4 | A run that fails at its limit holds unseen messages | | they stay marked in its history | 12/30/26 |
+| C10 | EC3 | Releasing all stuck runs after one success may crash 2,997 workers | release all; or one at a time without gaps | one at a time, gaps up to a minute, which reverses part of 2.9 | 12/30/26 |
+| C11 | NFR4, FR3 | A limit that ran out early in an outage leaves a worker no time | from the old limit; or from recovery | no limit runs out until a minute after the run is back | 12/30/26 |
+| C12 | FR4 | A program that never reads its messages could never finish | | seen means handed over, and new ones are refused once it asks to finish | 12/30/26 |
 
 ## Humanizer
+
+12/30/26, by the lead, with no humanizer skill in the session. The rows are the staff engineer's final wording, pasted unchanged; the Problem Statement was read again and not changed.

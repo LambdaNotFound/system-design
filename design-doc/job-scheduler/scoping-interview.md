@@ -391,3 +391,44 @@ Answer: "Two things:" (12/30/26)
 
 > - The evidence table in `scoping.md` still says 68 TB; it should say 114 TB, payloads included.
 > - A caller may reach only its own team's runs. LLD4 makes that possible, and the design must enforce it.
+
+## Conflict sweep
+
+### C7 to C12
+Question: Six points a fresh reader found, each with a recommendation, and six wordings (the Conflicts table in the scoping record).
+Asked: 12/30/26
+Answer: "All six decided, C10 b against the earlier 2.9; signed with these nine rows unchanged." (12/30/26, summed up by the lead; in full below)
+
+> **C7** Accept: the 10 seconds are an exception.
+>
+> **C8** Name NFR5. "Never refuse a team within its share" would mean keeping enough spare store for every share even while the store itself is failing. Teams within their share are refused last.
+>
+> **C9** Yes. A run that fails leaves its unseen messages marked in its history.
+>
+> **C10** (b); I change my mind. Releasing all could mean 999 × 3 = 2,997 more crashes. Cost: 10,000 repaired runs at 200 ms each (guess) take 33 minutes. I also cut the longest gap from 10 minutes to 1. At 10, one repaired run behind 999 broken ones could wait a week.
+>
+> **C11** From recovery, and also for limits due just after it, since a limit due 1 second after recovery has the same problem.
+>
+> **C12** "Seen" means handed over, read or not. Once the program asks to finish, new messages are refused, the ones already accepted are handed to it, and then it ends. A steady stream can't hold it open. Cost: a message sent while it is finishing is refused, even if the program still has work to do.
+>
+> **Wordings**
+> - **NFR2's million:** partly. One team's million never delays another team. A full-hour million spread over many teams may make any of those sleeps a minute late.
+> - **EC2:** confirmed. Retries leave only a count and the last error.
+> - **EC3:** confirmed.
+> - **EC5:** confirmed, and it's recorded as skipped. Times missed while a team is paused follow the same rule.
+> - **FR4:** confirmed. The name is remembered for 7 days, or an endless run would keep names forever.
+> - **FR1:** confirmed for the ID. But each part's history goes 7 days after that part ended, or an endless run would never expire anything.
+>
+> | ID | Final wording |
+> | --- | --- |
+> | FR1 | A caller can start a program under an ID it picks, now, later or on a schedule, and a repeated start gets the same run, through any restarts of itself, until 7 days after it ended (assumed). |
+> | FR4 | A caller can send a run messages, each refused or kept once by the name its sender gives it, remembered for 7 days, and handed to the program in order before it finishes, ask it to cancel, which lets it clean up, or end it at once; once the program asks to finish new messages are refused, and a run that fails or is ended at once leaves its unseen ones marked in its history (assumed). |
+> | FR5 | A team can read a run's state and history until 7 days after it ended, or after each part ended if it restarted itself, and list its stuck runs and unserved queues with the reason, and an operator can set each team's share, where zero pauses its starts and work, as an exception to FR1 and FR2 (assumed). |
+> | NFR2 | **Speed.** 99% of steps and program turns reach a waiting worker within 200 ms of being recorded as ready; by the engine's clock no sleep ends early, and 99% end at most 1 second late, or all within a minute when a million end in the same second, though one team's million never delays another team's sleeps (assumed). |
+> | NFR4 | **Surviving a failure.** Losing any machine or zone loses nothing acknowledged, and at peak all work goes on within 1 minute, as an exception to NFR2, and no step's time limit runs out until a minute after its run is back, as an exception to FR3 (assumed). |
+> | NFR5 | **Fairness.** Only a team within its share, a percentage of the changes recorded, is promised NFR2, whatever the others do, and others may use what it leaves idle, except that NFR2 may fail it for up to 10 seconds while it takes that back (assumed). |
+> | EC3 | A run crashes its worker three times in a row: it is listed as stuck, and a queue's runs stuck this way are tried one at a time, longest untried first, with gaps that grow to a minute after crashes and vanish after a success, as an exception to NFR2 (assumed). |
+> | EC4 | The store can't keep up: new starts are refused, those of teams over their share first and the rest only after them, scheduled starts wait, and open runs go on, as an exception to FR1, NFR2 and NFR5. |
+> | EC5 | A scheduled time that comes while the schedule's last run is still going is skipped and recorded, and of the times missed while the engine was down or the team was paused only the latest starts, once, unless that run is still going. |
+>
+> **Signature.** I read the doc again. With these nine rows pasted unchanged, I sign it as the staff engineer, on the user's delegation; the user hasn't read it. What I still doubt: the load is invented, and teams may not keep old code paths for a year.
