@@ -37,3 +37,42 @@ Spot-checks:
 - Requirement rows, scripts | run | held
 
 Verdict: revise
+
+## Round 2
+
+12/30/26 · design-doc/whatnot/design.md
+
+Summary: All six round 1 objections are closed, and nothing blocking is open.
+Admission, takeover through a store stall, and moving viewers off a cut-off zone hold when simulated here.
+Four gaps remain: a sale before an owner notices it is cut off, where the saved card is read, a lost "video is back" report, and a show's first owner.
+
+Derivation (carried forward; no amendment, and no rebuttal changed it):
+
+- One owner per auction judges in arrival order, commits, then answers.
+- The store refuses a replaced owner; stops outlive the machine.
+- Gateways push the latest versioned state, without the secret maximum.
+- Bounded queues refuse the newest; shows are isolated.
+
+Closed: R1-1 to R1-6, resolved.
+
+Objections:
+
+R2-1 | should-fix | Revised by R1-1: an owner cut off from the gateways counts 2 s before stopping. Auctions ending inside them still sell, though last bids couldn't arrive (EC1). | Close only on fresh proof of reach, or state the limit.
+R2-2 | should-fix | Held back in round 1: "Gateways check cards (LLD2)" points at the outside provider; no table holds a saved card. If the check calls it, an outage stops bidding (EC4). | Say what the check reads, and that it works with the provider down.
+R2-3 | should-fix | A stop ends once provider and seller's app "both clear it", but Evidence says provider events can be lost. One lost clear cancels a healthy auction at 60 s (EC1). | Let a stop end without the provider's clear event.
+R2-4 | should-fix | Takeover replaces an owner, but nothing says which server owns a show going live, or how a gateway finds a show's owner to pass bids to. | Name how the first owner is set and bids are routed.
+R2-5 | nit | A bid under the first price is told `OUTBID` when nobody has bid (FR2). | Refuse it with a reason.
+
+Spot-checks:
+
+- p99 answers with the new `BUSY` rule | own simulation, 193 ms at most | held
+- Stall names nobody dead | own model | held
+- Cut-off zone, 9.7 and 24.4 s | own simulation, 10.5 and 24.4 | held
+- 916,000 phones, 2.6 s; 1.1 cores; half a core | recomputed | held
+- 2.04 to 6.70 s lease move | `config.go`, pinned commit | held
+- Patroni's 20 s minimum | its docs | held
+- Unanswered commit safe to repeat | its docs | held
+- Requirement rows, word count, scripts | run | held
+- 7.9 µs a message, 344 µs a handshake | not rerun | unchecked
+
+Verdict: revise
