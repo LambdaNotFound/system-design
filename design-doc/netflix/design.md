@@ -66,7 +66,46 @@ Inputs are assumed.
 
 This RFC defines edge servers filled before evening (LLD1) and three control regions that rank them. NFR3 and NFR4 rest on LLD1's links and spare room; a title at one site lacks NFR4 (FR4).
 
-*Diagram: players, regions, stores, provider's and full sites; streams, reports, fills.*
+Data paths:
+
+```mermaid
+flowchart TB
+  source[("Durable store")]:::external
+  team(["Content team, operators"]):::external
+
+  subgraph edge [Edge sites]
+    full("Full sites<br/>hold every file")
+    local("Providers' own sites<br/>hold popular titles")
+  end
+
+  subgraph regions [Control regions ×3]
+    controller("Placement controller<br/>one, leased")
+    play("Play servers<br/>rights in memory")
+    rights[("Rights store<br/>CockroachDB")]:::store
+    positions[("Position store<br/>Cassandra")]:::store
+  end
+
+  players(["Players"]):::external
+
+  source ==>|new files| full
+  team -->|releases, drains| play
+  full ==>|nightly fill| local
+  controller -->|files to hold| edge
+  edge -->|room, titles held| play
+  full ==>|the rest| players
+  local ==>|most streams| players
+  play <-->|reports, ranked servers| players
+  play <-->|titles, rights| rights
+  play <-->|positions| positions
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style regions fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+  style edge fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** servers. **Green:** stores. **Gray:** external. **Thick:** video.
 
 Deep dives: Placement and Fill (locality), Steering and Failover (failures).
 
@@ -526,6 +565,7 @@ Metrics that track:
 - C8: D8's correction made. A copy with a damaged file is listed when no whole copy has room for the viewer, and Play then returns only the versions still sound there; if none suits the device, that holder counts as failed and the Play is refused as in EC1 (Steering and Failover, Evidence). A player that meets `404` with no other server left tries another version on the same server before asking a region (Steering and Failover, Evidence). Damage to the only full copy before release clears `placed`, so the release waits (Rights, Evidence). The cost, a worse picture until the refetch, about 8 minutes a title-hour, is in Failure Modes and Observability. For that figure to hold, step 7 refetches damaged files right after the second-site copies, at peak too (Placement and Fill with its diagram). For the word budget, with no change of meaning: which peers a server fills from, and that a refilled server is listed again once filled, are told by the placement diagram alone; that a drain counts links and `owed`, by the drain diagram; that keys need a grant and end with it, and when reports are sent besides every 45 s, by the Play diagram; the refusal at once of a store known down, by the second Play diagram; that `421` means not open here yet, by Rights; the 150 ms limit on the plan's answer, by the Play diagram, with its 24 hours now in Failure Modes; that coverage counts links, and Task 2's segment lengths, by Evidence. Conflict with a requirement: none. No endpoint, field, entity, key or store changed.
 - C9: D9's one wording made. Loss of the only full copy before release now clears `placed`, as damage does, so the release waits (Rights). Evidence says when a holder counts as lost, after 15 s of silence, what sets `placed` again, and the cost: a holder that goes silent just before the hour delays that release until a full copy is back, which FR4 allows. It also says what D9 doesn't: a loss in the last 15 s is noticed too late to delay the release. For the word budget, with no change of meaning: "finished" left Background, where LLD3 says it, and "the busiest hour" became "peak" (Problem Statement). Conflict with a requirement: none. No diagram, endpoint, field, entity, key or store changed.
 - editorial: adopted with corrections: a viewing on a damaged copy may look worse throughout, not only until the refetch (R4-1, Failure Modes and Observability); `release_at` freezes once due and `placed` can follow (R4-2, Rights); step 6 lists an emptied server only once filled, and says "off-peak" for "paused at peak" (R4-3, Placement and Fill); the Play diagram cites EC3 (R4-4, Play and positions); three Evidence rows follow: the damaged copy's cost, the refill time with step 6's exception, and the only full copy, with `placed` set after `release_at` and the loss in the last 15 s before release, now worded as an accepted gap in FR4 (D11 in `loop.md`). The rewrite itself had no drift. 1,500 words.
+- diagram: embedded (Mermaid, from diagrams/architecture.md); 1,500 of 1,500 words. Edited: Overview, the `*Diagram:` line only.
 
 ## Objection responses
 
