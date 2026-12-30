@@ -62,3 +62,43 @@ Spot-checks:
 - Rows verbatim; scripts, 0 errors; diagrams viewed | requirement.md, scripts | held
 
 Verdict: revise
+
+## Round 3
+
+12/30/26 · design-doc/youtube/design.md
+
+Summary: Every objection of round 2 is resolved, and nothing blocking is left. Second attempts now cost little, so the standard set keeps its 3 hours. Losing one decision copy no longer stops private plays, broken files no longer roll back a release, and an outage's effect on creators matches the amended EC4. What remains is four guesses, already open questions, and one stated gap.
+
+Derivation, from round 2; the EC4 amendment adds the last line:
+- Two zones hold every confirmed part.
+- The peak needs 662,000 cores of 500,000, so the standard set waits and channels share.
+- Permission is short and signed by the control side; an outage honours every withdrawal confirmed before it.
+- Sites keep ten days of played pieces, with one fetch per missing piece.
+- A withdrawal is saved or plainly refused, and the player itself stops when permission ends.
+- Taking bytes for an upload already started needs no catalog; all else on uploads waits for it.
+
+Objections:
+- R3-1 | nit | "Uploads a minute old still take parts" reads as age when the part arrives. An upload begun 10 s before the outage passes that later, yet EC4 and the decision copies refuse it. | Count the minute back from the outage's start.
+
+Closed: R2-1 to R2-4.
+
+Spot-checks:
+- 99% low quality in 38 s, surge and lost zone included | own simulation: 35 to 41 s | held
+- Longest standard wait 1.9 h, 2.97 at 8.8 | own fluid simulation | held
+- After an hour's outage, last late set 11.5 to 15.3 h on | own simulation: 11.7, 15.3 | held
+- Low-quality backlog clears in 20 minutes; 40,400 tasks; 486,000 and 650,000 lookups | recomputed | held
+- Resolved timestamp; writes readable at once | CockroachDB, S3 pages | held
+- Rows verbatim, EC4 as amended; scripts, 0 errors; diagrams viewed | requirement.md, scripts | held
+- 100,000 tasks on loopback; 10,000 listings a second | probe not kept; a guess | unchecked
+
+Residual risks:
+- Encoding costs more than 8.8 core-hours a video-hour: the standard set misses 3 hours every day (Open Question 1).
+- Pieces stay in demand past 9 days: sites fall below 90% of bytes (Open Question 2).
+- The leader hands out fewer than 40,000 tasks a second on a real network: low quality runs late in a surge (Open Question 3).
+- The checker keeps copies past 30 days: FR5 breaks (Open Question 4).
+- The catalog is silent and two decision copies are lost: every play stops, a stated gap.
+
+Unaddressed:
+- R3-1
+
+Verdict: approve-with-risks
