@@ -58,17 +58,17 @@ For the 15 seconds a driver decides, nothing records who was asked: two riders c
 
 All rest on assumptions.
 
-- **Positions.** 2,000,000 drivers / 4 s = 500,000 reports/s, 17,500/s in the biggest city. So positions stay in memory. One core solves that city's round in 3 ms, or 9 ms at twice its size (Appendix), so one process holds a city.
+- **Positions.** 2,000,000 drivers / 4 s = 500,000 reports/s, 17,500/s in the biggest city. So positions stay in memory. One core solves that city's round in 3 ms, 9 ms at twice the size (Appendix), so one process holds it.
 - **Transactions.** 8 a ride × 1,000/s = 8,000/s; at 2 ms of CPU, 16 cores. So one database serves every city.
-- **Travel times.** 1,000 requests/s / 70% acceptance × 49 lookups (Appendix) = 70,000/s. Arrival times for 870 rides/s × 1,200 s = 1,044,000 riders every 30 s add 35,000/s, and every 4 s, 261,000/s. So phones count down between refreshes.
+- **Travel times.** 1,000 requests/s / 70% acceptance × 49 lookups (Appendix) = 70,000/s. Arrival times for 870 rides/s × 1,200 s = 1,044,000 riders every 30 s add 35,000/s, so phones count down between refreshes.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines a dispatch service: one process per city, its dispatcher, pairs riders and drivers every 2 seconds and records each offer in a three-zone database before sending it. It assumes quiet city edges and a fast travel-time service (Open Questions).
+This RFC defines a dispatch service in one region: one process per city, its dispatcher, pairs riders and drivers every 2 seconds and records each offer in a three-zone database before sending it. It assumes quiet city edges and a fast travel-time service (Open Questions).
 
-*Diagram: phones, gateways, one dispatcher per city across three zones, CockroachDB with three replicas, and the travel-time and fare services; positions flow up, offers and states down.*
+*Diagram: phones, gateways, one dispatcher per city across three zones, CockroachDB, and the travel-time and fare services; positions flow up, offers and states down.*
 
 The deep dives are the Promise, where NFR3 meets crashes, and the Matching Round, where FR2's 5% meets NFR2's 5 seconds.
 
@@ -79,9 +79,9 @@ A repeated command gets its stored outcome (EC1). A ride the caller may not read
 - `POST /v1/rides`, `key`, `pickup`, `dropoff`, `fare_id`: `201`; `409` naming an unfinished ride (FR1); `422` for an expired fare or no city.
 - `GET /v1/rides/{id}`: state, fare, looking since, car, arrival time.
 - `POST /v1/rides/{id}/{move}`: `cancel`, `end` (FR4), or `look-again` naming the silent driver's promise (EC2); `409` in the wrong state.
-- `PUT /v1/driver`, `online`, `car_empty`: offline is `409` during a ride and declines an open offer (FR3).
+- `PUT /v1/driver`: `online` with `change`, a number the phone raises each time, or `car_empty` naming its promise; returns the current state. A `change` not above the last seen does nothing, nor does `car_empty` for another promise (EC1). Offline is `409` during a ride and declines an open offer (FR3).
 - `POST /v1/promises/{id}/{move}`: `confirm`, `accept`, `decline`, `leave`, `arrived`, `start`, `finish`, `no-show`; `410` once it ended another way.
-- Streams: positions up; the full state down on every change and every 4 s, healing lost messages (NFR4).
+- Streams: positions up; the full state down on every change and every 4 s, healing lost messages (NFR4); an arrival time until drop-off (FR5).
 
 ### Data model and storage
 
@@ -95,7 +95,7 @@ erDiagram
     cities ||--o{ drivers : "index on online"
     cities ||--|| leases : "held under"
     rides {
-        uuid ride_id PK
+        string ride_id PK "carries its city; rows kept 7 days (assumed)"
         uuid rider_id "unique while unfinished; unique with key"
         uuid key "from the phone"
         int city_id FK
@@ -103,20 +103,21 @@ erDiagram
         string state
         time requested_at "place in line, never changes"
         time looking_since "restarts when a driver leaves"
-        int near_seconds "within 200 m since arrived"
     }
     promises {
-        uuid promise_id PK
-        uuid ride_id FK
-        uuid driver_id FK
+        string promise_id PK "carries its city"
+        string ride_id FK "unique while OPEN or ACCEPTED"
+        uuid driver_id FK "unique while OPEN or ACCEPTED"
         string outcome "OPEN, ACCEPTED, or how it ended"
+        int near_seconds "this driver, within 200 m since arrived"
     }
     drivers {
         uuid driver_id PK
-        int city_id FK
+        int city_id FK "fixed during a live promise"
         int session "latest sign-in"
         bool online
-        bool must_confirm_empty
+        int last_change "highest seen, refused or not; 0 at sign-in"
+        string empty_owed_for "promise whose car is not confirmed empty"
         int misses "in a row"
         time silent_since
     }
@@ -131,14 +132,7 @@ erDiagram
     }
 ```
 
-Two indexes make a promise single:
-
-```sql
-CREATE UNIQUE INDEX ON promises (ride_id)   WHERE outcome IN ('OPEN', 'ACCEPTED');
-CREATE UNIQUE INDEX ON promises (driver_id) WHERE outcome IN ('OPEN', 'ACCEPTED');
-```
-
-Commits must reach two zones (NFR5), and drivers crossing a city's line force transactions across cities. So the store is CockroachDB, a SQL database replicated across three zones. Rows stay 7 days (assumed).
+Commits must reach two zones (NFR5), and drivers crossing a city's line force transactions across cities. So the store is CockroachDB, a SQL database replicated across three zones.
 
 The ride's states:
 
@@ -162,13 +156,40 @@ stateDiagram-v2
 
 ### Gateways and positions
 
-Gateways hold phones' connections and route drivers by position, along city lines operators draw (EC4). Dispatchers index free drivers in map cells, as [Yelp](../yelp/rfc.md) does. A **free** driver is online, has no live promise, owes no empty-car confirmation, and reported within 10 s (NFR4); one lost report leaves a position 8 s old.
+Gateways hold phones' connections. A driver's messages go to the city that owns them, `city_id`, wherever they are; a request, to its pickup's city, along lines operators draw (EC4); a command, to the city in its ID. The phone keeps its city, since reading the store on every reconnect would flood it after a zone loss:
 
-A new city claims an arriving driver by setting `city_id`, in a transaction that fails while they hold a live promise. A new sign-in raises `session`, refusing the older phone, mid-ride too.
+```mermaid
+sequenceDiagram
+    participant D as Driver
+    participant G as Gateway
+    participant A as Owning dispatcher
+    participant B as New city's dispatcher
+    participant S as Store
+    D->>G: reconnect, with my city
+    opt that city's dispatcher, once loaded, says "not mine"
+        G->>S: read the driver's city_id
+        S-->>G: the owning city, whose dispatcher loads the driver
+    end
+    D->>G: position, across the line
+    G->>A: position
+    alt live promise
+        Note over A: keeps the driver, and the rider sees the car
+    else none
+        Note over A: stops offering them rides
+        A-->>G: no longer mine, try the new city
+        G->>B: position
+        B->>S: one transaction: my epoch is current,<br/>no live promise, set city_id
+        S-->>B: committed
+        B-->>G: mine
+        G-->>D: your city is now the new one
+    end
+```
+
+Dispatchers index free drivers in map cells. A **free** driver is online, has no live promise, owes no empty-car confirmation, and reported within 10 s (NFR4). A new sign-in raises `session`, refusing the older phone, mid-ride too.
 
 ### The Promise
 
-A promise is live from before it is sent until it ends, and the indexes let no second one commit, whatever a dispatcher believes (NFR3).
+A promise is live from before it is sent until it ends, and unique indexes over live promises, on `ride_id` and on `driver_id`, let no second one commit, whatever a dispatcher believes (NFR3).
 
 ```mermaid
 sequenceDiagram
@@ -204,9 +225,9 @@ sequenceDiagram
     end
 ```
 
-One thread per dispatcher orders the city's commands and timers: one clock judges a late accept, and of an accept and a cancel the second meets the first's outcome (EC1). An unanswered commit is read back before the ride's next step.
+One thread per dispatcher orders commands and timers: one clock judges a late accept, and of accept and cancel the second meets the first's outcome (EC1). An unanswered commit is read back before the ride's next step.
 
-**Takeover.** An owner renews its lease every 3 s and stops serving, reads included (FR5), 10 s after its last renewal. A standby that sees none for 15 s, on its own clock, raises `epoch`, which refuses the old owner's writes, then withdraws open offers without a miss: 39 s in all (Appendix, NFR5).
+**Takeover.** An owner renews its lease every 3 s and stops serving, reads included (FR5), 10 s after its last renewal. A standby that sees none for 15 s, on its own clock, raises `epoch`, refusing the old owner's writes, then withdraws open offers without a miss.
 
 ```mermaid
 sequenceDiagram
@@ -227,7 +248,7 @@ sequenceDiagram
     Note over B: drivers report within 4 s, then the first round
 ```
 
-**Silence.** After 30 s without a report during a ride, `silent_since` is stored, so a takeover keeps the clock. At 3 minutes `look-again` opens; at 6 hours the ride ends (EC2). A ride that ends or moves on without the driver's tap, after pickup or during silence, sets `must_confirm_empty` (FR3).
+**Silence.** After 30 s without a report during a ride, `silent_since` is stored, so a takeover keeps the clock. At 3 minutes `look-again` opens; at 6 hours the ride ends (EC2). A ride that ends or moves on without the driver's tap, after pickup or during silence, puts its promise in `empty_owed_for` (FR3).
 
 **Pros:** NFR3 needs no lease, timer or synchronized clock. **Cons:** each offer waits for a two-zone commit.
 
@@ -258,17 +279,23 @@ flowchart TB
 
 **Pros:** near-least driving, nobody starved. **Cons:** up to 2 s more per request, and the 5% needs a true top speed.
 
-### Rides and the rider's view
+### Rides
 
-Each driver tap is one transaction. Until drop-off the rider gets the car every 4 s and an arrival time every 30 s (FR5). For a no-show, `near_seconds` adds up time near the pickup, saved each minute (FR4).
+For a no-show, the promise's `near_seconds` adds up time near the pickup, saved each minute (FR4).
 
 ## Alternatives Considered
+
+### Gateways and positions
+
+**Chosen:** Drivers report to the city that owns them.
+
+- **Route by position.** Pro: no city to go stale, no extra step at a border. Con: a driver crossing a line mid-ride reports to a city that can't claim them, and the rider loses the car (FR5).
 
 ### The Promise
 
 **Chosen:** One row per promise in CockroachDB, with unique indexes on live rows.
 
-- **An expiring lock per driver in Redis, an in-memory store.** Pro: under a millisecond, and crashes clean themselves up. Con: replication is asynchronous, so a failover can forget a lock and promise the driver twice (NFR3).
+- **An expiring lock per driver in Redis, an in-memory store.** Pro: under a millisecond, and crashes clean themselves up. Con: an asynchronous failover can forget a lock and promise the driver twice (NFR3).
 - **PostgreSQL with a synchronous standby.** Pro: the same indexes, cheaper commits. Con: failover, and fencing the old primary, must be built (NFR5).
 
 ### The Matching Round
@@ -280,12 +307,13 @@ Each driver tap is one transaction. Until drop-off the rider gets the car every 
 
 ## Failure Modes and Observability
 
-Four failure modes matter:
+Five failure modes matter:
 
-- **A machine or zone dies.** Its cities stop for about 39 s and lose their open offers (NFR5); phones reconnect, spread over 10 s. A crashing dispatcher, with its own CPU and memory limits, stops only its city (NFR1).
-- **The store is slow or down.** Writes time out after 1 s. If it stays down, leases lapse and every city stops, rather than double-book.
+- **A machine or zone dies.** Its cities stop for about 39 s (Appendix, NFR5); phones reconnect, spread over 10 s. A crashing dispatcher, with its own resource limits, stops only its city (NFR1).
+- **The store is slow or down.** Writes time out after 1 s; if that lasts, leases lapse and every city stops.
 - **Travel times are slow or down.** Estimates take over (EC3). Losing fares or sign-in stops only new rides or sign-ins.
 - **Pairs quietly get worse.** An exact solver replays recorded rounds daily to check the 5%.
+- **The region is lost.** Every city stops. Distant phones pay longer round trips, which 5- and 10-second limits absorb (assumed).
 
 Metrics that track:
 
@@ -295,16 +323,15 @@ Metrics that track:
 
 ## Open Questions
 
-1. **Do drivers accept 70% of offers?** Current design: assumed. Below 55%, three tries match under 91%, and asking several at once would amend NFR3.
+1. **Do drivers accept 70% of offers?** Current design: assumed. Below 55%, three tries match under 91%; asking several at once would amend NFR3.
 2. **Do cities have quiet edges?** Current design: assumed. If not, neighbours merge.
-3. **Can the travel-time service take 105,000 lookups/s, answering a call in 90 ms?** Current design: assumed, for up to 11 calls a round. If not, estimates decide pairs at peak.
-4. **Is one region enough?** Current design: assumed; no requirement needs two. A second needs a home region per person.
+3. **Can the travel-time service take 105,000 lookups/s, answering a call in 90 ms?** Current design: assumed. If not, estimates decide pairs at peak.
 
 ## Work Breakdown
 
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
-| 1 | Promise | Tables, offers, epochs, crash tests (FR3, NFR3, EC1). | **CockroachDB** (external, three zones) |
+| 1 | Promise | Tables, offers, epochs (FR3, NFR3, EC1). | **CockroachDB** (external, three zones) |
 | 2 | Matching Round | Solver, lookups, replay (FR2, NFR2, EC3, EC5). | **Travel-time service** (external, load test) |
 | 3 | Dispatcher | Leases, takeover, timers, city claims (NFR1, NFR5, EC4). | Task 1 |
 | 4 | Gateways | Connections, routing, positions (NFR4). | Task 3 |
@@ -374,6 +401,13 @@ In 300 small cities an exact solver served the same riders every time, and total
 | Redis replicates asynchronously, so a failover can lose an acknowledged lock | From memory; redis.io was unreachable on 12/30/26 | assumed |
 | PostgreSQL has partial unique indexes and synchronous standbys, and no built-in failover | From memory; postgresql.org was unreachable on 12/30/26 | assumed |
 | A standby that watches 15 s never serves beside the old owner | The owner stops 10 s after its last renewal by its own clock, so clocks may differ in value and need only run at about the same rate; an owner paused between the check and a send can still send one stale message, and its writes are refused by `epoch` | inferred |
+| Routing by `city_id` keeps a live ride with one dispatcher across a border | A promise is offered only by the driver's own city, and the claim's transaction fails while a promise is live, so `city_id` can't change under it; positions follow `city_id`, so the ride's dispatcher keeps hearing the driver. Routed by position, the ride's dispatcher would hear silence, and EC2's 3 minutes would run | inferred |
+| A lost or refused claim strands nobody | The old dispatcher has dropped the driver, so the next report gets "not mine", the gateway reads `city_id`, and the city the store names loads the row; whichever dispatcher is wrong about owning a driver, its offer's transaction checks `city_id` | inferred |
+| Reading the store on every reconnect would flood it after a zone loss | 2,000,000 drivers (NFR1) / 3 zones / 10 s = 67,000 reads/s, beside 8,000 transactions/s; an even spread of phones over the zones has no source | assumed |
+| A repeated `PUT /v1/driver` undoes nothing newer | `change` only rises within a session, sign-in resets it as it raises `session`, and a refused change counts as seen, so a late offline can't land after the ride ends. A promise ends once, and its driver gets no other until they confirm, so `empty_owed_for` holds at most one promise and an old `car_empty` can't match a newer one | inferred |
+| `near_seconds` is per driver | FR4's 5 minutes are the current driver's wait; a ride that looks again gets a new promise, which starts at 0 | inferred |
+| One region is enough | No FR, NFR or EC needs two, and losing a region is out of scope; decided at checkpoint 1 (`design-doc/uber/loop.md`, D1) | inferred |
+| Distant phones' longer round trips fit NFR2's 5 s and NFR4's 5 and 10 s | none yet; measure round trips by city in Task 4 | assumed |
 | Takeover takes 39 s | Appendix; loading 106,500 rows in 3 s and 0.1 s a call have no source yet, measure in Task 3 | assumed |
 | Fencing tokens | *Designing Data-Intensive Applications*, chapter 8, from memory | assumed |
 | Uber moved dispatch from an available, eventually consistent store to transactions | Uber's "Building Uber's Fulfillment Platform" as search excerpts only (uber.com refused on 12/30/26); precedent, not a reason used in the body | assumed |
@@ -381,5 +415,6 @@ In 300 small cities an exact solver served the same riders every time, and total
 ## Revision log
 
 - R0: first draft.
+- C1: revised to checkpoint 1. Overview: one region. API: `PUT /v1/driver` numbers each online change and names the promise `car_empty` answers. Data model: `near_seconds` moved from `rides` to `promises`; `drivers` gains `last_change`, and `empty_owed_for` replaces `must_confirm_empty`; ride and promise IDs carry their city; the two unique indexes are now stated on `promises` in the drawing instead of as SQL, with nothing about them changed. Gateways and positions: drivers routed by `city_id`, the phone's city as a hint, the store read only on "not mine", and a sequence diagram of the handover. Promise (Silence) and Rides: the renamed columns. Alternatives: routing by position, now rejected. Failure Modes: losing the region. Open Questions: the region question closed. Evidence: seven rows. Shortened to fit the budget, meaning kept: Estimates, API streams, Takeover, Alternatives (Redis), Failure Modes, Open Questions 1 and 3, Work Breakdown 1. No conflict with a requirement.
 
 ## Objection responses
