@@ -53,11 +53,11 @@ A reply must outlive every connection and machine carrying it, on fixed GPUs. Th
 
 ## Estimates
 
-Speeds are DeepSeek's for 8 GPUs; all assumed.
+Speeds are DeepSeek's, per 8 GPUs; all assumed.
 
-- **Fleet.** 12,000/0.9 = 13,333 messages/s, each 2,000×43.7%/32,200 (uncached reading) + 400/14,800 (writing) = 0.054 server-seconds: 722 servers. Uncached, 0.089: they carry 8,100/s, so routing follows the cache.
-- **Saving.** 13,333×400/25 = 213,333 running replies, ×10 batches/s×26 B = 55 MB/s. One journal takes 1 MB/s: 256 suffice.
-- **History.** 500 million messages/day×2 KB×1,095 days = 1.1 PB: a partitioned store.
+- **Fleet.** 12,000/0.9=13,333 messages/s, each 2,000×43.7%/32,200 (uncached reading) + 400/14,800 (writing) = 0.054 server-seconds: 722 servers. Uncached, they carry 8,100/s, so routing follows the cache.
+- **Saving.** 13,333×400/25=213,333 running replies, ×10 batches/s×26 B=55 MB/s. One journal takes 1 MB/s: 256 suffice.
+- **History.** 500 million messages/day×2 KB×1,095 days=1.1 PB: a partitioned store.
 
 ## Proposed Solution
 
@@ -65,7 +65,7 @@ Speeds are DeepSeek's for 8 GPUs; all assumed.
 
 This RFC defines a chat service: an owner process orders each person's changes in a replicated journal and shows only journaled text; one dispatcher picks which messages get a GPU server. It assumes server speeds, commit times and checker capacity (Open Questions).
 
-*Diagram: devices, API servers, reply servers owning 256 shards, DynamoDB, dispatcher with standbys, 722 model servers, safety checker, operators, three zones. Tokens reach devices only through reply servers, after the commit.*
+*Diagram: devices, API servers, reply servers owning 256 shards, DynamoDB, dispatcher with standbys, 722 model servers, safety checker, operators, three zones. Tokens reach devices only through reply servers.*
 
 Deep dives: the Reply Owner (exact text through failures) and the Dispatcher (overload).
 
@@ -74,7 +74,7 @@ Deep dives: the Reply Owner (exact text through failures) and the Dispatcher (ov
 API servers hold connections and pass requests to the person's owner. Apps pick IDs; unknown and other people's get `404`, deleted ones `410`.
 
 - `POST /conversations/{id}/messages`: `message_id`, `turn` (its position), `text` (FR1). `202`; a repeat finds its ID at that turn: same reply. Refusals: `409` reply running, unchecked, or turn taken; `413` too long; `422` unsafe; `429` with `lifts_at`; `503` busy, with jittered `Retry-After`.
-- `POST …/{turn}/retry`: the failed `attempt` (FR1). Same refusals; a repeat starts nothing.
+- `POST …/{turn}/retry`: the failed `attempt` (FR1). Same refusals except `429`; a repeat starts nothing.
 - `POST …/{turn}/stop` (FR3): returns the ending, repeatable.
 - `GET …/{turn}/live?offset` (FR2): text from `offset`, then the ending.
 - `GET /conversations?cursor`, `GET /conversations/{id}?before`, `DELETE /conversations/{id}` (FR4): 50 a page, newest first, naming the oldest turn read (EC4).
@@ -97,17 +97,19 @@ Keys start from the signed-in person, so nobody can name another's row (NFR5). O
 
 ### Reply Owner
 
-People hash to 256 shards. One reply server owns each, handles its requests in turn, and alone reads their replies from model servers.
+People hash to 256 shards. One reply server owns each, taking its requests in turn, and alone reads its replies.
 
 ```text
 commit: every 100ms, put pending changes at index n if empty.
         Taken by my epoch: it landed. By another: give up the shard.
 show:   then answer requests, push text up to shown_to.
-claim:  no entry for 4s: raise epoch, load checkpoint, replay to the end,
+claim:  no entry for 4s: raise epoch, replay from a 10s-old checkpoint,
         put a claim at the next index.
+hand over: once a follower is caught up, put "handed over", stop;
+        it claims at once.
 ```
 
-Each index is written once, so after a claim the old owner's next commit fails, and what it held was never shown. An owner 1 s past its last commit answers nothing, so nobody reads stale text. Checkpoints every 10 s shorten replays.
+Each index is written once, so a deposed owner's next commit fails, and what it held was never shown. An owner 1 s past its last commit answers nothing, so nobody reads stale text.
 
 ```mermaid
 sequenceDiagram
@@ -149,11 +151,11 @@ sequenceDiagram
 
 **Resuming.** In one step the owner sends text from the device's offset and adds it as a watcher: no gap or repeat. Replies need no watcher (FR2).
 
-**Ending.** The first ending journaled wins (FR3). Stop drops unshown text and cancels GPU work. Two minutes showing nothing new is a failure (FR1, EC1).
+**Ending.** Of stopped, failed and finished, the first journaled wins (FR3). A stop or failure drops hidden text; after `Finished`, with none hidden, it changes nothing and the reply completes once checked (EC3). A cut overrides any ending, leaving a notice, in later prompts too (EC2). Any ending cancels GPU work. Two minutes showing nothing new is a failure (FR1, EC1).
 
-**Checking.** Until `checked_to` reaches `shown_to`, sends are refused and a cut replaces the text with a notice, in later prompts too (EC2). Once unchecked text is 2 s old, `shown_to` waits for `checked_to` (EC3).
+**Checking.** Until `checked_to` reaches `shown_to`, sends are refused (EC2). Once unchecked text is 2 s old, `shown_to` waits for it (EC3).
 
-**Moving.** When tokens are 3 s overdue, the owner gets another server, starts a new attempt from the prompt and text so far, and closes the old stream, so a slow server's words reach nobody (EC5).
+**Moving.** When tokens are 3 s overdue, the owner starts a new attempt elsewhere from the text so far and closes the old stream, so its words reach nobody (EC5).
 
 ```mermaid
 sequenceDiagram
@@ -185,38 +187,37 @@ sequenceDiagram
     N-->>D: text
 ```
 
-**Pros:** no consensus code. **Cons:** text shows in 100 ms batches plus a commit, inside NFR2's 200; a dead owner pauses its people 6 s.
+**Deploys** hand over four shards every 5 s. Replies restart on the same servers, cached: simulated, 99% within 0.8 s, refusing no send (NFR3).
+
+**Pros:** no consensus code. **Cons:** text shows in 100 ms batches plus a commit, inside NFR2's 200; a dead owner pauses its people 6 s; deploys need warm followers.
 
 ### Dispatcher
 
-One process tracks each model server's running replies and unread prompt tokens. Owners report changes at once and full state every second, so a standby taking its lease rebuilds in 2 s, refusing sends meanwhile (NFR4).
+One process tracks each model server's running replies and unread prompt tokens. Owners report changes at once and full state every second, so a standby rebuilds in 2 s (NFR4), or beforehand in a deploy.
 
 ```text
-speed = 32,200×(1-running/592)    tokens/s left for reading
-wait  = unread/speed              per server
-load  = total unread/total speed  working servers
+speed: 32,200×(1-running/592)    tokens/s for reading
+wait:  unread/speed
+load:  total unread/total speed  counting moved replies not yet placed
 
-1. Moved replies queue first; until none wait, refuse sends.
-2. How many: free sends while load ≤0.2s, paid while ≤0.5s.
+1. Moved replies take free room first.
+2. How many: free sends while load ≤0.2s, paid while ≤0.5s,
+   none while >1% of replies are 2s unchecked or no checker answers (EC3).
 3. Where: the conversation's last server if its wait ≤0.6s,
    else the least wait; none above 562 replies.
 ```
 
-**How many, apart from where.** Limiting each server's wait, not fleet load, pushed conversations off their caches: simulated at twice the peak, half paid, only 8,000/s were accepted.
+**Self-adjusting.** Simulated with long replies or cold caches (Appendix), nothing is refused at 90% of capacity; at twice that, over 90% is accepted and no paid send refused (NFR3).
 
-**Self-adjusting.** Longer replies or colder caches raise load. Simulated (Appendix), nothing is refused at 90% of capacity; at twice that, over 90% is accepted and no paid send refused (NFR3).
+**First word in 1.7 s** (Appendix). The owner asks before and after the safety check; undecided at 0.8 s, it refuses as busy (NFR2).
 
-**First word in 1.7 s.** The owner asks before the safety check, so hopeless sends stay cheap, and again after; undecided at 0.8 s, it refuses as busy. Committing takes 0.1 s, reading 0.7 s (3 s above 8,000 tokens), showing 0.1 s (NFR2).
+**Draining.** A drained server empties in 4,000/25=160 s; the next waits for load under 0.1 s (FR5).
 
-**Closing.** With over 1% of replies 2 s unchecked, or no checker, all sends are refused (EC3).
-
-**Draining.** A drained server takes nothing new and empties within 4,000/25 = 160 s. The next waits for load under 0.1 s, since each loses a cache (FR5).
-
-**Pros:** one exact view. **Cons:** its failure stops sends for seconds.
+**Pros:** one exact view. **Cons:** its failure stops sends.
 
 ### Prompts, limits, deletion
 
-Past 32,000 tokens, `reads_from` jumps until 24,000 remain, so later prompts keep a cached start (EC4). The cache key is the person (NFR5, LLD1). Owners count accepted messages and uncount failures (FR5). A delete tells every device and cancels the reply; only IDs stay. Backups last 14 days; model servers restart within 21, clearing caches (FR4).
+Past 32,000 tokens, `reads_from` jumps until 24,000 remain, so later prompts keep a cached start (EC4). The cache key is the person (NFR5, LLD1). Owners count accepted messages, and uncount failures until a retry completes or is stopped, even past the limit (FR5). A delete tells every device and cancels the reply; only IDs stay. Backups last 14 days; model servers restart within 21, clearing caches (FR4).
 
 ## Alternatives Considered
 
@@ -225,14 +226,16 @@ Past 32,000 tokens, `reads_from` jumps until 24,000 remain, so later prompts kee
 **Chosen:** One owner per shard, committing to a DynamoDB journal with write-if-empty.
 
 - **Redis Streams, an in-memory log per reply.** Pro: resuming by ID built in. Con: asynchronous replication: a failover can lose shown text (NFR4).
-- **Our own Raft group per shard.** Pro: faster commits and takeovers. Con: a second replicated store to run, whose speed 100 ms batches hide.
+- **Our own Raft group per shard.** Pro: faster commits and takeovers. Con: a second replicated store to run, whose speed batching hides.
+- **A takeover at every deploy.** Pro: one path. Con: 6 s pauses with nothing failed (NFR3).
 
 ### Dispatcher
 
 **Chosen:** One dispatcher: how many by load, where by cache.
 
-- **Reply servers route from shared load reports.** Pro: no leader to lose. Con: simulated with reports 250 ms old, 2.8% of paid sends were refused (NFR3).
-- **A queue instead of refusals.** Pro: short bursts wait, not fail. Con: at twice the peak it grows by 10,700/s, passing NFR2's 2 s in 3 s.
+- **Reply servers route from shared load reports.** Pro: no leader to lose. Con: simulated with reports 250 ms old, 2.8% of paid refused (NFR3).
+- **A queue instead of refusals.** Pro: short bursts wait. Con: at twice the peak it passes NFR2's 2 s in 3 s.
+- **No sends while a moved reply waits.** Pro: nothing to estimate. Con: one waiting reply refuses everybody (NFR3).
 
 ### Store
 
@@ -244,27 +247,27 @@ Past 32,000 tokens, `reads_from` jumps until 24,000 remain, so later prompts kee
 
 Four modes matter:
 
-- **A model server dies or slows.** Its 300 replies move in 4 s; if many do, moves wait for room.
-- **A zone is lost.** After 6 s of claims, 64,000 replies move ahead of sends: simulated, 99% within 18 s, sends back at 20 s.
-- **Caches go cold.** Load rises; free sends are refused.
+- **A model server dies or slows.** Its 300 replies move in 4 s.
+- **A zone is lost.** After 6 s of claims, 92,000 replies restart, 28,000 for their dead owners: simulated, 99% within 25 s, when sends return (NFR4).
+- **Caches go cold.** Free sends are refused.
 - **DynamoDB slows or stops.** Text pauses; sends are refused within 1 s.
 
 Metrics that track:
 
 - First-word, gap and commit p99; check lag; stops unconfirmed.
-- Load, refusals by plan, cache hits, claims, moves.
+- Load, refusals by plan, cache hits, claims, handovers, moves.
 
 ## Open Questions
 
-1. **Do model servers reach these speeds, reading in order without slowing replies?** Current design: assumed. If not, limits change.
+1. **Do model servers reach these speeds, reading without slowing replies, and restart replies from cache?** Current design: assumed. If not, limits change.
 2. **Do 99% of commits take under 50 ms, and zone losses pause them under 20 s?** Current design: assumed. If not, Raft wins.
-3. **Can the checker take 213,000 partial replies a second, and erase them within 30 days?** Current design: assumed; LLD3 covers messages only. If not, EC2 or FR4 fails.
+3. **Can the checker take 213,000 partial replies a second, and erase them within 30 days?** Current design: assumed, beyond LLD3. If not, EC2 or FR4 fails.
 
 ## Work Breakdown
 
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
-| 1 | Owner | Journal, claims, endings, moves (FR2, FR3, NFR4, EC1, EC5). | none |
+| 1 | Owner | Journal, claims, handovers, endings, moves (FR2, FR3, NFR4, EC1, EC5). | none |
 | 2 | Dispatcher | Placement, drains (FR5, NFR1, NFR2, NFR3). | **model server** (external, speeds) |
 | 3 | Checks | Hiding, cuts (EC2, EC3). | Task 1, **safety checker** (external, capacity) |
 | 4 | Conversations | API, prompts, limits, erasure (FR1, FR4, FR5, EC4, NFR5). | Task 1 |
@@ -285,16 +288,18 @@ turns          message_id, message, and the reply state below
 
 ```rust
 struct Reply {
-    attempt: u32,       // each move or retry adds one
-    text: String,       // everything committed
-    shown_to: usize,    // devices see no further
-    checked_to: usize,  // the checker has passed this much
+    attempt: u32,       // a move or retry adds one
+    text: String,       // all committed
+    shown_to: usize,    // devices see this much
+    checked_to: usize,  // passed by the checker
     state: State,
 }
 enum State {
     Running,
     Finished,  // written, not all checked
-    Complete, Stopped, Failed, Cut,
+    Complete,  // from Finished, once checked
+    Stopped, Failed, // from Running, or Finished with hidden text
+    Cut,       // from any state
 }
 ```
 
@@ -309,9 +314,11 @@ enum State {
 | 1,600-token replies, twice | 10,700 | 5,000 | 0 | 0.70 s |
 | No cache, 90% | 7,300 | 7,300 | 0 | 0.31 s |
 | No cache, twice | 16,200 | 8,000 | 0 | 0.39 s |
-| 25 s after losing a zone | 12,000 | 8,600 | 0 | 0.55 s |
+| 30 s after losing a zone | 12,000 | 8,600 | 0 | 0.55 s |
 
-**Minor rival.** PostgreSQL sharded by person: transactions, but hundreds of primaries whose failovers we run (NFR4).
+**First word.** Decide 0.8 s, commit 0.1, read 0.7 (3 above 8,000 tokens), show 0.1.
+
+**Minor rival.** Limiting each server's wait, not fleet load: caches are lost, and 8,000/s accepted at twice the peak.
 
 ## References
 
@@ -350,7 +357,14 @@ enum State {
 | Dispatcher results: every simulation number in the body and Appendix | own simulation, 5 ms steps, 722 servers; prompts lognormal (sigma 1.0, capped 32,000), replies lognormal (sigma 0.8, capped 4,000), arrivals Poisson; a server reads its queue in order at `speed` and writes 25 tokens/s a reply; 100 s warm-up, then 120 s | observed on the model, whose inputs are assumed |
 | Limiting each server's wait (free 0.3 s, paid 0.7 s, spill at 0.15 s) accepted 8,050/s at twice the peak, half paid, with 1.6% cache hits and 33% of paid refused | the same simulation; other thresholds gave 7,900 to 8,050 | observed on the model |
 | Shared reports: 48 routers, each with its own grants added to a 250 ms old view, last server first, else the better of two random: 2.8% of paid refused at twice the peak, half paid; at 1 s, 36% | the same simulation | observed on the model |
-| Zone loss: 64,672 replies moved, 99% within 17.4 s of the loss with 3 s detection, sends back at about 20 s, then 8,600/s; claims add about 3 s for shards in that zone | the same simulation; NFR1: 192,000 ÷ 3 = 64,000 | observed on the model |
+| Zone loss: 92,463 replies restart, 64,592 whose model server died and 27,871 on surviving servers whose owner died, all from 6 s after the loss; 99% by 24.7 s; sends come back in the 25th second, then 8,640/s with a read p99 of 0.55 s from 30 s on; 26.3 s at twice the peak, half paid; with 1,600-token replies, past what NFR1 asks, 51 s | the same simulation, rerun 12/30/26 with load counting the replies still waiting and with owner loss, which round 0's run (99% in 17.4 s, sends back at 20 s) left out; NFR1: 192,000 ÷ 3 = 64,000, and 128,000 ÷ 3 = 42,700 less those that end within 6 s | observed on the model |
+| A zone's recovery stays inside NFR4's minute | 25 s + a commit pause under 20 s (Open Question 2) = 45 s | inferred from assumed inputs |
+| Refusing every send while a moved reply waits gives the same recovery second by second | the same simulation, both rules: a reply waits only while every server's wait is over 0.6 s, when load is already past paid's 0.5 s. They differ when one reply waits and the fleet has room, which the model never produces | observed on the model |
+| Losing 1 server refuses nothing at the peak; losing 10 at once refuses 5,400 sends, all in the one second their 2,900 replies need the room | the same simulation | observed on the model |
+| Handing over 4 shards every 5 s: 48,000 replies restarted in 80 s, 99% within 0.79 s, 0.84 s at most, nothing refused at the peak and no paid send at twice it; 8 shards refuse 0.3%; with nothing cached 0.95 s and 5% refused | the same simulation, with 0.25 s assumed for the two commits, the follower's read and the cancel, and 5% of the 2,200 tokens reread; 256 shards take 320 s | observed on the model, whose inputs are assumed |
+| A server's cache holds the text it is writing, so a restart there rereads little | vllm-project/vllm at 4fe3424, `prefix_caching.md`, "Running request" step 3: a full block is cached as it fills, read 12/30/26; for the given server, LLD1 says only that it keeps a prefix cache | observed for vLLM, assumed for ours |
+| Shown text stays a prefix of the journal through handovers mixed with freezes, wrong takeovers and lost answers | own random-interleaving model with the "handed over" entry: 0 of 20,000 runs bad over 39,000 handovers; with plain puts, 19,695 | observed on the model |
+| A retry can take a person past the limit by as many messages as failed and were then retried, not only by one | FR5 uncounts each failure, so each frees a send | inferred |
 | Mean load 0.139 s at 12,000/s and 0.092 at 10,000/s, so drains proceed below about 10,000/s | the same simulation | observed on the model |
 | First word in 1.7 s | 0.8 + 0.1 + 0.7 + 0.1; 0.70 s is the worst p99 read over the mixes, and 3.0 s above 8,000 tokens | inferred from assumed inputs |
 | The check leaves room before 0.8 s | LLD3: 99.99% within 600 ms | assumed |
@@ -359,10 +373,10 @@ enum State {
 | Redis replicates asynchronously, and acknowledged writes can be lost in a failover even with `WAIT` | redis/docs at 4233ea4, `replication.md`, read 12/30/26 | observed |
 | Cassandra data returns when a replica is down past `gc_grace_seconds` | apache/cassandra at afbf83d, `tombstones.adoc`, read 12/30/26 | observed |
 | A cache can be kept apart by a key given per request, against timing attacks | LLD1; vllm-project/vllm at 4fe3424, `prefix_caching.md`, read 12/30/26 | observed |
-| Hundreds of PostgreSQL primaries | 1.1 PB ÷ 4 TB a primary (assumed) = 275 | assumed |
 
 ## Revision log
 
 - R0: first draft.
+- C1: corrected as the staff engineer asked. (1) Endings: a cut overrides any; a stop or failure after `Finished` counts only with text still hidden (Ending, Checking, the `State` comments). (2) Planned handover: a "handed over" entry and a caught-up follower, 4 shards every 5 s, and a dispatcher standby warmed before a deploy (Reply Owner, Dispatcher, Metrics, Open Question 1, Work Breakdown). (3) Moved replies take free room first and load counts those waiting; the zone loss was rerun, now with lost owners: 99% and sends back at 25 s, not 18 and 20 (Dispatcher, Failure Modes, Appendix table). (4) A retry is never refused `429`, and recounts when it completes or is stopped (API, Prompts, limits, deletion). The two replaced rules went to Alternatives Considered; for room, the first-word sum and the per-server limit went to the Appendix, the PostgreSQL rival was cut and other sentences were shortened. No conflict with a requirement.
 
 ## Objection responses
