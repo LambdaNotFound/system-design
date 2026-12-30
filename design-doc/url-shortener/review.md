@@ -34,3 +34,39 @@ Arithmetic | recomputed | held
 Requirement rows, scripts, 1,479 words | run | held
 
 Verdict: revise
+
+## Round 2
+
+12/29/26 · Design: `design-doc/url-shortener/design.md`
+
+Summary:
+All six round 1 objections are answered, and the one-code-per-URL argument still holds, now through a key change too.
+The weak spot is the hit-rate fix. The 25% overflow rule counts requests in flight, which are few per server, so ordinary links overflow too and gain extra copies.
+That costs hits, and the 99.99% budget has 2 s to spare.
+The load balancers are neither sized nor given a failure answer.
+
+Derivation (carried from round 1):
+One code per URL and one URL per code each need a unique key and an atomic write.
+A keyed hash of the URL needs one key only, with a probe for about 1.2 million collisions.
+"Not found" may come only from an authoritative read, never a lagging replica or negative cache.
+Writes commit across zones; rows never change, so found links cache without invalidation.
+Minimum parts: Rust service, one replicated table, a cache.
+
+Objections:
+R2-1 | should-fix | With 4 to 8 balancers a zone, the 25% rule spills 12 to 21% of opens. First-open misses reach 6 to 7%, not 3%; at 14% total misses, the 259 s budget needs 348 s. | Spill only near a server's capacity, or restate the hit rate and budget with spills.
+R2-2 | should-fix | Every open now needs a balancer that routes by code. AWS's managed one can't, so the team runs that tier, yet nothing sizes it or covers its failure (NFR4). | Size it, and say what losing a balancer does.
+R2-3 | should-fix | Redis is rejected as if all of it fails at once. A sharded, replicated Redis loses one shard's share, and the chosen caches can go cold too. | Reject the sharded form, on its real cost.
+R2-4 | nit | The store's 99.95% within 40 ms is unmeasured and takes 149 s of the budget, but Open Question 1 asks only about caches. | Name it as assumed in Open Question 1.
+
+Closed: R1-1, R1-2, R1-3, R1-4, R1-5, R1-6, all resolved. R2-1 is a new flaw in R1-1's fix.
+
+Spot-checks:
+Spills copy only the hottest links | simulation, 1 ms hits and 5 ms misses assumed | failed
+Overflow bound counts concurrent requests | HAProxy manual | held
+Removing a server moves 1/N | Envoy page | held
+Doubling, 100 B overhead, latest-version check, October 2025 outage | AWS pages | held
+76%, 83%, 3 in 100, failure budget, cache, storage, spacing | recomputed | held
+No second code across a key change | own simulation, 3,000 runs | held
+Requirement rows, scripts, both diagrams, 1,497 words | run | held
+
+Verdict: revise
