@@ -37,3 +37,17 @@ Someone deciding where to go, usually on a phone and soon, needs the businesses 
 | EC2 | One business draws 1,000 page views a second and then has 5,000 of its reviews hidden at once: its page still opens, and its rating still meets NFR3 (assumed). |
 | EC3 | Fewer than 100 matches lie within 2 km: the search takes in the nearest 100, up to 40 km away, as an exception to FR1 (assumed). |
 | EC4 | An author replaces a hidden review, or deletes it and posts again: it stays hidden until the review-checking service or a moderator shows it again, as an exception to FR3. |
+
+## Amendment 12/29/26
+
+Made on the user's instruction during the design loop, before any approval.
+
+FR5 now reads:
+
+| ID | Requirement |
+| --- | --- |
+| FR5 | Every saved review is sent to the review-checking service, which, like a moderator, can hide it from everyone but its author or show it again, and the last decision made counts, except that a decision about an older version of the text never overrides one about a newer version. |
+
+The Problem Statement's second sentence now reads: "With 100 million people a day in one country (assumed), search has to survive losing a machine or a zone, and stay up when review writing alone goes down, which rules out one database server for both (inferred)."
+
+Why: FR5, because the slow check of an old text could show a newer text that had already been hidden. The Problem Statement, because the ranking probe put the peak at about 8 cores on synthetic data. The load itself stays, as the user confirmed.
