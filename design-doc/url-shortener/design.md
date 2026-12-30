@@ -12,7 +12,7 @@ People paste long URLs into texts, printed pages and QR codes, where they don't 
 
 ## Problem Statement
 
-One long URL must have one code forever (FR3), through races and crashes (EC1, EC2). The forcing question is how to give each URL exactly one code while answering "not found" only when certain (EC4).
+The forcing question is how to give each URL exactly one code forever (FR3), through races and crashes (EC1, EC2), while answering "not found" only when certain (EC4).
 
 ## Requirements
 
@@ -64,7 +64,7 @@ One long URL must have one code forever (FR3), through races and crashes (EC1, E
 
 ### Overview
 
-This RFC defines a URL shortener whose code is a keyed hash of the long URL, so one atomic insert both finds and creates a link. Separate open servers answer from memory or the table. It meets NFR4 only if caches answer 90% of opens, and the store is down at most 10 minutes a month and answers 99.95% of reads within 40 ms (Open Question 1).
+This RFC defines a URL shortener whose code is a keyed hash of the long URL, so one atomic insert both finds and creates a link. It meets NFR4 only if caches answer 88% of opens, the store is down at most 10 minutes a month and answers 99.95% of reads within 40 ms (Open Question 1).
 
 *Diagram: a managed balancer; per zone, eight proxies hashing codes to eight open servers with caches, two submit servers with the key, a links replica.*
 
@@ -79,7 +79,7 @@ HTTPS only; plain HTTP redirects.
 
 ### Data model and storage
 
-Opens read a row by code; submissions insert or find one. Nothing looks up by URL:
+Opens read a row by code; submissions insert or find one:
 
 ```text
 links
@@ -87,7 +87,7 @@ links
   url   string, normalized
 ```
 
-It lives in DynamoDB, a managed key-value store, partitioned by key and replicated across three zones. A write returns once two hold it (NFR3), and a conditional insert is atomic per key (EC1).
+It lives in DynamoDB, a managed key-value store, replicated across three zones. A write returns once two hold it (NFR3), and a conditional insert is atomic per key (EC1).
 
 ### Code Assignment
 
@@ -131,7 +131,7 @@ sequenceDiagram
 
 ### Open Path
 
-Open servers share no process or key with submit servers, so opens outlive submissions (NFR4). A strong read sees every write acknowledged before it began; a cheaper, eventual one may not. Each open has 40 ms (NFR2):
+Open servers share no process or key with submit servers, so opens outlive submissions (NFR4). A strong read sees every write acknowledged before it began; an eventual one may not. Each open has 40 ms (NFR2):
 
 ```text
 1. shape   not 9 letters and digits: 404.
@@ -140,7 +140,7 @@ Open servers share no process or key with submit servers, so opens outlive submi
 4. answer  row: cache it, 301. No row: 404. Error or deadline: 503 (EC4).
 ```
 
-The deadline bounds a server's reads in flight to 2,000, even cold (Appendix).
+That bounds a server's reads in flight to 2,000.
 
 **One copy per zone.** A managed balancer feeds each zone's proxies, which hash a code to one server. Each proxy counts the opens it sends a server and passes on only those over its eighth of 45,000/s. Even with a zone lost, only a viral link or a flood spills. Misrouting costs a miss, never a wrong answer.
 
@@ -174,7 +174,7 @@ sequenceDiagram
 
 **Chosen:** A keyed hash of the URL, claimed with one insert.
 
-- **Random codes, plus a row from the URL's hash to its code.** Pro: no key to leak, and a retry finishes a half-done pair. Con: two inserts a link, 26 TB more, and every repeat must check both rows landed (FR1).
+- **Random codes, plus a row from the URL's hash to its code.** Pro: no key to leak, and a retry finishes a half-done pair. Con: two inserts a link, 26 TB more; every repeat must check both rows landed (FR1).
 - **A plain hash.** Pro: no secret. Con: whoever works out the function finds codes from guessed URLs (NFR5), with no key to replace.
 
 ### Store
@@ -188,7 +188,8 @@ sequenceDiagram
 **Chosen:** An in-memory cache split by code within each zone, over strong reads.
 
 - **A private cache per server.** Pro: hot links spread by themselves; no proxies. Con: all 24 miss a link once: if 20% of links draw 80% of opens, hits stop at 83% (NFR4).
-- **A sharded, replicated Redis cache.** Pro: no proxies, warm through restarts; a lost shard costs only its share. Con: still a tier to run, and every open server reads a flooded code, so the key's limit caps the fleet at 30 (EC3).
+- **A sharded, replicated Redis cache.** Pro: no proxies, warm through restarts; a lost shard costs only its share. Con: still a tier to run; every open server reads a flooded code, so the key's limit caps the fleet at 30 (EC3).
+- **A CDN.** Pro: `301`s answered near readers, with no proxies or large caches. Con: open servers still answer misses, and AWS's, at $300,000 a month in request fees (Appendix), commits to 99.9% (NFR4).
 
 ## Failure Modes and Observability
 
@@ -196,7 +197,7 @@ Five failure modes matter:
 
 - **A zone or machine is lost.** Until health checks drop it, 10 s (assumed), a zone fails a third of opens, a proxy or open server 1 in 24.
 - **The store is slow or down.** Submissions and uncached opens get `503`. NFR4 allows 10 minutes down a month (Appendix); DynamoDB's October 2025 outage, almost 3 hours, misses it: accepted.
-- **Caches go cold.** Servers restart one at a time, as store reads settle; the table absorbs each one's 24,200/s.
+- **Caches go cold.** A returning zone's empty caches raise store reads to 242,000/s, so the table is warmed ahead for all 590,000/s.
 - **A submit server has the wrong key or normalizing rules.** Old URLs would get second codes (FR3), so it starts only if known URLs give known codes. An offline copy restores a lost key.
 - **The key leaks.** Its holder can turn guessed URLs into codes, for issued links forever (FR4). For new links, submissions pause until no server can write with the old key, then check a URL's old-key codes before claiming with a new one (FR3).
 
@@ -206,7 +207,7 @@ Metrics that track:
 
 ## Open Questions
 
-1. **Do the caches' 90% and the store's 99.95% hold, with the hottest link at 1%?** Current design: assumed. The budget holds down to 88% hits.
+1. **Do the caches' 90% and the store's 99.95% hold, with the hottest link at 1%?** Current design: assumed. Below 88% cached, NFR4 fails.
 2. **Does an open server or a proxy carry 50,000 requests/s?** Current design: assumed. If not, that tier grows.
 3. **What would a backup in another region cost?** Current design: assumed none. It adds 57 TB, doubled writes and a key copy.
 
@@ -216,7 +217,7 @@ Metrics that track:
 | --- | --- | --- | --- |
 | 1 | Code Assignment | Races, lost replies (FR3, NFR5, EC1, EC2, LLD1). | none |
 | 2 | Open Path | Cache, shared reads, spacing (FR2, EC3, EC4). | none |
-| 3 | Links table | Insert and strong read (FR1, FR4, NFR3). | **DynamoDB** (external, read quota) |
+| 3 | Links table | Insert, strong read, warming (FR1, FR4, NFR3). | **DynamoDB** (external, read quota) |
 | 4 | Servers | API, proxies, key check and change, zones (NFR2, NFR4). | Tasks 1, 2, 3 |
 | 5 | Load test | Open Questions 1 and 2, zone loss (NFR1, NFR2, NFR4). | Task 4 |
 
@@ -237,13 +238,14 @@ pub async fn shorten<S: LinkStore + Sync>(store: &S, key: &Key, raw: &str)
 - Store: 600 s down × 11.5% = 69 s. Late reads: 0.05% × 11.5% × 2,592,000 s = 149 s. With zone loss, 222 s; 37 s spare.
 - Cache: 10 billion opens a day × 10% missed ÷ 3 zones = 333 million links; kept 4 days (assumed) × 311 B = 414 GB ÷ 8 servers = 52 GB.
 - Reads in flight: 50,000/s × 40 ms = 2,000 a server.
-- Cold server: 580,000/s ÷ 24 = 24,200/s; with 68,000/s, 92,200/s. The table absorbs double its previous peak, 136,000/s.
+- Returning zone: 193,000/s + 10% of 387,000/s + 10,000/s = 242,000/s; unwarmed, the table absorbs double its peak, 136,000/s. Warming: $75.
+- CDN, list price: 300 billion opens a month × $0.01 per 10,000 = $300,000.
 - Collisions: 62^9 = 1.35 × 10^16 codes ÷ 182.5 billion links = 74,000.
 - Second row: 143 B × 182.5 billion = 26 TB (32 B hash, 9 B code, 2 B names, 100 B overhead).
 - CockroachDB: 211 B × 182.5 billion × 3 copies = 116 TB, over 11 TB a node = 11 nodes.
-- Cassandra: a lost zone needs no failover, but inserts take several Paxos rounds and repairs need scheduling.
-- A scrambled counter: no collisions, but FR3 needs the second row, plus an allocator.
-- Managed balancers splitting codes by first character: no proxies, but fixed rules can't spill, so with a zone lost a link above 4% of opens overloads its servers (NFR4).
+- Cassandra: inserts take several Paxos rounds.
+- A scrambled counter: FR3 needs the second row, plus an allocator.
+- Managed balancers splitting codes by first character: fixed rules can't spill, so with a zone lost a link above 4% of opens overloads its servers (NFR4).
 
 ## References
 
@@ -251,15 +253,17 @@ pub async fn shorten<S: LinkStore + Sync>(store: &S, key: &Key, raw: &str)
 - [DynamoDB: PutItem](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html), the conditional insert that returns the row already there.
 - [DynamoDB: Partition key design](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html), the 3,000 read and 1,000 write limits.
 - [DynamoDB: On-demand capacity](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/on-demand-capacity-mode.html), growth to double the previous peak.
+- [DynamoDB: Warm throughput](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/warm-throughput.html), the load a table is warmed for ahead of time.
 - [DynamoDB: Conditional writes](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/WorkingWithItems.html#WorkingWithItems.ConditionalUpdate), the check against an item's latest version that orders claims.
 - [Envoy: Load balancers](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/load_balancing/load_balancers), the consistent hashing the proxies use.
 - [AWS: Rule condition types](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/rule-condition-types.html), the managed path rules rejected for the Open Path.
+- [Amazon CloudFront: Pricing](https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/) and [Service Level Agreement](https://aws.amazon.com/cloudfront/sla/), the CDN rival's fee and commitment.
 - [Amazon DynamoDB, USENIX ATC 2022](https://www.usenix.org/system/files/atc22-elhemali.pdf), writes held by two of three zones, and leader failover.
 - [AWS: DynamoDB event of October 2025](https://aws.amazon.com/message/101925/), the outage cited under Failure Modes.
 - [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.txt), which statuses a browser may cache.
 - [RFC 3986: URI Generic Syntax](https://www.rfc-editor.org/rfc/rfc3986.txt), why FR3's rules never change the page.
 - [CockroachDB: Operational FAQs](https://docs.cockroachlabs.com/docs/stable/operational-faqs) and [Production Checklist](https://docs.cockroachlabs.com/docs/stable/recommended-production-settings), that rival's clock bound and node size.
-- [Cassandra: Repair](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/repair.html), that rival's upkeep.
+- [Cassandra: Data manipulation](https://cassandra.apache.org/doc/latest/cassandra/developing/cql/dml.html), the cost of that rival's atomic insert.
 - *System Design Interview*, vol. 1, the URL shortener chapter, the usual hash and counter designs.
 - *Designing Data-Intensive Applications*, ch. 9, linearizability.
 
@@ -276,7 +280,13 @@ pub async fn shorten<S: LinkStore + Sync>(store: &S, key: &Key, raw: &str)
 | Data is replicated across three zones; the store has no practical table size limit; the default quota is 40,000 reads/s a table, adjustable | https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/disaster-recovery-resiliency.html and https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html, read 12/29/26 | observed |
 | One partition, so one key, serves at most 3,000 strong reads/s and 1,000 writes/s | https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html and https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html, read 12/29/26 | observed |
 | A read of a missing item and a refused conditional write both consume capacity | https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/read-write-operations.html, read 12/29/26 | observed |
-| The table instantly absorbs double its previous peak, and can be warmed ahead | https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/on-demand-capacity-mode.html and https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/warm-throughput.html, read 12/29/26 | observed |
+| The table instantly absorbs double its previous peak; past that, throttling can occur within 30 minutes. Warming ahead raises what it serves instantly, up to the table's quota, and the raised value never decreases | https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/on-demand-capacity-mode.html and https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/warm-throughput.html, read 12/29/26 | observed |
+| A zone returning with empty caches sends the table 242,000 reads/s, over the 136,000/s it absorbs unwarmed | NFR1 and EC3: 580,000 ÷ 3 = 193,333/s all missed, + 0.1 (assumed) × 386,667/s, + 10,000/s. 2 × 68,000 = 136,000. Warmed for 590,000/s, the table serves every open, so all 24 caches can start empty at once. The default quota of 40,000 reads/s must be raised first (Task 3) | assumed |
+| Those extra reads don't break NFR4's budget | (242,000 - 68,000) ÷ 590,000 × 0.05% late (assumed) × 42 minutes, the longest refill R3-1 modeled = 0.4 s of the 37 s spare | assumed |
+| Warming to 590,000 reads/s costs about $75, once | A one-time fee of $0.00013 for each added read unit in US East, from a new table's 12,000: 578,000 × $0.00013 = $75.14. DynamoDB pricing, https://aws.amazon.com/dynamodb/pricing/on-demand/, read 12/29/26 | inferred |
+| A CDN's request fees come to $300,000 a month at list price | NFR1: 100 million × 100 × 30 = 300 billion opens; × $0.0100 per 10,000 HTTPS requests in the US, the cheapest region. CloudFront pricing, https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/, read 12/29/26. A negotiated rate would be lower. The fee alone equals $6,250 a month for each of this design's 48 proxies and open servers | inferred |
+| AWS's CDN commits to 99.9% a month, 43 minutes against NFR4's 4.3; its managed balancer, deployed across zones, commits to 99.99% | CloudFront SLA, https://aws.amazon.com/cloudfront/sla/, and Elastic Load Balancing SLA, https://aws.amazon.com/elasticloadbalancing/sla/, read 12/29/26. Both pay credits, not a guarantee; other CDNs' terms weren't read | observed |
+| A CDN would not cause false `404`s | CloudFront collapses simultaneous requests for one object, but not when the minimum lifetime is 0 and the origin sends `no-store`, as this API's `404` does: Request and response behavior, https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/RequestAndResponseBehaviorCustomOrigin.html, read 12/29/26. So the rejection doesn't rest on FR1 | inferred |
 | Every item carries 100 B of storage overhead; attribute names count | https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/CapacityUnitCalculations.html, read 12/29/26 | observed |
 | Random codes need no transaction: claim the row from hash to code, insert the code row, and let any retry finish the pair. Two writes a link; the second row is 143 B, 26 TB in all | R1-5's steps: the hash row's atomic claim fixes one code per URL. A code already taken needs a conditional repoint of the hash row | inferred |
 | A row is 211 B and storage 56.8 TB | NFR1: 200 B URL (assumed) + 9 B code + 2 one-letter names = 211 B; (211 + 100) × 182.5 billion | assumed |
@@ -319,6 +329,7 @@ pub async fn shorten<S: LinkStore + Sync>(store: &S, key: &Key, raw: &str)
 - R0: first draft. Deep dives: Code Assignment and the Open Path. 1,479 of 1,500 words, Appendix 219 of 300.
 - R1: load balancers send each code to one open server per zone, with overflow past 25% over the mean (R1-1, R1-6); the fleet grows from 21 to 24 for that spare; one split of NFR4's budget (R1-2); the cap on reads in flight removed (R1-3); a key change that answers a leak (R1-4); random codes rejected in their form without a transaction (R1-5). To fit, eventually consistent reads fold into the Open Path's text, and Cassandra and the scrambled counter move to the Appendix. 1,497 of 1,500 words, Appendix 295 of 300; changes confirmed: R1-1, R1-3
 - R2: spilling now starts near a server's capacity, counted in opens a second, not 25% over the mean in flight (R2-1); the balancers become a sized tier, eight proxies a zone behind a managed balancer, with a failure answer (R2-2); NFR4's budget is re-split with 10 minutes of store outage instead of 15, which leaves 37 s for lost machines and holds down to 88% hits (R2-1, R2-2); Redis is rejected in its sharded form (R2-3); Open Question 1 asks about the store's 99.95% and Open Question 2 about proxies (R2-4, R2-2). To fit, the note on takedowns is cut and the arithmetic for reads in flight moves to the Appendix. 1,497 of 1,500 words, Appendix 299 of 300; changes confirmed: R2-1, R2-2
+- R3: the table is warmed ahead for every open, so a returning zone, or all 24 caches, can start empty (R3-1); a CDN is a rejected alternative for the Open Path (R3-2); the Overview and Open Question 1 both use 88% as the hit rate NFR4 needs (R3-3). To fit, the Problem Statement is one sentence, the Overview drops a line the Open Path repeats, and three Appendix rivals lose words. 1,499 of 1,500 words, Appendix 300 of 300.
 
 ## Objection responses
 
@@ -332,3 +343,6 @@ pub async fn shorten<S: LinkStore + Sync>(store: &S, key: &Key, raw: &str)
 - R2-2 | accepted | The tier is now sized: 12 proxies for the peak, eight a zone, 16 left after a zone loss. A managed balancer in front drops a lost proxy in 10 s (assumed), which costs 1 in 24 opens for that time, 0.4 s of the budget. One correction: AWS's managed balancer can't hash a path but can split codes by first character with fixed rules. The Appendix rejects that form, since fixed rules can't spill a viral link.
 - R2-3 | accepted | Redis is now rejected sharded and replicated, with its real advantages stated: no proxies, warm through restarts, one shard's share lost. It loses because it is still a tier to run and, without routing by code, every open server reads a flooded never-issued code, so the key's limit caps the fleet at 30 (EC3).
 - R2-4 | accepted | Open Question 1 now names the store's 99.95% beside the caches' 90%, both assumed, and Task 5 measures both.
+- R3-1 | accepted | The 242,000 reads/s reproduces, against 136,000 absorbed. Failure Modes now warms the table ahead for all 590,000 opens a second, which covers a returning zone and every cache empty at once, and needs no order of return. Warming is a one-time fee of about $75, the level never decreases, and the read quota must be raised first (Task 3). One-at-a-time restarts are no longer needed to protect the table, so that sentence is gone.
+- R3-2 | accepted | A CDN is now rejected in the Open Path group, with its advantages stated: answers near readers, no proxies, no large caches. Its costs are $300,000 a month in request fees at AWS's list price, open servers that still answer misses, and a 99.9% commitment on a path that needs 99.99% (NFR4). A false `404` from its request collapsing isn't claimed: `no-store` prevents it. A much lower negotiated fee and a stronger commitment would reopen the choice.
+- R3-3 | accepted | The Overview now says 88%, the hit rate NFR4 needs, and Open Question 1 says NFR4 fails below it. The 90% remains only as the assumed hit rate the Estimates size from.
