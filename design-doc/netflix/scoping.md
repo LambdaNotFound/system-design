@@ -5,6 +5,8 @@ Origin: scope-problem 12/30/26
 Frame: 12/30/26
 Grounded: 12/30/26
 Exit check: 12/30/26, not offered
+Covered: 12/30/26
+Decomposed: 12/30/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -14,12 +16,32 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 | --- | --- | --- |
 | 1 | Problem and core behavior: playing, adapting, resuming, publishing, draining, the boundary | done |
 | 2 | Scale, failure and correctness: the peak, what may be stale or lost, what survives | done |
-| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
+| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | done |
 
 ## Coverage
 
 | Row | State | Where it landed |
 | --- | --- | --- |
+| Why now | collapsed: a design exercise with no live system | |
+| Who it serves | settled: members, providers, the content team, operators (F2) | FR1 to FR5 |
+| Done means | settled: a check for each function (1.10) | FR1 to FR5 |
+| Scale | settled: 50 million streams, 30,000 Play calls a second, 540 TB, 3,000 sites (2.1) | NFR1 |
+| Failure behavior | settled: a server, a site, a region, every region (2.5, 2.6, 2.11, 2.12) | NFR4, EC1 to EC3 |
+| Correctness bar | settled: never playable early; a position may be 1 minute behind, 2 after losing a region (2.7, 2.8, 3.4) | FR3, NFR4, NFR5 |
+| Existing state | collapsed: greenfield | |
+| Blast radius | collapsed: greenfield; the callers are the player, the content team's tool and the operator's tool | |
+| Operations | collapsed: left to the RFC: start time, stalls, the share served locally for each provider, sites near capacity | |
+| Imposed constraints | settled: own edge servers; sign-in, plan and DRM services; finished files (F4, 1.8, 3.1, 3.9) | LLD1 to LLD3 |
+| The boundary | settled (1.1) | `Out of scope:` line |
+| The null option | settled: renting a CDN, rejected as a premise and not proved to lose (1.9) | Problem Statement |
+
+Left to the design, by the answer that says so:
+
+- what breaks first at double the load, in one line (2.1)
+- copies damaged on a server, and addresses that expire during a long pause (3.6a)
+- what a refusal looks like when a site is full, and who measures "full" (2.11)
+- the headroom that LLD1's premise implies for each site (3.1)
+- old players on old TVs: what Play returns stays backward compatible (1.3)
 
 ## Evidence
 
@@ -39,7 +61,7 @@ No page could be opened on 12/30/26: this environment's network blocks every hos
 | Members watched over 97 billion hours in the first half of 2026, so about 22 million streams run on average | [6]; arithmetic: 97B / 181 days / 24 | assumed |
 | Over 325 million paid memberships in January 2026 | [7] | assumed |
 | At least 5 Mbps is recommended for 1080p | [8] | assumed |
-| A server holds up to 120 TB, and serves 200 to 800 Gbps by model | [4] | assumed |
+| A server holds up to 120 TB, and serves about 200 Gbps, or about 80 for another model | [4] | assumed |
 | Internet providers host servers, and their route announcements shape which servers a client is sent to | [1], [5] | assumed |
 | Files are pushed off-peak, chosen by predicted popularity per file, hot ones on every server of a site by weighted consistent hashing | [2] | assumed |
 | Flash servers fill at up to 300 Mbps in their window; excerpts disagree on the window's hours | [3] | assumed |
@@ -53,11 +75,15 @@ No page could be opened on 12/30/26: this environment's network blocks every hos
 
 | Question | Owner | Default |
 | --- | --- | --- |
+| How is viewing spread over titles? The 95% rests on it: the top 22% of files draw 86% of viewing at a Zipf exponent of 1, 71% at 0.8 (2.12) | the staff engineer | exponent 1, assumed |
+| Do providers with 98% of viewing link directly to a site that can hold every file (3.9)? | the staff engineer | yes, a premise in LLD1 |
+| How long may a pulled title's viewing go on (1.11)? | the staff engineer | 12 hours from its Play |
 
 ## Decomposition
 
 | Piece slug | Serves (parent IDs, mapped to piece IDs) | Route | Depends on | Handoff |
 | --- | --- | --- | --- | --- |
+| netflix | all | design | none | `/new-design netflix` |
 
 ## Reader test
 
@@ -65,5 +91,11 @@ No page could be opened on 12/30/26: this environment's network blocks every hos
 
 | # | Between | Clash | Options | Decision | Date |
 | --- | --- | --- | --- | --- | --- |
+| C1 | NFR4, LLD1 | Losing a site needs spare room that the given sites don't promise | a premise; or headroom stated by the design | a premise, for running streams only (3.1) | 12/30/26 |
+| C2 | NFR4, NFR1 | The plays held back by a lost region return at once | spread over a second minute; or sized for double | spread (3.2) | 12/30/26 |
+| C3 | FR4, NFR3, NFR5 | An unready title may release | an exception; EC4's hour; or blocked | an exception, with a floor of one full copy (3.3) | 12/30/26 |
+| C4 | FR3, NFR4 | 1 minute against 2 after losing a region | | the exception is in NFR4 (3.4) | 12/30/26 |
+| C5 | EC2, FR1 | A cut-off region's viewers are dark for a new release | sent to another region; or dark | sent to another region (3.5) | 12/30/26 |
+| C6 | EC3, FR1 | Country came from entitlement, so an outage would have waived it | | country is where the member connects from (3.9) | 12/30/26 |
 
 ## Humanizer

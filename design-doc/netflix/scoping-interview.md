@@ -280,3 +280,85 @@ Answer: "Split it." (12/30/26)
 > - DRM: (a). No key, no picture, so there's nothing to fall back on. New plays stop, so DRM must be as available as Play. Say that in LLD2, or 2.6's minute isn't ours to promise.
 >
 > **Least sure: the 95%,** because it rests on a guessed curve. The top 22% of files draw 71% at exponent 0.8 and 96% at 1.2. If the curve is flat, small sites save little: storage and links move to big connected exchange sites, sites inside providers become an optimization, and deep dive (a) turns from "which files go where" into "how much link to the exchange". The API, resume and release rules don't change.
+
+## Round 3 of 3: Trade-offs and walk-back
+
+### 3.1
+Question: Losing any one site only holds if the given sites have spare room, and nobody promises that.
+Options: (a) a premise: any one site's viewers fit elsewhere at the lowest quality; (b) the design states the headroom, and sites below it are a planning problem.
+Asked: 12/30/26
+Answer: "(a). , as a premise in LLD1, for running streams only; EC1 already refuses new plays when room runs out. Cost: planning must honour it, and the design should state the headroom it implies." (12/30/26)
+
+### 3.2
+Question: After a lost region, up to 840,000 held-back plays return at once on a system sized for 30,000 a second.
+Options: (a) new plays work within 1 minute, and the backlog is spread over the next; (b) all of it inside the minute, sizes every region for about double.
+Asked: 12/30/26
+Answer: "(a). 840,000 assumes every region stopped; losing one of three (guess) holds back about 280,000. Even the full 840,000 clears in 52 s: 30,000 capacity less 14,000 normal leaves 16,000 a second. Count retries inside the 30,000. Cost: some members wait up to two minutes." (12/30/26)
+
+### 3.3
+Question: FR4 lets an unready title release, which then misses NFR3 on its first evening.
+Options: (a) an exception named in FR4; (b) counted under EC4's hour; (c) the release is blocked.
+Asked: 12/30/26
+Answer: "(a). , with a floor: no release without one full checked copy at a serving site, since LLD3's store can't serve viewers. Cost: a rushed release can spoil an evening." (12/30/26)
+
+### 3.4
+Question: FR3's 1 minute against 2 minutes after losing a region: which row carries the exception?
+Asked: 12/30/26
+Answer: "In NFR4." (12/30/26)
+
+### 3.5
+Question: A cut-off region refuses titles it can't confirm: are its viewers dark while the cut lasts?
+Options: (a) they are sent to another region; (b) dark until contact returns.
+Asked: 12/30/26
+Answer: "(a). Cost: the other regions carry the extra plays." (12/30/26)
+
+### 3.6
+Question: A viewer who pauses overnight must press Play again and may be refused: a consequence, or worth a word?
+Asked: 12/30/26
+Answer: "Two words in EC5: "pauses included"." (12/30/26)
+
+### 3.6a, edge cases
+Question: Does one of the left-out cases (two devices with late reports, a damaged copy, an address that expires in a pause, every region unreachable) deserve a row more than one that is in?
+Asked: 12/30/26
+Answer: ":. keep the five. FR3 covers two devices; damaged copies and expiring addresses are the design's. All regions unreachable fits in NFR4." (12/30/26)
+
+### 3.7
+Question: Every row: keep, reword or cut.
+Asked: 12/30/26
+Answer: "Keep FR1, FR2, NFR2, NFR3, EC3, EC4, LLD3 and the Problem Statement. Reword:" (12/30/26)
+
+> | ID | Wording |
+> | --- | --- |
+> | FR3 | Any device on a profile can resume a title within 1 minute of where the viewing last started or un-paused, by the system's clock, had reached. |
+> | FR4 | The content team can submit a finished title with a release time and countries, see for each country whether checked copies cover 95% of its first evening's forecast demand, change both until release, and pull it afterwards everywhere or by country. A release goes ahead with fewer copies, as an exception to NFR3, but waits for one full copy at a site serving the country, as an exception to NFR5. |
+> | FR5 | An operator can drain a server or a site, which sends it no new viewers and moves the rest within 5 minutes without stopping them, and return it (assumed). |
+> | NFR1 | In the row, "30,000 Play calls a second, retries included". |
+> | NFR4 | Losing any one server or site at peak moves its viewers within 10 seconds, without a stall for anyone holding 10 seconds of video. Losing control regions, even all, leaves running streams alone; after losing one, new plays start again within 1 minute, the backlog clears within another, and up to 2 minutes of position may be lost, as an exception to FR3. |
+> | NFR5 | A title is playable in each of its countries within 1 minute of its release time and never before, and new plays are refused within 1 minute of a pull. |
+> | EC1 | A provider's only site dies at peak: quality drops for its viewers first, then at the sites taking over; once the lowest quality no longer fits, new plays are refused, as an exception to FR1; no other site fails under the load. |
+> | EC2 | A control region is cut off from the others: it resumes from the positions it has and keeps starting titles already open, even if pulled since, as an exception to FR3 and NFR5, and sends players to another region for a title it can't confirm is open. |
+> | EC5 | A title is pulled while someone watches: that viewing may go on, pauses included, until 12 hours after its Play, and the next Play is refused (assumed). |
+> | LLD1 | We run our own edge servers, in providers' networks and at internet exchanges, rather than rent a CDN. Providers with 98% of viewing link directly to a site able to hold every file, and any one site's running streams fit elsewhere at the lowest quality (assumed). |
+> | LLD2 | Sign-in, entitlement (the member's plan) and DRM licences are existing services, and DRM is as available as Play. A member's country is where they connect from (assumed). |
+
+### 3.8
+Question: The deciding trade-offs, stated back.
+Asked: 12/30/26
+Answer: "" (12/30/26)
+
+> 1. Own the edge: control of placement, paid for with a fleet to run.
+> 2. Push files ahead and pull only as fallback: a quiet peak, paid for with a forecast that can be wrong.
+> 3. Players decide alone and take advice when it comes: streams outlive the control side, balance lags.
+> 4. When cut off, keep playing what was open and never open early: some pulls land late.
+> 5. When short of room, lower quality before refusing: more people watch, less sharply.
+
+### 3.9
+Question: Is there anything else, that nobody asked?
+Asked: 12/30/26
+Answer: "Five things nobody asked:" (12/30/26)
+
+> - **An evidence row is wrong, or isn't mine.** The scoping record says a server serves "200 to 800 Gbps by model". My excerpt gave about 200 and about 80; 800 was my made-up *site*. Unless you have another source, correct it.
+> - **Country moved.** I first put it in entitlement, but EC3 would then waive the country check during an outage. We check it, hence LLD2.
+> - **FR3 had lost un-pause:** a TV paused, then continued after a phone was used, would have lost its place.
+> - **FR5 had no deadline,** so a 12-hour drain would have passed.
+> - **NFR3 depends on links the design can't create,** hence LLD1's 98% (guess).
