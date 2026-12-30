@@ -8,7 +8,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 |---|---|---|---|
 | [URL Shortener](design-doc/url-shortener/rfc.md) | Reviewed | 12/29/26 | — |
 | [Delivery Service](design-doc/delivery-service/rfc.md) | Reviewed | 12/07/26 | — |
-| [Yelp](design-doc/yelp/) | Drafting | 12/29/26 | — |
+| [Yelp](design-doc/yelp/rfc.md) | Reviewed | 12/29/26 | — |
 
 **Status:** Scoping → Scoped (requirements settled) → Drafting (the design loop is running) → Reviewed (the bar-raiser approved, or you accepted what it left open) → Implemented (core mechanism built and tested)
 
