@@ -36,3 +36,41 @@ Spot-checks:
 - Backup window, commit quorum | blocked | unchecked
 
 Verdict: revise
+
+## Round 2
+
+12/30/26 · design-doc/chatgpt/design.md
+
+Summary: Round 1's six objections are closed. A dead model server now leaves the pool in 3 s, and the Dispatcher's takeover is fenced and doesn't wait for silent shards. Nothing blocking remains. Two gaps do: the Reply Owner reads a quiet journal as a dead owner, and `/events` can't tell a reconnecting device what it missed.
+
+Derivation, standing from round 1:
+
+- Text is in two zones before it is shown; one fenced owner orders each conversation.
+- Endings, checks and shown text are separate offsets.
+- Admission reserves token work on working servers only, paid first.
+- Added by R1-2 and D3: admission's leader is fenced, and grants on partial state.
+
+Closed: R1-1 to R1-6, all resolved. Regressions: none.
+
+Objections:
+
+- R2-1 | should-fix | Missed in round 1: silence counts as death. A shard with nothing to commit (EC1), or a DynamoDB pause past 4 s, stops answers and gets live owners deposed, restarting every reply at once. | That idle owners still commit, and a claimer backs off when the old owner's entries resume.
+- R2-2 | should-fix | Missed in round 1: `/events` has no position, so a device that reconnects, or whose owner died before pushing, keeps showing a cut text or a deleted conversation (EC2, FR4). | How a reconnecting device catches up on cuts and deletions.
+- R2-3 | nit | "Takeover takes 7 s, none in a deploy" gives no mechanism for the planned change of leader. | One clause, or drop the claim.
+
+R2-1 isn't blocking: NFR4's minute survives. With a zone lost, commits paused 20 s and all 256 shards deposed, my run of the author's simulation, changed for this, restarts 99% in about 42 s; it leaves out replies that end during the pause.
+
+Spot-checks:
+
+- Fleet, uncached fleet, saving, connections, history | recomputed | held
+- 38 times the write units | recomputed, 37.9 | held
+- Dead server out in 3 s, leader back in 7 s | recomputed | held
+- Zone and leader lost, late shards | author's simulation, rerun | held, 24.1 s and 25.4 s
+- Deploy, one shard a second, uncached | same, rerun | held, 0.009% refused
+- DynamoDB conditions, consistency, key limit, local index | pages at `bfe8e5e` | held
+- Backup window 1 to 35 days | botocore at `f753cbc` | held
+- Lock client, no shared clock | pinned README | held
+- Requirement rows, both scripts, three drawings | run and looked at | held
+- Commit quorum across zones | page not read | unchecked, labeled assumed
+
+Verdict: revise
