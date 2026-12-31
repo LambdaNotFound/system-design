@@ -65,7 +65,40 @@ The obvious version locks the item's database row per bid. It's correct, but 5 m
 
 This RFC defines live auctions where one server per show, its owner, orders bids, commits them in batches to a replicated store, and announces only what is committed. An auction that can't commit, or reach most gateways, shows paused until it can, or is cancelled at 60 s (EC1).
 
-*Diagram: phones, seller's app, 60 gateways, six auction servers, three-zone store, charge workers, outside providers; bids up, states and heartbeats down.*
+Each bid passes through its show's owner:
+
+```mermaid
+flowchart TB
+  phones(["Viewers' phones"]):::external
+  seller(["Seller's app"]):::external
+
+  subgraph region [Region, three zones]
+    gateways("Gateways ×60")
+    owners("Auction servers ×6<br/>one owns each show")
+    db[("CockroachDB<br/>shows, history, sales, cards")]:::store
+    charges("Charge workers")
+  end
+
+  video["Video provider"]:::external
+  payments["Payment provider"]:::external
+
+  phones <==>|bids up, states down| gateways
+  seller <-->|auctions, video reports| gateways
+  gateways <==>|bids, then committed states| owners
+  owners -.->|heartbeats| gateways
+  owners ==>|batches of changes| db
+  video -->|list of live shows| owners
+  db -->|sales due| charges
+  charges <-->|charges| payments
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** ours; **green:** store; **gray:** outside.
+- **Thick:** the bid path; **dashed:** heartbeats.
 
 Deep dives: Auction Owner (NFR3 under failure), Fan-out (NFR2, NFR5 at scale).
 

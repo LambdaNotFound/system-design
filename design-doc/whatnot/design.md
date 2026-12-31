@@ -65,7 +65,40 @@ The obvious version locks the item's database row per bid. It's correct, but 5 m
 
 This RFC defines live auctions where one server per show, its owner, orders bids, commits them in batches to a replicated store, and announces only what is committed. An auction that can't commit, or reach most gateways, shows paused until it can, or is cancelled at 60 s (EC1).
 
-*Diagram: phones, seller's app, 60 gateways, six auction servers, three-zone store, charge workers, outside providers; bids up, states and heartbeats down.*
+Each bid passes through its show's owner:
+
+```mermaid
+flowchart TB
+  phones(["Viewers' phones"]):::external
+  seller(["Seller's app"]):::external
+
+  subgraph region [Region, three zones]
+    gateways("Gateways ×60")
+    owners("Auction servers ×6<br/>one owns each show")
+    db[("CockroachDB<br/>shows, history, sales, cards")]:::store
+    charges("Charge workers")
+  end
+
+  video["Video provider"]:::external
+  payments["Payment provider"]:::external
+
+  phones <==>|bids up, states down| gateways
+  seller <-->|auctions, video reports| gateways
+  gateways <==>|bids, then committed states| owners
+  owners -.->|heartbeats| gateways
+  owners ==>|batches of changes| db
+  video -->|list of live shows| owners
+  db -->|sales due| charges
+  charges <-->|charges| payments
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** ours; **green:** store; **gray:** outside.
+- **Thick:** the bid path; **dashed:** heartbeats.
 
 Deep dives: Auction Owner (NFR3 under failure), Fan-out (NFR2, NFR5 at scale).
 
@@ -617,6 +650,7 @@ URLs under `raw.githubusercontent.com` were read at the branch head on 12/30/26;
 - C7: made the correction as written. The auction server with the lowest ID among those beating pages through all live shows without pause and forwards every page to the others; a video stop ends when a page that arrives 2 s or more after it lists the show live and healthy while the app reports no drop; calls time out after 1 s; an unlisted show stays stopped and is cancelled at 60 s; only when no page at all has arrived for 5 s do 5 s of the app's word end a stop. The 1,000-show drop, simulated again: 0.39% of healthy auctions cancelled, 0.81% in the worst of 20 runs, so under the 1% that asks for another look; no stop rests on the app's word (78% before); a stop ends a median of 4.3 s and at most 10.8 s after the provider sees the video, against D7's 5 to 10. That 0.39% assumes each call is answered within 200 ms, since a page's token comes from the one before: at 300 ms it is 3.2%, at 500 ms 11%, and 1.8% if the list's order changes between passes. Open question 2 states the 200 ms. One correction to the note: the gap left isn't only a silent provider. Losing the lister's zone leaves up to 11 s without a page, so a wrong app is believed then too; Failure Modes names both. One reading: "whose beats land" is takeover's own test, so a store stall doesn't change the lister. No conflict with a requirement. The replaced option, each owner asking about its own stops, is in the Appendix's Rejected list. No component, endpoint, table or column was added; of the flows, only the video-stop diagram changed. To stay at 1,500 words, the wrong "down" that cancels a show moved to Evidence with the Appendix's handshake times, and some wording was cut. Edited: Problem Statement (wording), Auction Owner, Fan-out (wording), Failure Modes and Observability, Open Questions, Work Breakdown, Appendix, Evidence, Objection responses (R2-3, pointer).
 - R3: accepted both. Six seconds without word from the seller's app now stop the clock like a reported drop, longer than the app takes to change gateways; a page that lists the show live and healthy still ends the stop, and a show running while its app stays silent stops again after 20 s without such a page. A new owner resumes only once the app or a page tells it the video is up, so an event that reached only the dying owner loses nothing. Missing from the pages stops only shows whose app is silent, or one bad list could stop every show (R3-1). The cancellation figure now covers the whole stop: 61% of videos back in its last 10 s are cancelled, 11% overall if returns spread evenly over 60 s, and open question 2 asks how long drops last (R3-2). For the decider, since 11% is past D7's 1%: D7's rule stands as written, on the assumption that drops end within 50 s. No rule that waits for the provider gets under 1% on an even spread (2.5% at best). Taking the app's word at once in the last 10 s gives 0.8%, but resumes every wrong app blind, as D6 refused. Cancelling later than 60 s needs an amendment to EC1. No component, endpoint, table or column was added; the video-stop and takeover diagrams changed. To stay at 1,500 words, some wording was cut. Edited: Problem Statement (wording), API (wording), Auction Owner, Fan-out (wording), Failure Modes and Observability, Open Questions, Evidence. changes confirmed: R3-1
 - editorial: adopted with corrections: R4-1 and D9, the third failure mode is now an undetected video drop: auctions ending within 5 to 6 s can sell (EC1), and the wrong-app gap follows with its claim unchanged (Failure Modes and Observability). To stay at 1,500 words, "Three modes matter" is "Three modes" (Failure Modes and Observability); "Perhaps they're cut off, so" is cut before the silent-owner diagram, whose notes say it (Fan-out); and the database row's con drops "at 5 ms each", which the Problem Statement gives, and says "endlessly" (Alternatives Considered, Auction Owner). The audited text's own changes kept every claim, number, label and qualifier.
+- diagram: embedded (Mermaid, from diagrams/architecture.md); 1,500 of 1,500 words. Edited: Overview, the `*Diagram:` line only.
 
 ## Objection responses
 
