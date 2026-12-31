@@ -173,3 +173,31 @@ Spot-checks:
 Closed: R4-1, R4-2, resolved.
 
 Verdict: revise
+
+## Editorial check 2
+
+12/31/26 · design: `design-doc/whatsapp/design.md`
+
+Summary: E1-1 is closed. The rule round 4 approved is back, word for word: a restored app never answers for a message its backup held unsent, unless a tick shows it the asker's phone key. An app restored twice no longer hands a delivered message to a number's new owner. The price is still stated under the figure: Bob may never get such a message, even on an unchanged phone.
+
+Objections: none.
+
+Spot-checks:
+
+- Encrypting again and both Evidence rows match the approved text | diff with `design.pre-editorial.md` | held
+- Nothing else above the loop's records changed | commit diff | held
+- E1-1, second backup before, during and after the resend | `twice.py`, on copies | held; R4-2's rule fails the first
+- R3-1 and R2-2 stay closed | `p32.py`, `restored_ask.py` | held
+- "No failure" | `protocol.py`, 6,000 new seeds | held; 4 of 2,000 fail without the unsent rule
+- The restored row's totals; 5,752 restores | summed from the runs | held
+- Both scripts, 1,493 words, the figure | run, looked at | held
+
+Closed: E1-1, resolved. R4-2 stays closed: the loss is stated.
+
+Residual risks, added to round 4's four:
+
+- A later backup drops the mark that an earlier one held a message unsent: after a second restore, the new phone gets a delivered message (EC3). Task 5 must keep the mark; only the loop's records say so.
+
+Unaddressed: none.
+
+Verdict: approve-with-risks
