@@ -65,7 +65,47 @@ All assumed:
 
 This RFC defines a cache of 405 machines in three zones that keeps each value on two, except while repairing a loss. Keys hash into 32,768 partitions. Three referees, one per zone, agree on a numbered map that gives each partition a primary and, in another zone, a backup. A library in each caller calls the primary.
 
-*Diagram: libraries; zones with machines, referee, spare; both copies; calls, renewals, map, reports.*
+Partition 7 is an example:
+
+```mermaid
+flowchart TB
+  origins[("Origins")]:::external
+  callers("Callers, each with<br/>our library inside")
+
+  subgraph cache [Cache]
+    refs("Referees ×3<br/>one in each zone"):::referee
+    subgraph za [Zone A]
+      ma[("134 machines + spare<br/>partition 7's primary")]:::leader
+    end
+    subgraph zb [Zone B]
+      mb[("134 machines + spare<br/>partition 7's backup")]:::store
+    end
+    subgraph zc [Zone C]
+      mc[("134 machines + spare<br/>other partitions")]:::store
+    end
+  end
+
+  callers -->|"reads what<br/>is missing"| origins
+  callers <-.->|"reports,<br/>map"| refs
+  callers ==>|"get, store,<br/>delete"| ma
+  callers -->|"get, after<br/>20 ms"| mb
+  refs <-.->|"renewals,<br/>reports, map"| zc
+  refs <-.->|"renewals,<br/>reports, map"| za
+  refs <-.->|"renewals,<br/>reports, map"| zb
+  ma ==>|"changes,<br/>refills"| mb
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef leader fill:#dcfce7,stroke:#16a34a,stroke-width:3px,color:#1e293b
+  classDef referee fill:#ede9fe,stroke:#7c3aed,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style cache fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+  style za fill:#f8fafc,stroke:#94a3b8,color:#475569
+  style zb fill:#f8fafc,stroke:#94a3b8,color:#475569
+  style zc fill:#f8fafc,stroke:#94a3b8,color:#475569
+```
+
+- **Thick arrows:** normal calls, copying; **thin:** misses or silence; **dashed:** control.
 
 The two deep dives are Missing and Hot Keys, which can sink a machine, and Copies and Failover, where losses threaten freshness.
 

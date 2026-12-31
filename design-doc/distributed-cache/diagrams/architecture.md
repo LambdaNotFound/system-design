@@ -43,3 +43,4 @@ flowchart TB
 - **Thick arrows:** the normal path of a call. **Thin arrows:** after 20 ms of silence, or for a missing key. **Dashed arrows:** control: renewals and reports go to the referees, and the map comes back.
 - **Green:** machines that hold values, the primary with a thick outline. **Purple:** referees. **Blue:** the library. **Gray:** outside the design.
 - Partition 7 is an example: each of the 32,768 has its primary and its backup in two of the three zones.
+- The referees are drawn once: each runs on a machine in its zone, which can hand its seat to another. The copies of hot values that callers hold are not drawn.

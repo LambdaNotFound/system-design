@@ -65,7 +65,47 @@ All assumed:
 
 This RFC defines a cache of 405 machines in three zones that keeps each value on two, except while repairing a loss. Keys hash into 32,768 partitions. Three referees, one per zone, agree on a numbered map that gives each partition a primary and, in another zone, a backup. A library in each caller calls the primary.
 
-*Diagram: libraries; zones with machines, referee, spare; both copies; calls, renewals, map, reports.*
+Partition 7 is an example:
+
+```mermaid
+flowchart TB
+  origins[("Origins")]:::external
+  callers("Callers, each with<br/>our library inside")
+
+  subgraph cache [Cache]
+    refs("Referees ×3<br/>one in each zone"):::referee
+    subgraph za [Zone A]
+      ma[("134 machines + spare<br/>partition 7's primary")]:::leader
+    end
+    subgraph zb [Zone B]
+      mb[("134 machines + spare<br/>partition 7's backup")]:::store
+    end
+    subgraph zc [Zone C]
+      mc[("134 machines + spare<br/>other partitions")]:::store
+    end
+  end
+
+  callers -->|"reads what<br/>is missing"| origins
+  callers <-.->|"reports,<br/>map"| refs
+  callers ==>|"get, store,<br/>delete"| ma
+  callers -->|"get, after<br/>20 ms"| mb
+  refs <-.->|"renewals,<br/>reports, map"| zc
+  refs <-.->|"renewals,<br/>reports, map"| za
+  refs <-.->|"renewals,<br/>reports, map"| zb
+  ma ==>|"changes,<br/>refills"| mb
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef leader fill:#dcfce7,stroke:#16a34a,stroke-width:3px,color:#1e293b
+  classDef referee fill:#ede9fe,stroke:#7c3aed,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style cache fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+  style za fill:#f8fafc,stroke:#94a3b8,color:#475569
+  style zb fill:#f8fafc,stroke:#94a3b8,color:#475569
+  style zc fill:#f8fafc,stroke:#94a3b8,color:#475569
+```
+
+- **Thick arrows:** normal calls, copying; **thin:** misses or silence; **dashed:** control.
 
 The two deep dives are Missing and Hot Keys, which can sink a machine, and Copies and Failover, where losses threaten freshness.
 
@@ -360,6 +400,7 @@ Pages and papers were read on 12/30/26 unless a row says otherwise. The simulati
 - R1: responded to round 1, all six objections accepted. R1-1 and R1-2 share one rule (Copies and Failover: `renew`, A lost referee is replaced): two yeses count only if they name the same three referees, and a map gives a silent, leaving or restarting referee's seat to another machine in its zone. It replaces the referee sentence under Planned work and "A referee's seat" in the Appendix. R1-3: Open Question 3. R1-4: an entry sketch (Data model and storage); `change` now compares with the entry. R1-5: Failure Modes and Observability. R1-6: the alternative's crossover and the Appendix's hot key table. Notes from checkpoint 6: N31, taken: Dark time says "just under twice"; reports every 0.1 s stay a way out for the drills. N32, taken as a check: the runs had not slowed the filling, and now do; no value is lost unless a copy gets under about 5 Mbit/s, which is in Evidence. To make room, without changing a rule: "A copy goes only when another is full" and Planned work are now in `move`, with the old primary's handover, the silent newcomer and the even deal in the Appendix's Moves; the pause between retries is in Callers also; the cap on `not_found` past 3 s is only in Open Question 1; two API sentences that repeated FR1 and NFR5, the Overview's sentence on late machines and 0.1 s as the hot key's window are cut. Also edited: Estimates (wording), Missing and Hot Keys (wording), Removing late machines too (wording), Work Breakdown (referee seats in Task 1). Evidence: rows on seats, a dead referee, N32, the crossover and the third copy added; four corrected. No requirement conflicts. The API's calls, both request flows and both sequence diagrams are unchanged; the entry was never shown before, so: changes confirmed: R1-4
 - R2: responded to round 2, all three objections accepted. R2-1: a referee's seat moves for silence only when both others find it silent (Copies and Failover: A lost referee is replaced). R2-2: the exception to FR4 and NFR4's 2% is stated (Failure Modes: A referee is lost). R2-3, with N33: the entry's mark also covers values that were dropped or ran out (Data model and storage). N34, taken: one sentence in the Evidence row on seat moves. N35, left: it narrows the window but doesn't close it, so R2-2's exception would stay and the design would gain a rule. To make room, with no rule changed: words trimmed in Background, Estimates, Data model, Callers hold hot values, `move`, the lease's lead-in, Removing late machines, Open Questions 2 and 3, and Failure Modes, where "Losing two silences every copy" is cut, since a second loss is under Out of Scope. Evidence: a row on dropped and expired values from a new run of `copy`; the rows on overtaking changes, seat moves, a dead referee, a loss during a seat move, and `copy`'s limits edited. No requirement conflicts. The API, both request flows and both sequence diagrams are unchanged. The entry keeps its fields, but a backup now also keeps a mark for a dropped or expired value: changes confirmed: R2-3
 - editorial: adopted with corrections: R3-1, "live referees" becomes "referee yeses each machine gets" (Failure Modes and Observability, metrics). Nothing else differs from the audited text, whose meaning held. 1,494 words of 1,500; the Appendix 299 of 300
+- diagram: embedded (Mermaid, from diagrams/architecture.md). 1,498 words of 1,500
 
 ## Objection responses
 
