@@ -32,3 +32,37 @@ Spot-checks:
 - SET rates; 2 ms target; 1 s resend; blank policy | the four cited pages | held
 
 Verdict: revise
+
+## Round 2
+
+12/31/26 · design-doc/rate-limiter/design.md
+
+Summary: Round 1's three breaks are fixed: spread floods, repeated stalls and clock differences. One promise still fails: when a zone's five machines all turn somewhat slow, none moves and the API stays too slow.
+
+Derivation, carried; the amendment adds the last line:
+
+- A bucket charged only by passes; refusals only on proof (FR1).
+- One shard checks all rules; asks are bounded per client (EC1).
+- Takeover inside 10 s (EC2); good rules outlive their store (EC3).
+- A wait covers every rule the request matches (FR5).
+
+Objections:
+
+- R2-1 | blocking | EC2, NFR2, missed in round 1 and critical: the 10% line is sized for one machine. A slow zone's five, each 8% late, make 2.7% of requests late against 1%, and nothing moves. | A takeover line that also holds for a slow zone.
+- R2-2 | should-fix | Over 23 µs an ask, a flooded machine passes 100% (EC1). The cited 13 µs is one bare SET; an ask updates four counts and an answer. "Whatever the machines" is also wrong. | Size with margin, state the 23 µs, correct the fallback.
+- R2-3 | should-fix | FR4: "35 s, or up to 55" omits what Evidence shows: an overlapping deploy stops 2% to 42% of good changes, and an undo refused during another trial takes 85 s. | Name both, and what the operator does.
+- R2-4 | should-fix | Reopens R1-5: the trial is back, but the RFC names no failure only it catches, nor why checking, then sending to all in 10 s, loses. | A kill reason for that rival.
+- R2-5 | should-fix | NFR3: planned restarts, a new function or added machines also zero counts, with no failure to excuse it: 100 an hour becomes 200. | Say how planned work keeps counts, or an Open Question.
+- R2-6 | nit | "Still gets N per V" ignores pauses: beside a 400,000/s flood, a 1/s rule asked 1.05 times a second passes 0.24 N, within EC4 only by its exception. | Qualify it.
+
+Spot-checks:
+
+- Scripts, length, requirement rows, diagrams | run and viewed | held
+- 10,100 asks/s at most | own simulation, 10,014 | held
+- Flood starts hold at 5 µs | own simulation | held
+- More machines don't help at 10 µs | same, others' load halved: 0 of 80 broke | failed (R2-2)
+- A slow zone moves | own simulation, 4% to 9% late: never | failed (R2-1)
+- Votes, retry, no delay | Valkey specification, source | held
+- SET rates, estimates | benchmark page, recomputed | held
+
+Verdict: revise
