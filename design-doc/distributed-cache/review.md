@@ -76,3 +76,50 @@ Risks that will remain:
 - Over 1% of cross-zone reads take 2 ms or more: 600 machines, so measure before buying any. Over 30%, misses alone break NFR1.
 
 Verdict: revise
+
+## Round 3
+
+12/31/26 · design.md
+
+Summary: The design passes. All three round 2 objections are closed, round 1's stay closed, and nothing blocking is open.
+
+- A cut between two zones no longer moves a referee's seat, so both zones' copies keep their leases.
+- A backup now remembers dropped and expired values too, so a late refill can't bring an old one back.
+- Still unmeasured: the time to spread a map, and the delay between zones.
+
+Derivation, carried from round 2; the brief is unchanged since:
+
+- A change is confirmed once every copy that may answer has it or has lost that right (NFR3).
+- The right is a lease under 1 s from a majority no zone holds alone, during any repair of that majority too (EC3).
+- Values live in two zones (NFR2).
+- One owner per key orders changes and issues fetch permits that any change voids (FR3, EC4).
+- Hot values spread under the same lease (EC1).
+
+Closed: R2-1 to R2-3, resolved.
+
+Objections:
+
+- R3-1 | nit | A referee that still talks to the other two but no longer answers cache machines keeps its seat under the new wording. A zone lost later leaves copies one yes, silencing the cache (NFR4). | "Live referees" counts the yeses copies receive.
+
+Spot-checks:
+
+- Both others must find a referee silent | own enumeration of an A-B cut, either leader | held; if leader B judges alone, zone A falls silent
+- Backups keep numbers of dropped and expired values | own model, 200,000 runs | held; with deletes alone marked, old values returned
+- 0.6 s of silence; 2,260 numbers a machine; 1.93 times normal reads; 4% of calls | recomputed | held
+- PacificA's leases, versioned map and resigning primaries | paper, sections 2.1 to 2.3 | held
+- Memcache tokens; Redis's sampled eviction | paper, section 3.2.1; page read | held
+- FR, NFR and EC rows match the brief and its amendments | compared by script | held
+- `copy`, `fleet`, `seat`, `hot` | not in the repository | unchecked
+
+Residual risks:
+
+- Committing and spreading a map takes over 1.2 s: a lost zone then passes twice normal reads (NFR2).
+- Over 1% of cross-zone reads take 2 ms or more: 600 machines, not 402. Measure first.
+- A machine is lost in the milliseconds of a planned seat move: every copy can be silent for 0.6 s, against FR4 and NFR4. The user hasn't approved this exception.
+- A value near 1 MB is read over about 1,300 times a second: a healthy machine goes every 10 minutes until an operator acts.
+
+Unaddressed:
+
+- R3-1
+
+Verdict: approve-with-risks
