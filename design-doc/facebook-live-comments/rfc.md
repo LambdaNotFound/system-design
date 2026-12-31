@@ -70,7 +70,42 @@ Inputs are assumed.
 
 This RFC defines live comments: one server per live broadcast, its owner, numbers comments, chooses the shared ones and records both before others see them; a phone that can't prove it knows recent removals hides everything. It assumes fast commits in a flood and rare 10 s losses of contact.
 
-*Diagram: phones, gateways, comment servers, CockroachDB, page servers, classifier, graph; posts up, choices and removals down, echoes dashed.*
+Owners decide, gateways deliver:
+
+```mermaid
+flowchart TB
+  phones(["Phones"]):::external
+  graph_(["Friend and block graph"]):::external
+  classifier(["Classifier"]):::external
+  outside(["Moderation, video"]):::external
+
+  subgraph region [Region]
+    gateways("Gateways ×600")
+    owners("Comment servers ×30<br/>one owns each broadcast")
+    pages("Page servers ×12")
+    store[("CockroachDB, 72 machines<br/>comments, picks,<br/>owners, beats")]:::store
+  end
+
+  phones <==>|posts up, comments down| gateways
+  phones <-.->|echo every 2 s| gateways
+  gateways -->|pages, ended broadcasts| pages
+  gateways <==>|posts up, rounds down| owners
+  gateways <-.->|echo every second| owners
+  graph_ -->|block lists| gateways
+  graph_ -->|friends, new blocks| owners
+  classifier <-->|scores for text| owners
+  outside -->|removals, start, end| owners
+  pages -->|reads, late removals| store
+  owners ==>|rounds, beats| store
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** ours; **green:** store; **gray:** external.
+- **Thick:** comments, choices, removals; **dashed:** echoes.
 
 Deep dives: Broadcast Loop (order under floods and crashes) and Taking Back (NFR3 with machines cut off).
 

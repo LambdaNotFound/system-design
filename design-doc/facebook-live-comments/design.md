@@ -70,7 +70,42 @@ Inputs are assumed.
 
 This RFC defines live comments: one server per live broadcast, its owner, numbers comments, chooses the shared ones and records both before others see them; a phone that can't prove it knows recent removals hides everything. It assumes fast commits in a flood and rare 10 s losses of contact.
 
-*Diagram: phones, gateways, comment servers, CockroachDB, page servers, classifier, graph; posts up, choices and removals down, echoes dashed.*
+Owners decide, gateways deliver:
+
+```mermaid
+flowchart TB
+  phones(["Phones"]):::external
+  graph_(["Friend and block graph"]):::external
+  classifier(["Classifier"]):::external
+  outside(["Moderation, video"]):::external
+
+  subgraph region [Region]
+    gateways("Gateways ×600")
+    owners("Comment servers ×30<br/>one owns each broadcast")
+    pages("Page servers ×12")
+    store[("CockroachDB, 72 machines<br/>comments, picks,<br/>owners, beats")]:::store
+  end
+
+  phones <==>|posts up, comments down| gateways
+  phones <-.->|echo every 2 s| gateways
+  gateways -->|pages, ended broadcasts| pages
+  gateways <==>|posts up, rounds down| owners
+  gateways <-.->|echo every second| owners
+  graph_ -->|block lists| gateways
+  graph_ -->|friends, new blocks| owners
+  classifier <-->|scores for text| owners
+  outside -->|removals, start, end| owners
+  pages -->|reads, late removals| store
+  owners ==>|rounds, beats| store
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** ours; **green:** store; **gray:** external.
+- **Thick:** comments, choices, removals; **dashed:** echoes.
 
 Deep dives: Broadcast Loop (order under floods and crashes) and Taking Back (NFR3 with machines cut off).
 
@@ -524,6 +559,7 @@ The network here blocks most hosts, so pages outside `raw.githubusercontent.com`
 - R4: answered both objections, both accepted; no component or mechanism added, no stored data changed; EC1 carried from the second Amendment 12/31/26 verbatim, within `loop.md` D6's limits. (1) One capacity everywhere: 576,000 rows/s, 384,000 with a zone gone. A flood that loses a zone is whole again after at most 39.8 s, inside EC1's 45, and Failure Modes says 40. (2) A returning post past a rate gets no answer instead of `BUSY`, so its phone sends it again, as it already does every time it gets none; the gateway's 500/s stands, new posts first; `TOO_SOON` and the 80,000/s now apply to new posts only, and resends count by the minute. Computed again with the slower return, a machine's loss holds up confirmations for at most 16.6 s, not 14.6, inside 20, and Failure Modes says 17. A flood's picks after a store machine's loss are 12 s, not 11, now that the 71 machines left are modelled. To stay at 1,500 words, the pages' shared read moved to the Appendix (D2 (d)), whose line on rereading the feed went, since Evidence holds it, and Gateways lost a sentence its diagram repeats. Edited: Edge Cases (EC1), API, Data model and storage (one word), Gateways, Broadcast Loop (two diagrams' rules, the takeover diagram, wording), Page servers, Failure Modes and Observability, Open Questions (4), Work Breakdown (Task 3), Appendix, Evidence. changes confirmed: R4-2
 - C6: put in the two wordings D7 asks for; no conflict with a requirement, no component, mechanism, stored data or flow changed. Broadcast Loop's Cons say that a changed phone can land 30 posts at once, and Open Question 4 that a store 12% slower than assumed breaks EC1. The model run again at 12% agrees: a zone's loss passes 45 s, a machine's stays inside 20. Trimmed to stay at 1,500 words: Question 4's wording ("unmeasured speeds", "Remedies"); in Broadcast Loop, that beats are led from three zones, which the data model says, and the word "first" before "then"; in Page servers, that the last round clears the owner, which the loop's diagram and the data model say. Edited: Broadcast Loop (Cons, wording), Page servers (wording), Open Questions (4), Evidence.
 - editorial: adopted with corrections: R5-1, in `loop.md` D8's words: the edge to "No answer" now reads "any post, past 30 in its author's last minute" (Broadcast Loop, first diagram), and `post` says "A resend sent too fast, or any post past 30 in a minute, gets no answer" (API). For the eight words that adds, to stay at 1,500: "positions 50n to 50n + 49" is "50 positions from 50n" (API, `page`); "Batches overlap: EC1 holds while none exceeds 1.6 s" is "EC1 holds while no batch exceeds 1.6 s", the overlap being in the diagram above it (Broadcast Loop); "Takeovers skip ended ones." is cut, since the data model says an ended broadcast has no owner (Page servers); "Five modes matter:" is "Five modes:" (Failure Modes and Observability). The rewrite's own eight changes kept the meaning. Also edited: Evidence, the rows on refusing and on flooding.
+- diagram: embedded (Mermaid, from diagrams/architecture.md), 1,500 of 1,500 words.
 
 ## Objection responses
 
