@@ -73,3 +73,13 @@ EC5 now reads:
 | EC5 | One machine or zone answers badly: if a fifth of both other zones' reads or changes fail for 1.5 s, it is failing (NFR4); otherwise 99% of its keys' values arrive within 25 ms, as an exception to NFR1, until an operator acts (assumed). |
 
 Why: the first amendment left out how long the calls have to fail. Example: a machine stops for 1 second, runs for 0.3, and stops again, so about 70% of its calls fail. By the old row it had to go within 10 seconds; the design leaves it, because it is never bad for 1.5 seconds on end. Now its values arrive in about 22 ms during a pause, and a change to its keys fails about 2 times in 3 and gets through when repeated, until an operator takes it out.
+
+## Amendment 12/31/26, third (after approval)
+
+Made at the user's instruction, after the design was approved. The persona had accepted this exception at design checkpoint 7 and left the rows as they were, so that no wording would excuse an outage at every loss during planned work. The user chose to record it, and the last sentence below keeps that limit.
+
+No row's words change. This is how FR4 and NFR4 read:
+
+If a machine or zone is lost in the few milliseconds, about one round trip between zones (assumed), in which planned work on another machine moves a control role off that machine, calls on every key may be "unavailable" for at most 0.6 seconds (assumed), as an exception to FR4 and to NFR4's 2%. NFR2 and NFR3 still hold in that time. A loss at any other moment of planned work, however long the work takes, gets no exception.
+
+Why: the approved design has this gap, and its RFC states it, but by the letter it broke FR4. Closing it would take one more rule for a window of milliseconds. Example: an operator restarts a machine that holds a control role, and another machine dies in the same few milliseconds. Callers get "unavailable" for up to 0.6 seconds and then go on; no old value is returned, and origins get about 1.07 times their normal reads.
