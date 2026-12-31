@@ -144,3 +144,24 @@ Residual risks:
 Unaddressed: R4-1, R4-2.
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+12/31/26 · design-doc/news-feed/design.md
+
+Summary: Both nits left at approval are resolved, and Page Load still means what round 4 approved. The text now says that deleting a post someone else already deleted still updates the second person's row, so they too stop seeing it at once. Step 4 now says a page fails when its delete check gets no answer. The sentence cut from Unfinished deletes loses nothing.
+
+Objections: none.
+
+Closed: R4-1, R4-2, both resolved.
+
+Spot-checks:
+
+- R4-1: the stamp on an already deleted post | Deletes, against Publishing's diagram and the Evidence table | held
+- "Even a Page's" keeps the sense of "for a Page too" | own posts stamp `own_changed_at`, a Page's `page_deleted_at` | held
+- R4-2: no answer at step 4 is `503` | Page Load's first diagram, rendered and viewed | held
+- The cut rule survives for marked posts | step 6, "missing or deleting", ends in `503` | held
+- Only the three named edits differ from the audited rewrite above the marker | diff | held
+- Requirement rows verbatim; both scripts, no errors; 1,485 words, Appendix 299 | run | held
+
+Verdict: approve
