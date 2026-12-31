@@ -110,3 +110,39 @@ Spot-checks:
 - Rows verbatim, 1,497 words, both scripts | run | held
 
 Verdict: revise
+
+## Round 4
+
+12/31/26 · design-doc/facebook-live-comments/design.md
+
+Summary: All round 3 objections are closed, and nothing blocking is open. The biggest broadcast is now protected from a flood's backlog, and a phone that joins around the end keeps no removed comment. Two gaps come from amending EC1. A zone lost early in a flood is back in time only if the smaller store is as fast as the whole one, against the design's own sizing. And posts returning after a dead server can be refused, where EC1 allows only delay.
+
+Derivation (carried forward; the last line is new, forced by EC1's amendment):
+
+- Confirmed means a two-zone write; a flood must spread over partitions, yet keep FR4's order.
+- One picker per broadcast records its picks, so failover changes nothing.
+- Fan-out is one stream per gateway; friends route by the author's list.
+- A phone's freshness must prove the whole chain to the store (EC2).
+- A lost zone's viewers must bring their block lists with them.
+- A flood that loses a machine or zone must clear its backlog within 15 or 30 seconds, so the smaller store needs spare room.
+
+Closed: R3-1, R3-2, R3-3, all resolved.
+
+Objections:
+
+R4-1 | should-fix | "Inside EC1's 30" models 48 machines at 576,000 rows/s; the sizing says 384,000. Then a zone lost at a burst's start delays confirmations 32 to 39 s, and Failure Modes says 11. | Use one capacity, then fix the size, or state the miss and a flood's zone figure.
+R4-2 | should-fix | When a flood's server dies, 560,000 posts return through 600 gateways: 933 each, against 500/s, "else BUSY". Returning within a second, half are refused; EC1 allows delay, not refusal. | Hold or retry posts within EC1's load instead of refusing them.
+
+Spot-checks:
+
+- 14.6 s for a machine | author's model rerun: 11.6 to 14.6 | held
+- 23.1 s for a zone | same model: 23.1 at 576,000; 39 at 384,000; own ideal sum 32 | failed, R4-1
+- 98% busy with a zone lost | recomputed | held
+- Posts return at up to 300,000/s | recomputed against the `BUSY` limit | failed, R4-2
+- Joins around the end keep no removed comment | author's model rerun: 0 of 20,000, 2,982 without the notice | held
+- First class bounded by NFR1's rate | recomputed, 204,000 of 384,000 | held
+- Three priorities, set per session or transaction | CockroachDB docs | held
+- Stalls of 2 to 7 s | `config.go` | held
+- EC1 as amended, other rows verbatim, 1,499 words, both scripts | run | held
+
+Verdict: revise
