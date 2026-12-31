@@ -441,3 +441,50 @@ Answer: "Yes, two." (12/31/26)
 
 > - **A zone loss outruns the join rate.** 6.7 million viewers returning in the 20 seconds left after noticing is 333,000 a second, each needing a block list. At 100,000 a second it takes 67. Hence LLD2's 350,000, a real demand on another team. If they refuse, we must keep copies of connected viewers' lists in a second zone.
 > - **The 90 days** from 2.8 were in no row; now in NFR3.
+
+## Sweep
+
+### C8 to C15
+Question: Eight clashes and gaps from the reader test, each with options and a recommendation: EC4's wait against FR2 and NFR2 (C8), EC2 against FR1 to FR3 (C9), what "so far" counts from (C10), a new block and what is on screen (C11), a page opened while live (C12), whose viewers NFR4 means (C13), what LLD2 asks of the graph (C14), scores in a burst (C15); then six wordings, and the full wording of every changed row.
+Asked: 12/31/26
+Answer: in the staff engineer's words, below. (12/31/26)
+
+> **C8** Yes. The broadcaster's and friends' never wait.
+>
+> **C9** Hide everything, the viewer's own too, since it may have been removed. The row names its exceptions, FR4 included.
+>
+> **C10** Yes.
+>
+> **C11** Name it in FR2.
+>
+> **C12** Yes, as you recommend.
+>
+> **C13** Both.
+>
+> **C14** I withdraw the 350,000. Another team shouldn't size for our worst 20 seconds when the lists were in our hands moments before. The row states the normal load; the design must bring 6.7 million back without reloading every list. The cost: we hold copies, and must check them for changes. EC3 now follows whose list we hold.
+>
+> **C15** Leave the row, but it matters in the design. Send 110,000 a second to a classifier sized for 40,000, and after 30 seconds it is 70,000 × 30 / 40,000 = 52 seconds behind, for every broadcast. The design must send it only what it can take.
+>
+> **Wordings**
+> - Sliding window: yes.
+> - Friends' 10 on top: yes, and no comment shows twice.
+> - Late score counts: yes, while it competes.
+> - Unscored: may be picked from 3 to 4 seconds after confirmation. All competing now ends at 4, not 3.1's 3, which leaves 1 second for delivery.
+> - Blocked ones aren't replaced: yes. Someone who blocks many sees fewer.
+> - Sign-in: needed. Signed-out viewers get the video without comments. Add "comments for signed-out viewers" to Out of scope.
+>
+> | ID | Wording |
+> | --- | --- |
+> | FR2 | A signed-in viewer sees every comment, in one order, while at most 30 arrive in any 10 seconds; beyond that, a label says some are left out, and they see 30 per 10 seconds that everyone shares (the broadcaster's first, then by a given score) plus up to 10 more of their friends'; from 10 seconds after either of two people blocks the other, neither is shown or loads the other's comments, which aren't replaced, though those already on screen stay until the next load. |
+> | FR5 | A comment's author, the broadcaster or moderation can remove it, and the latter two can remove every comment of one person's confirmed so far on the broadcast, bar them from commenting on it again, which they are told, or both; what is removed is gone from every screen for good, its author's included, except that a page open when something is removed after the broadcast keeps it until its next load. |
+> | NFR3 | **Taking back.** A removal confirmed during the broadcast leaves 99% of connected screens within 2 seconds and every screen within 10, older pages included, through any failure; pages read after any removal never hold what it removed, whose text is kept 90 days for moderators only (assumed). |
+> | NFR4 | **Surviving a failure.** Losing a machine or a zone loses no confirmed comment, removal or bar, and 99% of the viewers connected through it, or watching a broadcast it handled, see live comments, and can post and remove, within 10 seconds, or 30 for a zone, as an exception to the speeds in NFR2 and NFR5 and to NFR3's 2 seconds (assumed). |
+> | EC2 | A phone can't be sure it knows every removal confirmed over 10 seconds ago, because it or its server is cut off: during the broadcast it hides every comment, the viewer's own included, until it can, as an exception to FR1, FR2, FR3 and FR4. |
+> | EC3 | The friend and block graph is down: people whose block list the system still holds see comments by it, but no friends' beyond the shared ones, and everyone else sees none until their list loads, but can post, as an exception to FR2, FR3, FR4 and NFR4. |
+> | EC4 | Some must be left out and a comment competing by score has none: it waits 3 seconds for one, then for 1 more may be shown only if scored ones run out, so the selection goes on when scores stop (assumed). |
+> | LLD2 | Video delivery, sign-in, the friend and block graph and the abuse classifier are existing services: each second the graph answers 100,000 block lists, both directions, and 40,000 friend lists, and it reports a new block within 5 seconds, while the classifier keeps up with NFR1, scores comments and can call this system's removal (assumed). |
+>
+> I read the doc once more. With these rows and the Out of scope addition pasted unchanged, I'd sign it. I would still doubt three things:
+> - the comment rates, which are guesses
+> - hiding everything after 10 seconds on poor mobile networks
+> - the graph's 5 seconds for a new block, which nobody has promised

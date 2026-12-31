@@ -8,6 +8,8 @@ Exit check: 12/31/26, not offered
 Covered: 12/31/26
 Decomposed: 12/31/26
 Reader test: 12/31/26
+Swept: 12/31/26
+Humanized: 12/31/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/31/26: "Now use the same setup, let's use subagents to design Facebook live comments". The setup is that of 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -43,6 +45,8 @@ Left to the design, by the answer that says so:
 - new friendships count from the next join (2.10)
 - a phone that comes back asks whether its own unchosen comments were removed (2.10, 3.6)
 - joining and returning don't bring friends' comments beyond the shared 100 (3.6)
+- a zone's viewers come back without reloading every block list: the system holds copies, and checks them for changes (C14)
+- the classifier gets only what it can take: 30 seconds of 110,000 a second leaves one sized for 40,000 52 seconds behind, for every broadcast (C15)
 - a bar takes effect before the removal asked for with it (3.5)
 
 ## Evidence
@@ -80,7 +84,7 @@ This environment's network blocks most hosts. The persona read [1], [2] and [7] 
 | --- | --- | --- |
 | May unscored comments reach 8 million screens when the classifier is down (1.13, EC4)? | the staff engineer | yes, after 3 seconds and behind scored ones; if not, only the broadcaster's show until scores return |
 | Will viewers on poor networks accept comments that vanish after 10 seconds without contact (2.6, EC2)? | the staff engineer | yes, assumed; if not, FR5 can only promise connected screens |
-| Will the graph's team serve 350,000 block lists a second (3.10, LLD2)? | the staff engineer | yes, assumed; if not, connected viewers' lists are copied to a second zone |
+| Does the graph report a block within 5 seconds (C14, LLD2)? | the staff engineer | yes, assumed; if not, FR2's 10 seconds after a block grow by the difference |
 
 ## Decomposition
 
@@ -103,5 +107,15 @@ This environment's network blocks most hosts. The persona read [1], [2] and [7] 
 | C5 | FR2, EC1, EC3 | Friends' comments left out in a burst or a graph outage |  | named in both (3.4) | 12/31/26 |
 | C6 | NFR4, NFR2, NFR5, NFR3 | A failure breaks the speeds and the 2 seconds |  | named in NFR4 (3.8) | 12/31/26 |
 | C7 | NFR4, NFR2 | A zone loss needs 333,000 joins a second, NFR2 has 100,000 |  | the graph must answer 350,000 lists a second, LLD2 (3.10) | 12/31/26 |
+| C8 | EC4, FR2, NFR2 | Every unscored comment waits 3 seconds, the broadcaster's and friends' too |  | only those competing by score wait | 12/31/26 |
+| C9 | EC2, FR1 to FR4 | Hiding everything breaks four rows | name them; keep the viewer's own on screen | named; the viewer's own hides too, since it may have been removed | 12/31/26 |
+| C10 | FR5 | "Written so far" has three readings |  | confirmed so far | 12/31/26 |
+| C11 | FR2, FR4 | After a block, comments already on screen stay while pages hide them |  | named in FR2 | 12/31/26 |
+| C12 | NFR3, FR5 | Does an older page opened while live follow the 10 seconds |  | yes, for removals confirmed during the broadcast | 12/31/26 |
+| C13 | NFR4 | "Its viewers": connected through it, or watching a broadcast it handled |  | both | 12/31/26 |
+| C14 | LLD2, NFR4 | 350,000 block lists a second asked of another team for one bad half minute, and no friend lists | impose it; or state the normal load and leave a zone loss to the design | 100,000 block lists and 40,000 friend lists; the design brings viewers back without reloading every list; this withdraws 3.10's number | 12/31/26 |
+| C15 | LLD2, EC1 | The classifier keeps up with NFR1, not with a burst |  | left as it is; the design sends it only what it can take | 12/31/26 |
 
 ## Humanizer
+
+12/31/26, by the lead, with no humanizer skill in the session. The rows are the staff engineer's final wording, pasted unchanged; the Problem Statement was read again and not changed.
