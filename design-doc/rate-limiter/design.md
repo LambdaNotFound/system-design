@@ -58,14 +58,14 @@ One client can add 400,000 requests a second to a peak of 500,000. If servers co
 All assumed.
 
 - **Asks.** An ask, one message, covers a request's three rules: 500,000/s (NFR1) need 10 machines at 50,000/s; 15 take 33,300/s each. Standbys make it 30.
-- **Memory.** 10 million × 300 B = 3 GB: asks set the machine count.
+- **Memory.** 10 million × 4 rows × 100 B = 4 GB: asks set the machine count.
 - **Time.** A round trip between zones is 2 ms, 4 behind another ask (NFR2); a second ask at 8 ms returns by 12.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC adds a limiter to each gateway server. It asks one in-memory count per client and, unanswered after 20 ms, uses its own. A second failure can let a client over its limit (NFR5); NFR2 and EC1 rest on unmeasured times.
+This RFC adds a limiter to each gateway server. It asks one in-memory count per client and, unanswered after 20 ms, uses its own. A second failure can let a client over its limit (NFR5); a rule whose fault shows late can crash every server; NFR2 and EC1 rest on unmeasured times.
 
 *Diagram: clients; gateway servers, limiter inside; 15 count machines, standbys and watchers in other zones; rules service, Postgres; rule sets sent through count machines.*
 
@@ -78,13 +78,13 @@ Callers see `429`, `Retry-After` and `{"rule", "limit", "window_s"}`, so ids are
 - `PUT /v1/rules/{id}`: the rule, its named clients' Ns, and `base`, the version edited (none to create); returns `version`. `400`: can't be applied, and why; `403`: the fixed rule; `409`: stale `base`, or a changed `kind` or `endpoint`.
 - `DELETE /v1/rules/{id}?base=`: `204`, even if gone; `403` and `409` as above.
 - `GET /v1/rules?after=`: each rule's last saved text, version and `state`; 100 a page.
-- `GET /v1/changes?before=`: every edit, newest first: who, what, and `state`: `trying` (servers missing, and why), `in_force` or `replaced`.
+- `GET /v1/changes?before=`: every edit, newest first: who, what, and `state`: `trying` (servers missing, or why stopped), `in_force` or `replaced`.
 
 Repeating a rule's latest edit, same `base`, returns its first answer.
 
 ### Data model and storage
 
-Requests update one client's counts; servers read every rule.
+Requests update one client's counts; servers read all rules.
 
 ```mermaid
 erDiagram
@@ -112,6 +112,7 @@ erDiagram
         int window_s
         enum mode "enforce or watch"
         int version "in the order saved"
+        int in_force "the version that starting servers get"
     }
     NAMED_LIMIT {
         string rule_id PK
@@ -126,7 +127,8 @@ erDiagram
         string who
         time at
         enum state "trying, in_force or replaced"
-        string reason "servers missing, and why"
+        string given_to "a few processes, all then running, or none: stopped"
+        string reason "servers missing, or why it was stopped"
     }
     RULE ||--o{ NAMED_LIMIT : "other Ns"
     RULE ||--o{ RULE_CHANGE : "history"
@@ -137,7 +139,7 @@ Counts and answers live in Valkey, an in-memory key-value store (NFR2). The clie
 
 ### Client Identity
 
-The gateway's checked caller: user, else third-party account, else IPv4 address or IPv6 /64 block (FR2). People behind one IPv4 address share its limit; a many-user app has no total.
+The gateway's checked caller (FR2); an IPv6 block is a /64. People behind one IPv4 address share its limit; a many-user app has no total.
 
 ### Gateway Check
 
@@ -171,7 +173,7 @@ sequenceDiagram
 
 The own count, a bucket of N started by the first lost answer, refuses no good client but lets each server pass N (NFR4).
 
-**A flood can't overload its machine (EC1).** A refusal closes its rule on that server until a unit frees, or for ten units, 100 ms at least, while there is proof that the client is over the fixed rule: 1,000 of its requests, refused or not, arrived in the last second. Only 1,000 units a second can pass, so however many endpoints are flooded, retries stay near ten times that: at most 10,100 asks/s in simulation, 87% of a machine with the other 33,300.
+**A flood can't overload its machine (EC1).** A refusal closes its rule on that server until a unit frees, or for ten units, 100 ms at least, while there is proof that the client is over the fixed rule: 1,000 of its requests, refused or not, arrived in the last second; the 429 names that rule. Only 1,000 units a second can pass, so however many endpoints are flooded, retries stay near ten times that: at most 10,100 asks/s in simulation, 87% of a machine with the other 33,300.
 
 **Every wait covers every rule (FR5).** The shared count knows the exact wait. Other refusals tell at least the longest W/N of the request's rules, by when each has freed a unit. Proof lasts under a second, so no pause outlasts a wait.
 
@@ -188,11 +190,11 @@ enum Decision { Pass { would_refuse: Vec<RuleId> }, Refuse(Vec<Refusal>) }
 
 **No good client is refused.** `used` never exceeds N, so a refusal means at least N passed within V. Asks over 20 ms old are dropped, so those N arrived within W, and this request makes more. No two clocks need agree: a server reads its machine's clock from replies as if they took no time, so errors only drop asks early, and a machine that took over, restarted or saw its clock step back counts from zero. The other 5 ms and 0.1% cover slow clocks.
 
-**Two rule versions at once.** Servers mix them for 5 s. A count judges by the newest it has seen, so it is carried over once (NFR3): a lower N scales `used` down, a higher one keeps it, a new window starts from zero.
+**Two rule versions at once.** Servers mix them for 40 s. A count judges by the newest it has seen, so it is carried over once (NFR3): a lower N scales `used` down, a higher one keeps it, a new window starts from zero. A stopped text would stay in busy clients' counts, so the old one returns ranked above it.
 
 ### Count Takeover
 
-Each machine has a standby in another zone, where a watcher judges the machine by servers' waits (EC2):
+Each machine has a standby in another zone, where a watcher judges it by servers' waits (EC2):
 
 ```mermaid
 sequenceDiagram
@@ -202,7 +204,8 @@ sequenceDiagram
     participant P as Other primaries
     participant A as Old primary
     G->>W: every second: share of asks to the old primary unanswered after 5 ms, and after 20 ms
-    Note over W: 10% late or 0.2% unanswered, seen from two zones,<br/>in any 3 s of the past hour as primary:<br/>a dead machine is noticed by 4 s.<br/>Seen from one zone, it is a slow link: alert only (NFR5)
+    Note over W: 10% late or 0.2% unanswered, seen from two zones,<br/>in any 3 s of the past hour as primary,<br/>so repeated stalls count: a dead machine is noticed by 4 s.<br/>Seen from one zone, it is a slow link: alert only (NFR5)
+    Note over W: one machine alone breaks NFR2 at<br/>1% ÷ its 6.7% of requests = 15% late, and NFR3,<br/>in simulation, at 0.5% unanswered
     W->>B: take over
     B->>P: ask for votes
     Note over B,P: a primary votes once a round,<br/>and a lost round costs 4 s,<br/>so a dead zone's five<br/>standbys ask 0.2 s apart
@@ -211,8 +214,6 @@ sequenceDiagram
     Note over B: counts restart from zero:<br/>one fresh allowance per client
     A->>B: returns as the standby, so no client has two counts
 ```
-
-One machine breaks NFR2 at 1% ÷ its 6.7% of requests = 15% late, and NFR3, in simulation, at 0.5% unanswered. The hour catches repeated stalls: at 2 s in every 20, the second moves the machine.
 
 ### Rule Delivery
 
@@ -229,16 +230,23 @@ sequenceDiagram
     else it works
         R->>R: save change 42 as trying, in Postgres
         R-->>O: 200, version 42
-        R->>M: publish 42 beside the rule's text in force,<br/>and again after a restart
-        G->>M: poll every 5 s, with the versions in use
-        M-->>G: the rule's text 42, and the one in force
-        G->>G: apply 42 and reopen the rule, or keep the old text
-        M-->>R: versions in use, and errors
-        R->>R: every server uses 42: mark it in_force
+        R->>M: publish 42 for a few gateway processes,<br/>the same few for all changes then trying,<br/>and again after a restart
+        G->>M: poll every 5 s, also while Postgres is down (EC3),<br/>with process id and versions in use,<br/>and a goodbye before a planned shutdown
+        M-->>G: 42 for the few, the text in force for others
+        M-->>R: versions in use, and which servers<br/>couldn't apply 42 and kept the old text
+        alt each of the few still reporting has used 42 for 10 s
+            R->>M: 42 for every process now running
+            R->>R: once all still reporting use 42, mark it in_force,<br/>so starting servers get it too
+        else at any step, one can't apply 42, or is silent for 10 s<br/>while others in its zone report (NFR5)
+            R->>M: the old text for all, ranked above 42<br/>and below any later edit
+            R->>R: 42 stays trying, with the reason,<br/>until the operator saves an edit
+        end
     end
 ```
 
-A change takes 10 s (FR4). A server that can't apply a text, or crashed on it, uses that rule's text in force, so one bad rule blocks no other, and starting servers read both from count machines (EC3). No live server tries a rule first: it is five checked fields, with nothing to run.
+**A rule that crashes servers stops at a few (EC3):** one process per zone and gateway build, three to six. A restarted server is a new process, so it gets the text in force.
+
+A change takes 40 s (FR4); sent to all at once it would take 10, but could crash all 100. Ten seconds of traffic can miss a fault.
 
 ## Alternatives Considered
 
@@ -267,9 +275,9 @@ A change takes 10 s (FR4). A server that can't apply a text, or crashed on it, u
 
 Five failure modes matter:
 
-- **A count machine or zone dies or slows.** Each server allows N until takeover. Another failure before the standby is back needs an operator. Alert on late asks.
+- **A count machine or zone dies or slows.** Until the standby is back, another failure needs an operator. Blips on all machines restart every count (NFR5). Alert on late asks.
 - **Servers count alone.** Every count machine is unreachable, or, for new addresses only, count memory is full: a client gets up to 100 times its limit. Alert on own-count refusals, and before memory fills.
-- **Both asks are lost as a flood starts.** A server passes the 80 requests waiting. That is rare (Appendix) and a second failure (NFR5), as the flood's own asks slow no machine.
+- **Both asks are lost as a flood starts.** A server passes the 80 requests waiting: rare (Appendix), and a second failure (NFR5), as the flood itself slows no machine.
 - **The address is our load balancer's.** Signed-out callers share one limit. Alert when 429s jump.
 - **A valid rule is far too low.** Run `watch` first.
 
@@ -280,7 +288,7 @@ Metrics that track:
 
 ## Open Questions
 
-1. **Is a round trip 2 ms at p99, and an ask 20 µs of a machine's time, plus 5 for each further endpoint in it?** Current design: assumed. If not, 1-second windows go, or machines are added; at 10 µs, a flood over many endpoints can break NFR3 as it starts.
+1. **Is a round trip 2 ms at p99, and an ask 20 µs of a machine's time, plus 5 for each further endpoint in it?** Current design: assumed. If not, 1-second windows go, or machines are added; at 10 µs, a flood over many endpoints can break NFR3 as it starts, and machines don't help.
 2. **Are NFR1's load, FR3's 1,000 and a /64 block right?** Current design: assumed. More needs machines; a /56 holds 256 limits.
 
 ## Work Breakdown
@@ -288,10 +296,10 @@ Metrics that track:
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
 | 1 | Shared Count | Function, versions (FR1, FR5, EC4). | none |
-| 2 | Load test | Rates, trips, a flood over 1,000 endpoints (NFR1, NFR2, EC1). | Task 1 |
+| 2 | Load test | Rates, trips, a flood over 1,000 endpoints (NFR1, NFR2, EC1, EC4). | Task 1 |
 | 3 | Gateway Check | Closing, waits (NFR3, NFR4, EC1). | Task 1 |
 | 4 | Count Takeover | Kill a machine, a zone; slow on and off, or from one zone; step clocks (NFR5, EC2). | Task 1 |
-| 5 | Rule Delivery | API, bad rules (FR3, FR4, EC3). | Task 3 |
+| 5 | Rule Delivery | API, a rule that crashes one build (FR3, FR4, EC3). | Task 3 |
 | 6 | Client Identity | Behind the real balancer (FR2). | **Gateway team** (external, identity) |
 
 ## Appendix
@@ -300,19 +308,19 @@ Metrics that track:
 
 - Overshoot: the early drain makes 1 ÷ (1 − 0.026) = 1.027 at W = 1 s; at 100N, 1% × 1% of asks missing both answers add 100N × 0.01% = 1%. NFR3 allows 10%.
 - One zone lost: 10 of 15 primaries remain, enough to agree; 67 gateway servers take 7,500/s each, against 10,000 (assumed).
-- Flood start: 400,000/s ÷ 100 servers × 20 ms = 80 requests waiting on each. With 1 message in 1,000 lost, 0 of 400 simulated starts broke NFR3, so under about 1 in 130; with 1 in 100, 28 did (1 in 14), at worst 3.0 times the bound; spread over 50 endpoints, 1 and 62.
-- Remembered answers: 33,300/s × 25 ms = 830 a machine.
-- New addresses in a flood: 400,000/s × 300 B = 120 MB/s, 8 a machine: 1 GB fills in 2 minutes.
-- Rule change: 5 s to publish + 5 s to poll = 10 s.
-- Late asks: 10% leaves room for requests queued behind one. The ten worst reports are left out: one dead link moves no machine.
+- Flood start: 400,000/s ÷ 100 servers × 20 ms = 80 requests waiting on each. With 1 message in 1,000 lost, 0 of 400 simulated starts broke NFR3, so under about 1 in 130; with 1 in 100, 28 did (1 in 14), at worst 3.0 times the bound.
+- New addresses in a flood: 400,000/s × 400 B = 160 MB/s, 11 a machine: 1 GB fills in 94 s.
+- Rule change: 10 s to reach the few + 5 to report + 10 of traffic + 5 to collect + 10 for the rest = 40 s; a silent zone adds 10.
+- Late asks: 10% leaves room for queued requests. The ten worst reports are left out: one dead link moves no machine.
 
 **What an ask and a refusal carry.**
 
 ```rust
 struct Ask { id: AskId, client: ClientKey, answer_by: MachineTime,  // from replies
              requests: Vec<(Vec<RuleLimit>, u32)> }  // same rules: sent once, with how many
-struct RuleLimit { rule: RuleId, version: u64, n: u32, window: Duration, mode: Mode }
-struct Refusal { rule: RuleId, version: u64, wait: Duration, pause: Duration }
+struct RuleLimit { rule: RuleId, version: Version,  // 42 < 42 stopped < 43
+                   n: u32, window: Duration, mode: Mode }
+struct Refusal { rule: RuleId, version: Version, wait: Duration, pause: Duration }
 ```
 
 Every answer carries how long proof lasts. Closings and proofs run from the ask's sending, so they end early; the wait told runs from the answer, so it is never short. Servers ignore a closing older than their rule.
@@ -349,14 +357,22 @@ Every answer carries how long proof lasts. Closings and proofs run from the ask'
 | 0.1% covers a clock that runs slow | Same simulation, a machine's clock 500 parts in a million slow, 1,000 an hour at the window's edge: 0 of 18,000 refused, 9 without the 0.1%. That clocks stay within that rate is assumed; Task 4 measures it | observed |
 | A server whose first clock reading came over a slow link must still get a better one | Same simulation: when late asks were dropped without a reply, such a server passed requests unanswered until its next reading. So a dropped ask is answered with the machine's time, and the best reading of the last 10 s counts | observed |
 | A server that loses both asks as a flood starts breaks NFR3 on a small limit | Same simulation, 400 starts at 400,000/s a case. On 100/min: 0 at 0.1% message loss, 28 at 1%, the worst at 3.0 times the bound. Spread over 50 endpoints of 10/s: 1 at 0.1%, 62 at 1%, the worst 2.8 times | observed |
-| Rule changes without a trial server refuse nobody wrongly | Same simulation, every server changing at its own moment within 5 s, N of 100 to 50, 50 to 100, 100 to 10, W of 60 to 10 s and back, and three changes 3 s apart, 80 runs each: 0 wrong of 138,437 refusals, 0 of 66,010 good requests refused, one carry-over a change, and every count ended on the text saved last | observed |
+| Rule changes that reach all servers within 5 s, as round 1 had them, refuse nobody wrongly | The round 1 simulation, every server changing at its own moment within 5 s, N of 100 to 50, 50 to 100, 100 to 10, W of 60 to 10 s and back, and three changes 3 s apart, 80 runs each: 0 wrong of 138,437 refusals, 0 of 66,010 good requests refused, one carry-over a change, and every count ended on the text saved last | observed |
 | A machine that keeps stalling briefly is moved | A simulation of an hour of reports, 30 runs a case: silent 2 s in every 20 is moved by 21 s, 1 s in every 12 by 25 s, 1 s in every 300 by 601 s, 0.1 s a minute by 121 s, each after at most 3 bad seconds; the old line, 3 in 20 s, moved none of them. Not moved in any run: 1% late with 0.01% unanswered, 0.04% unanswered with 6 dead links, a slow link seen from one zone, and 1 s twice an hour, whose 2 s stay inside EC2's 10 | observed |
-| A trial on one live server catches one thing more than this design does | A fault that appears only inside a live gateway process, on all servers at once. The rules service applies each rule with the same library and a made-up request, a rule has five fields and no expression, and a server that crashed on a text starts again without it. A hang that ends no process stays uncaught | inferred |
+| A text that crashes servers stops at the first few, whatever the gateway build, and a lost zone stops no good text | A simulation for checkpoint 4, 12/30/26, of the rollout alone: 100 servers, 3 zones, polls every 5 s, the rules service collecting and publishing every 5 s, 300 runs a case, 150 with a zone or a count machine lost. Texts that crash every server 0, 2 or 8 s after it takes them, or only the old build of a half-done deploy: stopped in all 1,200 runs, by 25.2 s, at most 3 servers crashed, none twice. Sent to all at once: all 100 crashed, 76 down together. A good text: in force everywhere by 25.2 s, also with half a deploy; with a zone lost 2 to 36 s after the save marked by 30.2 s, with both by 34.2 s, with a count machine dead for 7 s by 30 s; never stopped. If silence of a whole zone counted, a zone lost at 15 s stopped 150 of 150 | observed |
+| What the first servers don't show in ten seconds still spreads | Same simulation. A text that crashes a server 12 s after it takes it: stopped in 9 of 300 runs; at 20 s, in none, and servers then crash again and again, because the text is in force. Crashes at random, 5 s apart on average: stopped in 299 of 300; 30 s apart: 199 of 300. An unrelated crash of a server that has a new text also stops that text, and the operator saves it again. How fast an operator can take a bad rule back while servers restart was not simulated | observed |
+| A change is in force within 40 s, 50 when a zone is lost | 5 s to publish + 5 to poll + 5 to the first report + 10 of traffic + 5 to collect + 5 to publish + 5 to poll = 40; a zone counts as silent after 10 s, which adds 10. So 20 s of traffic would leave nothing of FR4's 60 when a zone is lost. The 5 s to publish and to collect are this design's choice | inferred |
+| A longer mix of two texts refuses nobody wrongly | The counting simulation of round 1, with three first servers on the new text within 10 s and the rest at 35 to 40 s, 60 runs a case, N of 100 to 50, 50 to 100, 100 to 10, 100 to 1, W of 60 to 10 s and back, 1% loss: 0 wrong refusals, 0 of 72,104 good requests refused, one carry-over a change, every count ended on the new text. Waits told while both texts were in use, 100 to 10/min beside 1 in 20 s: 0 of 142 refused again | observed |
+| A stopped text must be outranked by the old one | Same runs, the first servers crashing up to 10 s after they take the text, their memory lost. With the old text sent again above the stopped one: 0 wrong, 0 of 72,104 good requests refused, two carry-overs at most, no request judged by the stopped text once the old one was back, and what a client sending 10/s got through during the change stayed under one allowance plus the rate of the looser text (at most 0.89 of it). Without it, a client that never pauses stayed on the stopped limit to the end of the run, in 55 or 56 of 60: 0.49 of its N after 100 to 50, 0.01 after 100 to 1, which breaks EC4. 200 runs of 2 to 5 random edits 3 to 60 s apart, a third of them crashing: 0 wrong of 163,171 refusals, 0 of 8,978 good requests refused, every count ended on the last text in force; without it, 60 runs ended wrong | observed |
+| The N = 1 rule's excess in those runs comes from lost or late answers, not from versions | Same simulation, 1/min flooded at 10/s: up to 3.39 times the bound with 1% loss and 5% slow messages and no rule change at all; with none lost or slow, no excess, with or without the change | observed |
+| "Refused whole" is already decided before any endpoint is looked at | The round 1 simulation's code: a request over the cap costs nothing for its endpoint. So that order is no cure at 10 µs, where the up to 1,000 requests judged before the cap make the cost: 1,000 × 10 µs = 10 ms. No cure is tested; Task 2 decides whether one is needed | inferred |
+| Two spread floods on one machine are too much for it | 33,300 + 2 × 10,100 = 53,500 asks/s, over the assumed 50,000. EC1 is one client, so no row breaks; the machine turns slow, moves, and the standby meets the same load | inferred |
+| Remembered answers stay few | 33,300 asks/s × 25 ms = 830 a machine | inferred |
 | Shared spares need 24 machines | A lost zone takes 5 of 15 machines and a third of the spares; two zones' spares must be 5 or more, so 3 a zone, 9 in all; 15 + 9 = 24 | inferred |
 | Only a machine's own replica can be voted in for it | "A replica starts an election when" its primary is in FAIL state, and all replicas of that primary may stand, https://valkey.io/topics/cluster-spec/, section Replica election and promotion, read 12/30/26. The replica copies data as a side effect, which this design ignores | observed |
-| 3 GB of counts, 200 MB on each of 15 machines | NFR1: 10 million clients × 3 rules × 100 B (the size is assumed, from `design-doc/rate-limiter/scoping.md`) = 3 GB; ÷ 15 = 200 MB | assumed |
+| 4 GB of counts, 267 MB on each of 15 machines | NFR1: 10 million clients × 4 rows (3 rules, and one for all a client asks) × 100 B (the size is assumed, from `design-doc/rate-limiter/scoping.md`) = 4 GB; ÷ 15 = 267 MB | assumed |
 | 50,000 asks/s a machine, so 20 µs an ask, and 5 µs for a further endpoint | Valkey's benchmark page shows 74,239 SET/s without pipelining and 403,063 with it, https://valkey.io/topics/benchmark/, read 12/30/26: 13 µs against 2.5, so most of a command's cost is its message. No figure for a stored function of this size: none yet, Task 2 measures it | assumed |
-| Not tested | More than one count machine in the counting simulation, a real election, a version change during a takeover, a full memory, a clock that steps back while a machine runs (it takes the same path as a takeover), a flood during a takeover with the new pauses, the rules service's restarts and its Postgres transactions, a server that crashes on a rule, a change to a named client's N alone, `watch` with the new pauses, a machine slightly slow for one zone only, the estimate of distinct clients, real clocks, and the limiter's own processing time. The network delays and the costs of an ask are made up, so its latencies are no evidence for NFR2 | observed |
+| Not tested | More than one count machine in the counting simulation, a real election, a version change during a takeover, a full memory, a clock that steps back while a machine runs (it takes the same path as a takeover), a flood during a takeover with the new pauses, the rules service's restarts and its Postgres transactions, several changes sharing the first servers, count machines that disagree on what to hand out, a planned shutdown of a first server, a rules service that restarts between steps, a stopped create or delete, a change to a named client's N alone, the rollout and the counts in one simulation, `watch` with the new pauses, a machine slightly slow for one zone only, the estimate of distinct clients, real clocks, and the limiter's own processing time. The network delays and the costs of an ask are made up, so its latencies are no evidence for NFR2 | observed |
 | The first draft's rule, run as a whole protocol: 0 wrong refusals and 0 broken waits | The first simulation, run for round 0, 12/30/26: 100 gateway servers, one count machine, one-way delay 0.2 ms plus an exponential mean of 0.3 ms, 5% or 10% of messages up to 30 ms slower, up to 2% lost. "Wrong" means that at the moment of refusal no matched rule had more than N arrivals in the last W, refused included. Clients inside their limits, with bursts of N at a window's edge, on 1,000/s, 10/s, and 10/s with 100/min at once: 0 refused of about 238,000. Bursts over the limit: 0 wrong of about 303,000 refusals, and at most 1.088 times FR1's bound or one request over it. FR5: 740 refused requests sent again after their wait, with nothing passed in between: all passed | observed |
 | The 25 ms of grace is needed | Same simulation, 60 runs of 12 bursts of 1,000 on one server, rule 1,000/s, 10% of messages slow: with the grace 0 of 720,000 refused, also when asks are accepted 5 ms late; without it 595 good requests refused | observed |
 | Refusals must not spend another rule's allowance | Same simulation, 10/s on search with 90% of a 200/s flood, and 1,000/min on everything: 101% of the second limit passes; if refused requests are charged, 21%, which breaks EC4 | observed |
@@ -398,6 +414,7 @@ Every answer carries how long proof lasts. Closings and proofs run from the ask'
 - C1: corrected to D1 and D2. Blocking points: P1, a second ask reads a remembered answer (Data model, Gateway Check, Appendix); P2, the newest rule version wins and a held one is replaced by a newer version (Shared Count, Rule Delivery, Alternatives Considered); P3, a machine is judged by the asks that servers saw go late, at 10% late or 0.2% unanswered for 3 s (Count Takeover, Appendix); P4, `base` on every edit (API, Data model); P5, change states, trials one by one after a failure, resumed after a restart (API, Data model, Rule Delivery); P6, waits that cover every matched rule (Gateway Check); P7, `would_refuse` and its metric (Shared Count, Failure Modes). D2: a flood's double loss is a named second failure with its size (Failure Modes, Appendix); the Overview's "NFR3 fails if" and Open Question 1 are gone. Also taken: P8, P9, P10, P11, P13, P14, P15, P16; P12 asked for no change. Estimates, Open Questions, Work Breakdown and Evidence follow. The data model became a diagram, and the deep dives' pros and cons became sentences, for length. Conflict, partly open: P6 against FR5. A wait told from memory can be longer than the W of the rule the 429 names, never longer than the longest W among the request's rules.
 - C2: corrected to D4, and to D5's amendment. Blocking points: P17, an id's `kind` and `endpoint` never change, even after a delete, so `fresh_from` is gone and a count compares its own window (API, Data model, Shared Count, Alternatives Considered, Appendix); P18, the old text is put back only in a transaction that finds no newer edit of the rule, and an edit overtaken by a newer one is `replaced` (API, Data model, Rule Delivery). FR5's row carries the amended text (Requirements), which closes C1's conflict of P6 with FR5. Also taken: P19 in another form, trouble must be seen from two zones, since holding back when most machines look slow would leave a slow zone in place (Count Takeover); P20, a dead zone's replicas ask in turn (Count Takeover); P21, 3 bad seconds in 20 (Count Takeover); P20 and P21 in Task 4 (Work Breakdown); P22 and P23 (API). Left: P24, which asked for no text. For length, the second-ask limit moved into the Gateway Check's diagram and sentences were tightened in Out of Scope, Estimates, Overview, Gateway Check, Shared Count, Count Takeover, Alternatives Considered and Failure Modes. Evidence follows. Conflicts with a requirement: none.
 - R1: all six objections accepted. R1-1: pauses of ten units backed by proof for the fixed rule, a cap at a flood's start, and like requests sent as a number (Gateway Check, Data model, Open Questions, Appendix). R1-2: 3 bad seconds in an hour (Count Takeover); this also closes note P25 and, by counting a machine's seconds as primary, P28. R1-3: no two clocks compared, counts from zero after a takeover, 0.1% for slow clocks (Shared Count, Data model, Count Takeover). R1-4: 30 machines stated, shared empty spares as the rival (Estimates, Count store). R1-5: the trial server, `held` and republished versions are cut, so a change takes 10 s, not 25, and note P27 falls away (API, Data model, Rule Delivery, Alternatives Considered, Appendix). R1-6: servers that count alone, one mode with unreachable machines (Failure Modes, Appendix). P26 went into Task 4 (Work Breakdown). For length, the rival "endpoints editable in place" left Alternatives Considered; its reason is in the data model and its test in Evidence. Conflicts with a requirement: none. changes confirmed: R1-1, R1-2, R1-3, R1-5
+- C4: corrected to D8. Blocking point P29: a text goes first to one process per zone and gateway build, to every running process only after ten seconds of traffic on each, and a starting process gets the text in force; when one of them goes silent while its zone reports, or can't apply the text, the old text goes out again ranked above it (Overview, Rule Delivery, Shared Count, API, Data model, Appendix, Work Breakdown). That last part is new to P29: without it, clients the first servers touched keep the stopped limit, the hole P2 named. No new `state`; two columns, `given_to` and `in_force`, let the rules service resume. A change takes 40 s, not 10. The replaced option, every server at once, is named with its gain and cost in Rule Delivery, since Alternatives Considered is at its three groups. R1-5 stands: no trial server, no `held`, no version put back as an edit. Also taken: P30, named (Failure Modes); P31 in part, more machines don't help (Open Questions), with no fallback, because the one suggested is already in the design; P33 (Work Breakdown); P34, 4 GB, and a 429 in a pause names the fixed rule (Estimates, Gateway Check, Appendix). Left: P32, in Evidence only. For length, the arithmetic behind the takeover lines moved into its diagram (Count Takeover), and sentences were tightened in Client Identity, Failure Modes and Appendix. Conflicts with a requirement: none.
 
 ## Objection responses
 
