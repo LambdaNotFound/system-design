@@ -70,3 +70,39 @@ Spot-checks:
 Closed: R1-1 to R1-6, resolved.
 
 Verdict: revise
+
+## Round 3
+
+12/31/26 · design: `design-doc/whatsapp/design.md`
+
+Summary: Nothing blocking is left. One waiting line brings 45 dead servers' devices back in 27 seconds and a lost datacenter's in 216. Three gaps remain: a restored app can still hand a delivered message to a number's new owner, a push waiting in line can be forgotten, and the login rate that every recovery time rests on is an unlisted guess.
+
+Derivation, carried from round 2; the fourth Amendment changes the last line:
+
+- One owner per chat orders messages and member changes, in two datacenters before the tick (NFR1, NFR3, EC4), and remembers identities 30 days (EC1).
+- Copies go after a readable save; ticks repeat (FR5); an undecryptable copy waits for the sender's app (EC3).
+- One fault heals within 30 s, longer past 45M devices; a lost internet side is a lost datacenter.
+- A restored app stays silent on old messages unless it can prove the phone is unchanged.
+
+Objections:
+
+- R3-1 | should-fix | Revised in R2: a restored app resends a message its backup held unsent, encrypting for Bob's new phone. "The one it encrypted for" then matches: his number's new owner gets a delivered message (EC3). | The figure excludes such messages, as the model does.
+- R3-2 | should-fix | Revised in R2: a push now waits in line, but nothing says when `pushed` is set. If on joining, a server or leader dying meanwhile leaves the phone unwoken (EC2, first Amendment). | Set it when the push leaves; say who queues it again.
+- R3-3 | should-fix | Recovery assumes 1.5M logins/s a datacenter, 3,158 a server, with no source. At 10% less, 45M devices miss 30 s; at 15% less, a lost datacenter misses 5 minutes. | An Open Question with those consequences, or spare capacity.
+- R3-4 | nit | 465 TB over 2,400 servers is 0.2 TB each; the 0.6 needs three replicas, which the bullet doesn't show. | Show the factor.
+
+Spot-checks:
+
+- R2-1, one line | `line.py`, new seed | held
+- R3-3 | `line.py` at 95, 90 and 85% of the login rate | 95% held, 90% and 85% failed
+- Protocol | `protocol.py`, 1,500 new seeds | held
+- R3-1 | directed trace; same seeds without the unsent rule | failed, 5 runs
+- R2-2, unchanged phone | `restored_ask.py` | held
+- R1-1, R1-3, R1-6 stay closed | `restored_id.py`, `perframe.py`, `slow.py` | held
+- 8 minutes; 1,940 servers; 7.8 GB | recomputed | held
+- 1M connections; ten days | High Scalability, Cassandra | held
+- Rows, both scripts, 1,481 words | run | held
+
+Closed: R2-1, R2-2, R2-3, resolved.
+
+Verdict: revise
