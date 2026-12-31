@@ -147,7 +147,7 @@ struct Slot {
 fn page(authors, before, bound) -> (Vec<PostId>, Time); // 20 newest, applied
 ```
 
-**Feeding it.** Each second's poll reads as of T, a second behind the database's clock; nothing can commit below a time already read. High-priority polls move open writes past T, so slow ones can't hold feeds back. Changes arrive within 3 seconds.
+**Feeding it.** Each second's poll reads as of T, a second behind the database's clock; nothing can commit below a time already read. High-priority polls move open writes past T, so slow writes can't hold feeds back. Changes arrive within 3 seconds.
 
 **Reading it.** A first page skips authors whose `newest` can't make the 20: at both limits it opens 168 of 11,000 lists. Further back, `newest` rules out few, so a page searches 6,973 lists, in 3.8 ms at p99 (NFR1). Returning readers cost no more; EC1 is fifty appends.
 
@@ -185,7 +185,7 @@ sequenceDiagram
     end
     opt also 4. page_deleted_at is not below limit:<br/>the reader just deleted for a Page (NFR3, EC3)
         P->>DB: which of step 3's Page posts are deleted?<br/>(at most 20, read now, no held answers)
-        DB-->>P: the deleted ones, which are dropped
+        DB-->>P: the deleted ones, which are dropped<br/>(no answer: 503)
     end
     P->>P: 5. merge, keep 20, none older than<br/>the floor: the last ID of a full 20 from step 3
     Note over P: cursor = last post kept, even if step 7 drops it<br/>as deleted, or the floor if under 20.<br/>No cursor if step 3 also gave under 20
@@ -233,9 +233,9 @@ sequenceDiagram
 
 **Choosing servers (EC2, EC3).** A page's group is every feed server within 3 seconds of the freshest, or else the four freshest, enough for the peak. With its oldest `applied` as the bound, any member can serve later pages.
 
-**Deletes (NFR3).** A failover can hide a delete from the index for 20 seconds, so a delete first marks the post in every zone's cache, and pages drop marked posts. Others see one for at most 7 seconds: 5 in a page server's copy and 2 finishing the page. A cache that doesn't answer is skipped, so deletes work (NFR5); the index then removes the post in under 10. Both faults together are late. Whoever deletes a post, for a Page too, sees it gone at once, even in EC3: the delete stamps their row, read on every page, and step 4 asks the database.
+**Deletes (NFR3).** A failover can hide a delete from the index for 20 seconds, so a delete first marks the post in every zone's cache, and pages drop marked posts. Others see one for at most 7 seconds: 5 in a page server's copy and 2 finishing the page. A cache that doesn't answer is skipped, so deletes work (NFR5); the index then removes the post in under 10 seconds. Both faults together make it late. Whoever deletes a post, even a Page's, sees it gone at once, even in EC3: deleting even an already deleted post stamps their row, read on every page, and step 4 asks the database.
 
-**Unfinished deletes.** A write server dying midway leaves "deleting" for a minute, longer than a delete may run. Each page server asks the database once and shares the answer for 5 seconds: 60 servers ÷ 5 = 12 reads a second, even for the hottest post. Without an answer, the page fails.
+**Unfinished deletes.** A write server dying midway leaves "deleting" for a minute, longer than a delete may run. Each page server asks the database once and shares the answer for 5 seconds: 60 servers ÷ 5 = 12 reads a second, even for the hottest post.
 
 **Pros:** 1.5 million modeled pages leaked, repeated and missed nothing. **Cons:** 150 database nodes; deletes wait for caches.
 
@@ -273,7 +273,7 @@ Five failure modes matter:
 Metrics that track:
 
 - p99 and failures, by NFR1's reader groups.
-- Age of `applied`, alerting at 7 s; missed marks, urgent together (NFR3); test accounts' leaks (EC4).
+- Age of `applied`, alerting at 7 s, and missed marks, urgent together (NFR3); test accounts' leaks (EC4).
 - Writes moved or failed (NFR5).
 
 ## Open Questions
@@ -414,6 +414,7 @@ Metrics that track:
 - R1: R1-1: a delete marks the text in every zone's cache before it commits, so removal no longer waits for the index (Publishing and its diagram, Page Load and its diagram, Failure Modes, Alternatives' cons). R1-2: a cache miss asks the other zones before the database, whose text reads are capped (Page Load diagram, Failure Modes). R1-3, with P37 and P39: the cursor comes from the merge, and step 4 stops at 30 days (Page Load and its diagram). R1-4, with P38: page servers ask for `applied`, learn it from page answers, and fail their health check when cut off (Page Load diagram, Failure Modes). R1-5: the rival is now friends' posts copied and Pages merged (Estimates, Alternatives). R1-6: the sketch moved up from the Appendix, and deep pages are explained (Post Index). From the reviewer's rerun: a stuck bucket could make later pages miss posts, so the bound is now the oldest `applied` in a page's group and any member can serve them; one choosing rule replaces two (Page Load and its diagrams), and P40's wait is gone. Open Question 2, on 7 seconds of failover, is closed: 20 seconds now breaks no row. Open Question 3, now 2, also covers high-priority polls. For length, Cassandra and the 500-post ending moved to the Appendix, and Estimates, Out of Scope, both deep dives and Failure Modes were cut. No requirement breaks. changes confirmed: R1-1, R1-2, R1-3, R1-4
 - R2: R2-1, with P49 and P50: page servers share one database answer a post for 5 seconds, "deleting" ends after a minute, and a page without an answer fails (Page Load and its diagram, Publishing's diagram). R2-2, with P52: a cache that doesn't answer is skipped, and the index covers it (Page Load, Publishing's diagram); missed marks together with an old `applied` are urgent (metrics). R2-3, with P51: the 5 seconds count from asking (Page Load and its diagram). P53 is left: EC3 excuses the old bound, and three servers alone would run at 103%. P54 to P59 ask for no edit. The memcached rate's source is quoted as it reads (Evidence). For length, with no change of meaning: the rival's arithmetic moved from Estimates to the Appendix; how the two rows meet in Publishing is said in fewer words; that the cursor counts dropped posts is now in Page Load's diagram alone; that balancers keep every server when all fail, the size of Task 2's lists, the 290 nodes and the 65 nodes a year are in Evidence alone; Overview, Post Index, Failure Modes, Open Questions 1 and 4, Task 2 and the Appendix lost words. No requirement breaks, and no confirmed choice changes: the API, the data model and the order of steps stand, and the new text states how long a mark and an answer are kept.
 - R3: R3-1: a delete for a Page now stamps the row of the person who made it, `page_deleted_at`, and while the index may lack that delete, step 4 asks the database which of the page's posts by Pages are deleted (API, Data model, Publishing's diagram, Page Load and its diagram, Evidence). R3-2, with D5's figure: an unmarked delete is gone in under 10 seconds, 9.5 by the full sum (Page Load, Evidence). The same half second of clocks makes new posts 7.5 seconds, and 28 through a failover instead of 27 (Failure Modes, Evidence). For length, with no change of meaning: the 62,000 pages a second, the 7 seconds' count from asking (also in Page Load's diagram), "twice what storage needs", the rival's index of Pages and where Open Question 2's assumption comes from are now in Evidence alone or in a diagram; Background, Data model, Post Index, Paging and Open Question 1 lost words. No requirement breaks. changes confirmed: R3-1
+- editorial: adopted with corrections: R4-1, in Page Load's Deletes: the last sentence says that deleting even an already deleted post stamps the person's row, and "for a Page too" became "even a Page's" for length. R4-2, in Page Load's first diagram, step 4: "(no answer: 503)" added to the answer about Pages' posts; and in Unfinished deletes: the last sentence, "Without an answer, the page fails", cut, since steps 4 and 6 both say it. The audited wording changes nothing in meaning. 1,485 words, Appendix 299.
 
 ## Objection responses
 
@@ -429,3 +430,5 @@ Metrics that track:
 - R2-3: **accepted.** The 5 seconds count from asking, so the 7 holds; counted from arrival it would be 9.
 - R3-1: **accepted.** NFR3 says "the person who made it", so it covers someone who deletes for a Page, and scoping reads "at once" as every device. The delete stamps `page_deleted_at` in that person's own row, in the same transaction. Every page already reads that row current, so any device sees the stamp. Until `limit` has passed it, step 4 asks the database which of step 3's posts by Pages are deleted and drops them before the merge, so a page server's 5-second copy and a stale index no longer matter, even in EC3. Step 5's floor keeps the cursor right, as for the reader's own posts. In the model the rule takes such pages from 1,182 in 308,819 to 0 in 461,120. A separate stamp keeps the check rare: sharing `own_changed_at` would run it after each of a person's own posts. Checking only the Pages the caller runs was rejected, since someone may stop running a Page right after the delete.
 - R3-2: **accepted.** The body says under 10, and the Evidence row adds the page server's second and the clocks' half: 3 + 3 + 1 + 2 + 0.5 = 9.5. The row for new posts had left out the same half second, so it is corrected too.
+- R4-1: **accepted.** Deletes now says that deleting even an already deleted post stamps the caller's row, so nobody skips that write and the second deleter also sees the post gone at once. The rule itself is unchanged; it stood in the Evidence table alone. The reviewer's rerun shows 105 such pages without the write.
+- R4-2: **accepted.** Step 4's check of Pages' posts now reads "(no answer: 503)" in Page Load's diagram, the words step 6 uses. The closing sentence of Unfinished deletes, "Without an answer, the page fails", is cut: it seemed to cover marked posts only, and both steps now state the rule where it applies.
