@@ -13,7 +13,7 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 | Round | Theme | State |
 | --- | --- | --- |
 | 1 | Problem and core behavior: posting, what a viewer sees when it's quiet and when it's busy, joining late, paging back, removing, the boundary | done |
-| 2 | Scale, failure and correctness: the big broadcast, the burst, removals, losing a machine or a zone, blocks | |
+| 2 | Scale, failure and correctness: the big broadcast, the burst, removals, losing a machine or a zone, blocks | done |
 | 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
 
 ## Coverage
@@ -45,6 +45,9 @@ This environment's network blocks most hosts. The persona read [1], [2] and [7] 
 | About 80,000 friend comments a second reach viewers, one for each every 100 seconds | 8 million of 3 billion people is 0.27%, × 300 friends × 10 for friends watching the same things (guesses) = 8 a comment | assumed |
 | Sending every broadcast to every gateway: 12 million comments a second, mostly unwanted | 30,000 a second on the other broadcasts × 400 gateways, both guesses | assumed |
 | 27,000 joins a second when 8 million arrive in 5 minutes | arithmetic; 100,000 at worst is a guess | assumed |
+| Confirming 80,000 a second for 30 seconds with at most 2 seconds' wait needs 75,000 a second, so 110,000 in all against 40,000 | 80,000 × 30 ÷ 32; + 30,000 (2.11) | assumed |
+| Paging back at 50,000 pages a second reads 2.5 million comments a second, 750 MB/s | 50 a page × 300 bytes (2.9) | assumed |
+| 600 gateways, so that two zones carry everyone | 20 million ÷ 50,000 × 3 ÷ 2 (2.7) | assumed |
 
 ## Open questions
 

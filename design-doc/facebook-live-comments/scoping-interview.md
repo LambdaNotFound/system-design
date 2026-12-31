@@ -243,3 +243,116 @@ Question: A broadcast that crosses the quiet limit back and forth.
 Options: switch late in both directions, some seconds of comments too fast to read; stay in selection once entered for the rest of the broadcast, simple, but a calm hour after one burst drops comments for no reason; no modes at all, one rule that shows everything until the budget is spent.
 Asked: 12/31/26
 Answer: "(c). 1.3's budget is the rule: show everything until 30 in 10 seconds is spent, then choose for what's left. With no modes there is nothing to flicker, so my flicker edge case goes. The cost is that near the limit viewers may miss one or two comments, which the label admits." (12/31/26)
+
+## Round 2 of 3: Scale, failure and correctness
+
+> I read the draft. Two objections:
+> - **FR5** lost that a barred person is told so.
+> - **FR2** needs 2.4's order: scored before unscored.
+
+### 2.1
+Question: Scale, one row: which numbers are requirements?
+Default: 20 million viewers on 200,000 broadcasts, 8 million of them on one, 10,000 comments a second there and 30,000 on all the others together, and 80,000 a second there for 30 seconds.
+Asked: 12/31/26
+Answer: "Requirements: 20 million, 200,000, 8 million, 10,000 and 30,000. The burst goes to an edge case. All assumed." (12/31/26)
+
+### 2.2
+Question: Who else is never slowed, and by what?
+Default: no broadcast slows another, whatever its load or its failure, except those on the same lost machine.
+Asked: 12/31/26
+Answer: "Default. A machine that is merely busy gets no exception, only a lost one." (12/31/26)
+
+### 2.3
+Question: Speed: from what to what, for which comments?
+Default: 99% of posts are confirmed within 500 ms, and 99% of a quiet broadcast's comments, of the chosen ones and of friends' within the cap are on connected screens within 2 seconds of being confirmed; joining shows its first screen within 1 second, at 100,000 joins a second.
+Asked: 12/31/26
+Answer: "Default, for working connections; first screens and confirmations are measured at the server." (12/31/26)
+
+### 2.4
+Question: Selection has to wait a moment to compare. A budget spent by the first 30 to arrive picks by arrival, not by score: at 10,000 a second they are the first 3 ms of the window. What does by score mean?
+Default: each second's best 3 of what arrived and was scored in the last few seconds, which on a quiet broadcast is everything. When may a comment be shown without a score, and what is busy, if there are no modes?
+Asked: 12/31/26
+Answer: "Your default, made exact. Once a second:" (12/31/26)
+
+> 1. Take the comments confirmed in about the last second and not yet shown.
+> 2. If they all fit in what is left of 30 for the last 10 seconds, show them all, scored or not.
+> 3. If not, pick up to 3 within what is left: the broadcaster's, then scored by score, then unscored.
+>
+> So "busy" needs no definition. An unscored comment gets in only when everything fits or scored ones run out, which also covers a dead classifier. What isn't picked in its second is passed over for good. The cost: at 4 or 5 a second, an unscored one can slip in.
+
+### 2.5
+Question: A removal: how fast, counted from what, and on which screens?
+Default: gone from 99% of connected screens within 2 seconds of being confirmed and from all of them within 10; nobody who connects or pages after the confirmation gets it at all. The same for everything one person wrote?
+Asked: 12/31/26
+Answer: "Yes to 2 and 10 seconds, and the same for everything one person wrote. But I reject "nobody who connects after the confirmation gets it at all". That makes every removal wait for some 400 gateways. Instead:" (12/31/26)
+
+> - Whenever a live screen was loaded, the comment is off it within 10 seconds of confirmation and never returns.
+> - Pages read from the store never include it once confirmed.
+> - After the broadcast ends, a page already open drops it at its next load, as an exception to FR5.
+
+### 2.6
+Question: A phone that has lost its connection still shows the comments it had. What is the promise there?
+Default: after 10 seconds without contact it hides them until it is back.
+Asked: 12/31/26
+Answer: "Default, with "contact" meaning word that the gateway itself is up to date on removals. A gateway cut off from the rest, still chatting to its phones, must not count." (12/31/26)
+
+> In a zone loss about a third of viewers, 6.7 million, keep their video but see no comments for up to 20 seconds. I accept that.
+
+### 2.7
+Question: Losing a machine or a zone.
+Default: no confirmed comment, removal or bar is lost; viewers are back within 5 seconds for a machine and 30 for a zone, and posting goes on within the same times. How is a removal that was confirmed just before the loss kept from being undone?
+Asked: 12/31/26
+Answer: "I change my 5 seconds to 10 for a machine; a zone stays 30. That covers 99% of its viewers, and posting, choosing and removing. Noticing a silent machine takes seconds, and 10 matches 2.6, so few screens go blank. The cost is up to 5 more frozen seconds." (12/31/26)
+
+> Removals: one already confirmed keeps its 10 seconds through any failure, because a screen that can't be told hides. Only the 2 seconds lapses. One not yet confirmed may have to be sent again, and repeating it is harmless.
+>
+> Losing a zone also means the other two carry everyone, so my 400 gateways become 600.
+
+### 2.8
+Question: How long are comments kept, and what of the removed ones?
+Default: as long as the video; removed text is kept for moderators for 90 days, then deleted.
+Asked: 12/31/26
+Answer: "Default. Removed text is kept 90 days (guess), then deleted, even if the video goes sooner." (12/31/26)
+
+### 2.9
+Question: Paging back: how fast, and how many at once?
+Default: 99% of pages within 500 ms, 50,000 pages a second (a guess), and never slower for viewers watching live.
+Asked: 12/31/26
+Answer: "Default: 50 comments a page, so 2.5 million comments a second, 750 MB/s. Under strain, paging slows first." (12/31/26)
+
+### 2.10
+Question: What may be lost for good, and what may be out of date for a moment?
+Default: lost: what was never confirmed, and live copies of comments missed in a gap; out of date: friends lists, scores, counts.
+Asked: 12/31/26
+Answer: "Lost for good:" (12/31/26)
+
+> - a post never confirmed
+> - a comment's turn in the selection during a failure
+> - friends' comments past the cap, or during the burst
+>
+> Never lost: a confirmed comment, removal or bar.
+>
+> Briefly out of date:
+> - blocks, 10 seconds
+> - new friendships, until the next join
+> - the "some left out" label, a few seconds
+>
+> Your own unchosen comment stays on your screen after a reconnect: the phone keeps it and asks whether it has been removed. On another device you find it by paging back.
+
+### 2.11
+Question: The burst, 80,000 a second for 30 seconds, and past it.
+Options: confirm slower, up to 2 seconds, and refuse beyond that; confirm all as fast as ever, which means owning eight times the capacity for seconds a week; keep only a sample of a burst, cheap, but a confirmed comment is lost.
+Asked: 12/31/26
+Answer: "(b) in capacity, with (a)'s 2 seconds as slack. This changes my frame, where slowing down was meant to save something. It barely does: to clear 80,000 a second for 30 seconds with at most 2 seconds' wait needs 80,000 × 30 / 32 = 75,000 a second." (12/31/26)
+
+> The real increase is from 40,000 to 110,000 in all, 2.75 times, and 33 MB/s of text. Past 80,000, or past 30 seconds, refuse openly at once; other broadcasts don't notice. The cost is capacity idle most of the week. (c) breaks "confirmed means kept".
+
+### 2.12
+Question: The friend and block graph is down.
+Options: newcomers see no comments until their block list loads; newcomers see the shared selection without block checks, which may show a blocked person; comments go on, but from a copy of block lists that may be minutes old.
+Asked: 12/31/26
+Answer: "(a), as in the frame. (c) is tempting, but it means a second store of everyone's blocks, kept fresh, for a rare outage. The cost is real: an outage at kickoff shows millions of arrivals an empty list. They can still post, and people already watching carry on. Block changes made meanwhile count their 10 seconds from when the graph reports them." (12/31/26)
+
+> **Least sure:** still 1.13, letting unscored comments reach 8 million screens when the classifier is down. If it's wrong, the fix is small: step 3 stops at scored ones, and the shared selection shows only the broadcaster until scores return.
+>
+> **Costliest if wrong:** 2.6. If blank comments after 10 seconds prove unacceptable on poor mobile networks, "gone from every screen" can't be promised. FR5 would then have to say "every connected screen", and the removal deep dive loses its strongest guarantee.
