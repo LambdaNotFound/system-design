@@ -79,7 +79,58 @@ On NFR1's assumed load:
 
 This RFC defines lists exact over what was saved before their cut: each names its late and silent senders' share. A cut every 10 seconds fixes what a step holds, and two copies of each counter, in different zones, process it. Counting speed is untested.
 
-*Diagram: senders, intake, log; timekeeper, control database; ID checkers, step files, slices, frozen copies; publisher, lists, readers; status feed; archive, recount; zones.*
+The architecture:
+
+```mermaid
+flowchart TB
+  senders(["Senders, the judge"]):::external
+  feed(["Status feed"]):::external
+  pages(["Pages"]):::external
+
+  subgraph zones [Three zones]
+    intake("Intake ×N")
+    timekeeper("Timekeepers ×2")
+    log[("Log, Kafka<br/>views and events")]:::store
+    control[("Control database<br/>cuts, senders, lists")]:::store
+    subgraph fleet [72 machines]
+      checkers("ID checkers ×256<br/>two copies, in two zones")
+      slices("Slices ×256<br/>two copies, in two zones")
+    end
+    objects[("Object storage<br/>step files, slice bests,<br/>daily copies, archive")]:::store
+    publisher("Publisher")
+    recount("Hourly archive,<br/>daily recount")
+    readers("Readers ×N")
+  end
+
+  senders ==>|views, rulings, reports| intake
+  feed -->|hide, show, delete| intake
+  intake ==>|append| log
+  intake -->|reports, feed position| control
+  timekeeper -->|marks| log
+  control <-->|reports in, cuts out| timekeeper
+  log ==>|views between two cuts| checkers
+  log -->|rulings, status, corrections| slices
+  checkers ==>|step files| objects
+  objects ==>|step files| slices
+  slices ==>|best 2,000, daily copies| objects
+  objects ==>|all 256 slices' bests| publisher
+  publisher ==>|lists| control
+  control ==>|newest lists| readers
+  feed -->|hide, show, delete| readers
+  readers ==>|top K, hidden ones out| pages
+  log -.->|views, rulings| recount
+  recount <-.->|archive, daily copies| objects
+  recount -.->|corrections| log
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style zones fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+  style fleet fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue** servers, **green** stores, **gray** outside.
+- **Thick:** views to lists; **thin:** reports, cuts, rulings, hides; **dashed:** archive, recount.
 
 Deep dives: Cuts and Steps (once, nothing missing unnoticed), Slices (sliding windows).
 

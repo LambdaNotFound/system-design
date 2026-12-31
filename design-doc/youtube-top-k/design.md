@@ -79,7 +79,58 @@ On NFR1's assumed load:
 
 This RFC defines lists exact over what was saved before their cut: each names its late and silent senders' share. A cut every 10 seconds fixes what a step holds, and two copies of each counter, in different zones, process it. Counting speed is untested.
 
-*Diagram: senders, intake, log; timekeeper, control database; ID checkers, step files, slices, frozen copies; publisher, lists, readers; status feed; archive, recount; zones.*
+The architecture:
+
+```mermaid
+flowchart TB
+  senders(["Senders, the judge"]):::external
+  feed(["Status feed"]):::external
+  pages(["Pages"]):::external
+
+  subgraph zones [Three zones]
+    intake("Intake ×N")
+    timekeeper("Timekeepers ×2")
+    log[("Log, Kafka<br/>views and events")]:::store
+    control[("Control database<br/>cuts, senders, lists")]:::store
+    subgraph fleet [72 machines]
+      checkers("ID checkers ×256<br/>two copies, in two zones")
+      slices("Slices ×256<br/>two copies, in two zones")
+    end
+    objects[("Object storage<br/>step files, slice bests,<br/>daily copies, archive")]:::store
+    publisher("Publisher")
+    recount("Hourly archive,<br/>daily recount")
+    readers("Readers ×N")
+  end
+
+  senders ==>|views, rulings, reports| intake
+  feed -->|hide, show, delete| intake
+  intake ==>|append| log
+  intake -->|reports, feed position| control
+  timekeeper -->|marks| log
+  control <-->|reports in, cuts out| timekeeper
+  log ==>|views between two cuts| checkers
+  log -->|rulings, status, corrections| slices
+  checkers ==>|step files| objects
+  objects ==>|step files| slices
+  slices ==>|best 2,000, daily copies| objects
+  objects ==>|all 256 slices' bests| publisher
+  publisher ==>|lists| control
+  control ==>|newest lists| readers
+  feed -->|hide, show, delete| readers
+  readers ==>|top K, hidden ones out| pages
+  log -.->|views, rulings| recount
+  recount <-.->|archive, daily copies| objects
+  recount -.->|corrections| log
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style zones fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+  style fleet fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue** servers, **green** stores, **gray** outside.
+- **Thick:** views to lists; **thin:** reports, cuts, rulings, hides; **dashed:** archive, recount.
 
 Deep dives: Cuts and Steps (once, nothing missing unnoticed), Slices (sliding windows).
 
@@ -491,6 +542,7 @@ Arithmetic behind a reload, a rebuild and a lost zone (assumed):
 - C1: revised to the correction. (a) The day's minute cells sit in memory, sorted, 8 GB a machine; RocksDB is the committed copy and a restart reloads from it. (b) Open question 5: versions exist, replay is assumed, the events log is the fallback. (c) Two copies, a daily frozen copy of each slice in object storage, and a replay of the step files and events; the archive no longer rebuilds slices. (e) The control database is described by what it must do. The recount and correction diagram became three sentences. Reads from flash and the rebuild from the archive moved to Alternatives. Zone loss is unchanged at 3 min 45 s. No conflict with a requirement. Edited: Background, Problem Statement, Estimates, Overview, Data model and storage, Intake, Cuts and Steps, Slices, Recount and correction, Alternatives Considered, Failure Modes and Observability, Open Questions, Work Breakdown, Appendix (new), References, Evidence.
 - R1: answered round 1, all six accepted, and D2's three small edits. R1-1: each cut and list carries a status feed position, read before the marks, and a restarted reader replays from its oldest list's; Open Question 5's fallback waits for our log to reach where the reader joined. R1-2: 72 machines, sized by writes, not 48, so 5.3 GB of memory each. R1-3: the step files' load, now read whole once a machine, and the log topic as a rival. R1-4: an ID checker's rebuild, and expiry by a step's first cut. R1-5: the daily recount checks for counts below zero, not the slices. R1-6: Flink's restore time. D2: the Overview's sentence on cuts and two copies is back for the words it named; (d); the ID checker's rebuild. For the words, reading the day from flash and rebuilding from the archive moved to the Appendix, one row each, and the 30 days' list into the Slices flowchart. Edited: Estimates, Overview, Data model and storage, Intake, Cuts and Steps, Slices, Lists and hiding, Recount and correction, Alternatives Considered, Failure Modes and Observability, Open Questions, Appendix, References, Evidence. changes confirmed: R1-1, R1-3, R1-5
 - editorial: adopted with corrections: R1-6, Alternatives Considered, Cuts and Steps, the Flink bullet: the con rests on lists waiting for a restore, which a second copy avoids, with 6 minutes at 100 MB/s and the 250 flip point kept; "checkpointing" moved from the name into the Pro, and the 36 GB left to the Appendix, for the words. R2-1, Failure Modes and Observability, the lost copies bullet: "under 40 minutes" is "under an hour", and "9" is "9 minutes"; Appendix, the row "Rebuild: apply them": "each to a minute, an hour and "ever"" is "× 3 writes", and the rate is "on an idle machine". Below the marker, Evidence: the slice rebuild and Flink restore rows say the same. The rewrite itself changed no meaning. 1,500 words, Appendix 299.
+- diagram: embedded (Mermaid, from diagrams/architecture.md), 1,500 words of 1,500.
 
 ## Objection responses
 
