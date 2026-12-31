@@ -67,7 +67,35 @@ All rest on assumptions.
 
 This RFC defines a dispatch service in one region: each city's dispatcher pairs riders and drivers every 2 seconds and records each offer in a three-zone database before sending it. It assumes quiet city edges and a fast travel-time service (Open Questions).
 
-*Diagram: phones, gateways, one dispatcher per city across three zones, CockroachDB, travel-time and fare services; positions up, offers and states down.*
+Phones reach their city's dispatcher through gateways:
+
+```mermaid
+flowchart TB
+  phones(["Riders' and drivers' phones"]):::external
+
+  subgraph region [Region, zones A B C]
+    gateways("Gateways ×N<br/>in every zone")
+    dispatchers("Dispatchers<br/>one per city,<br/>spread over the zones")
+    db[("CockroachDB<br/>a copy in every zone")]:::store
+  end
+
+  travel["Travel-time service"]:::external
+  fares["Fare service"]:::external
+
+  phones <==>|positions, offers, states| gateways
+  gateways <==>|by city| dispatchers
+  dispatchers ==>|every offer, before it is sent| db
+  dispatchers -.->|city's lease| db
+  dispatchers <-->|pairs, drive times| travel
+  fares -->|the ride's fare| dispatchers
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** servers. **Green:** store. **Gray:** external. **Thick:** positions, offers. **Thin:** lookups. **Dashed:** lease.
 
 The deep dives: the Promise, where NFR3 meets crashes, and the Matching Round, where FR2 meets NFR2.
 
