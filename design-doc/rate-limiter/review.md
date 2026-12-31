@@ -137,3 +137,38 @@ Spot-checks:
 - Majority votes; forced takeover | Valkey specification and command page | held
 
 Verdict: revise
+
+## Round 5
+
+12/31/26 · design-doc/rate-limiter/design.md
+
+Summary: Nothing blocks and nothing stays open. Round 4's two objections are answered: the RFC now says what clients get while a slow partner is held in place, how an operator ends it, and that the alert reports it. The counting rule, the flood defense, the takeover and the rule trial read as they did when earlier rounds tested them. The machine count and the 5 ms still rest on times nobody has measured; the RFC says so and measures them in its second task.
+
+Derivation, carried unchanged; no amendment since round 3:
+
+- A bucket charged only by passes; refusals only on proof (FR1).
+- One shard checks all rules; asks are bounded per client (EC1).
+- Takeover inside 10 s (EC2); good rules outlive their store (EC3).
+- A wait covers every rule the request matches (FR5).
+- Planned work empties counts one machine at a time, at most hourly for any client (EC2).
+
+Objections: none.
+
+Closed: R4-1, R4-2 resolved. No earlier blocking objection has reopened: the text that closed each is unchanged, but for wording.
+
+Spot-checks:
+
+- Scripts, length (1,481 words, Appendix 288), all 14 requirement rows | run, compared | held
+- The one diagram that changed since round 4 | viewed | held
+- A held move ends when the operator acts; moving a load that slows both partners only repeats | own simulation: 306 bad seconds against 2,406; 30 moves in 2.5 hours | held
+- A fully slow partner makes 4.2% of requests late | recomputed; 4.7% with a normal day's 0.5% elsewhere | held
+- Votes after a lost zone: 12, then 13 once two have moved home | recounted | held
+- Majority votes, 4 s for a lost round, old primary returns as a replica | Valkey specification | held
+- A forced takeover needs votes, not the primary | Valkey command page | held
+- 5.7 µs for an executed five-command script | Redis issue 10981, 176,460 a second | held
+- 2 ms between zones; blank policy fields | Azure and Google pages | held
+- 24 machines at 20 µs, 34 at 25, 48 at 30; second asks at 24 µs; 150 s to fill 1 GB | recomputed | held
+
+Reconciled: each line of the derivation has its mechanism in the RFC, and no component lacks a requirement that forces it.
+
+Verdict: approve
