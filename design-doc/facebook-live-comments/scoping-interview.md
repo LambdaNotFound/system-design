@@ -1,0 +1,144 @@
+# Scoping interview: Facebook Live Comments
+
+Scoping record: design-doc/facebook-live-comments/scoping.md
+
+The answers here come from a persona, a FAANG staff software engineer run as a subagent at the user's request on 12/31/26. The user asked that it make the design decisions. `(guess)` marks an answer it gave from judgment, with no source behind it. Numbers in brackets are the pages listed under Evidence in the scoping record.
+
+## Frame
+
+### F1
+Question: What are we trying to change or build, in one or two sentences?
+Asked: 12/31/26
+Answer: "Comments streaming beside a live video. Viewers type while they watch, and everyone watching sees a moving list of comments within a couple of seconds. The hard part is that on a big broadcast almost nothing written can be shown: at 10,000 comments a second and about 3 readable, each viewer sees 0.03% of them. So we are building the thing that decides which few comments each viewer gets, sends them, and can take one back." (12/31/26)
+
+> This leaves out comments appearing under any ordinary post. There the hard problem is tracking who is looking at which of billions of quiet posts, which is a routing problem close to WhatsApp's.
+>
+> Whatnot pushes one identical, skippable value to everyone. WhatsApp delivers every message to a few people. Neither has to choose, and neither has to un-show.
+>
+> Basis: two repo requirement docs, my decision; load arithmetic in the dump. Confidence: high on the choice, medium on the numbers.
+
+### F2
+Question: Who is it for, and who else is affected?
+Asked: 12/31/26
+Answer: "For viewers, on two very different kinds of broadcast:" (12/31/26)
+
+> - **Quiet:** twelve relatives watching a birthday. Every comment must reach everyone.
+> - **Huge:** a match with 8 million watching. A selection is the only sane product.
+>
+> Also affected:
+> - commenters, who must see their own comment stick
+> - the broadcaster, who reads comments and removes abuse
+> - platform moderators, who remove through the same path
+> - people who have blocked each other
+> - every other broadcast sharing machines with the huge one
+>
+> Basis: product reasoning. Confidence: high.
+
+### F3
+Question: What does done look like: what would you check?
+Asked: 12/31/26
+Answer: "I would check these (targets are guesses unless noted):" (12/31/26)
+
+> 1. With 20 million viewers on 200,000 broadcasts, 8 million on one, and 10,000 comments a second there, 99% of chosen comments are on connected screens within 2 seconds of being accepted, and other broadcasts are no slower.
+> 2. On a broadcast at or under 3 comments a second, every connected viewer gets every comment, unless a block hides it.
+> 3. On the huge one, a viewer sees a friend's comment although the shared selection skipped it.
+> 4. A removed comment leaves 99% of connected screens within 2 seconds and all of them within 10, and never comes back, not on reconnect, on history, or if the removal overtakes the comment.
+> 5. Kill a machine, then a zone: no confirmed comment is lost, and viewers are back within 5 and 30 seconds.
+> 6. Someone joining sees recent comments within 1 second, during the join rush too.
+>
+> Basis: 2 seconds is my judgement of when a reaction to a goal goes stale; 5 and 30 match Whatnot's NFR5. Confidence: medium.
+
+### F4
+Question: Anything that must or must not be used: a deadline, a tool, an existing system, a prior decision?
+Asked: 12/31/26
+Answer: "No deadline, and no vendor or product imposed. My constraints:" (12/31/26)
+
+> - One region, several zones. Far viewers pay perhaps 150 ms (guess), small against 2 seconds. It costs us surviving a region loss.
+> - Existing services: video delivery, sign-in, the friend and block graph, and the abuse classifier. The classifier calls our removal; we don't design it.
+> - Text only.
+> - Ranking is a simple given score. I design where selection runs, not the model.
+>
+> Don't re-derive Whatnot's gateway fan-out or its reconnect drill. Cite it and spend the words elsewhere.
+>
+> Basis: repo precedent, my decision. Confidence: high.
+
+### F5
+Question: Any page, book chapter, file, or repo I should read first, and anything else I should know before I read the sources?
+Asked: 12/31/26
+Answer: "Read `design-doc/whatnot/rfc.md` (Fan-out) first, then the Bladerunner paper (SOSP 2021), Facebook's own system for pushing live updates, with live video comments as an example. **I could not open it.** Every external page I tried except one GitHub note was blocked, so outside facts here are search excerpts. If you can get the paper, check how it picks comments per viewer: I decided that part without it." (12/31/26)
+
+> Facebook's 2011 "Live Commenting" post is about the *other* system, comments under posts. Many interview write-ups cite it for this one. Don't import its numbers.
+>
+> Basis: excerpts only. Confidence: medium.
+
+The dump that came with it, in the persona's words:
+
+> **Size of the biggest broadcast.** An excerpt puts the 2020 Champions League final at 7.2 million concurrent on Facebook; a second search didn't confirm it. I round to 8 million (assumed). In total, 20 million viewers on 200,000 broadcasts (guess), so 100 on average and most far smaller.
+>
+> **Comment rate, from two anchors that disagree.**
+> - One 2016 broadcast: over 800,000 concurrent and over 300,000 comments (excerpt). Over roughly 45 minutes (my memory): 300,000 / 2,700 s = 111 a second, or 1 per 7,200 viewers a second. At 8 million that is about 1,100 a second. It may include comments made after the broadcast.
+> - Bladerunner: over a million a second at peak for 100 million viewers (excerpt), 1 per 100. At 8 million: 80,000 a second.
+>
+> So 10,000 a second sustained and 80,000 for a 30-second goal burst (guess). All other broadcasts together: 30,000 a second (guess).
+>
+> **Why the obvious version fails.** Send everyone everything: 10,000 × 8 million = 80 billion deliveries a second, and nobody could read it. Polling every 2 seconds: 20 million / 2 = 10 million reads a second, mostly empty on quiet broadcasts. One database partition for the hot video: 10,000 to 80,000 inserts a second on one key.
+>
+> **After choosing, fan-out is easy.** 3 × 8 million = 24 million comments a second. Packed into one frame a second per viewer, that is 8 million frames × 7.9 µs (Whatnot's measured cost) = 63 cores. At 300 bytes a comment (guess), 7.2 GB/s, about 58 Gbit/s. At 50,000 connections a gateway: 160 gateways for this broadcast, 400 in all.
+>
+> **Where the real cost hides: personal choice.**
+> - From the viewer's side: a gateway testing 10,000 comments against 50,000 viewers' friend lists does 500 million checks a second. Times 160 gateways, 80 billion. Dead.
+> - From the author's side: 10,000 comments × 300 friends (guess) = 3 million "is this friend watching?" checks a second. Fine.
+> - Friends watching: 8 million of 3 billion people is 0.27%, × 300 = 0.8, × 10 because friends watch the same things (guess) = 8. That is 80,000 friend deliveries a second, one per viewer every 100 seconds. Rare, cheap, and the comment people care about most.
+>
+> So: one shared selection for everyone, plus a thin personal lane for friends. That is my leading deep dive. The lane may drop under pressure; the shared selection may not stop.
+>
+> **Second deep dive: taking a comment back.** Comments can be lost; removals can't. Best-effort push is fine for one and wrong for the other. A removal must reach every screen that might show the comment, including phones that were disconnected, and must beat a comment still in flight.
+>
+> **Broadcasting everything to every gateway** worked for Whatnot's 5,000 shows. Here 30,000 comments a second × 400 gateways = 12 million a second, mostly to gateways with no viewer of that video. It needs subscriptions or placement by video. Let the design choose.
+>
+> **Fatal:**
+> - a removed comment staying up or coming back
+> - a confirmed comment lost
+> - a blocked person's comment shown
+> - the big broadcast slowing the small ones
+> - a quiet broadcast silently dropping grandma's comment
+>
+> **Only annoying:**
+> - two viewers seeing different selections
+> - slightly different order on a busy broadcast
+> - a skipped comment on a huge one
+> - the comment count being seconds late
+> - a comment spoiling a goal for someone whose video lags
+>
+> **What I'd keep as features:**
+> 1. Post a comment; you see your own at once.
+> 2. Watch the stream: everything when quiet, a selection when busy, with friends and the broadcaster favoured and blocked people never shown.
+> 3. Join late and see recent comments at once.
+> 4. Page back through every comment not removed, during and after.
+> 5. Remove: by its author, the broadcaster or moderation. The broadcaster can also bar someone from commenting on this broadcast.
+>
+> **What I'd leave out, and why:**
+> - Reactions and viewer counts: sums, a different and easier problem.
+> - Replies, threads, mentions, pinning, editing: other products.
+> - Choosing by language: a real need, but the same mechanism with a language added to the key.
+> - Lining comments up with each viewer's video delay, or with the replay: needs the player.
+> - Notifications, translation, paid comments, co-hosts.
+> - The ranking model and abuse classifier.
+> - Rate-limiter internals: that design exists. We only state a per-person limit, say 1 comment every 2 seconds (guess).
+> - Private audiences: the video service already decides who may watch.
+> - Region loss.
+>
+> **Edge cases I smell:**
+> - A removal overtakes its comment, or arrives while a phone is offline.
+> - The app resends after a timeout: one comment, not two.
+> - A burst of 80,000 a second: confirmation may slow to 2 seconds, nothing confirmed is lost, and the selection on screens stays on time. Past that, refuse openly.
+> - A broadcast crosses 3 a second again and again: it mustn't flicker between "everything" and "a selection".
+> - A viewer drops for 20 seconds: on a quiet broadcast fill the gap; on a busy one jump to now.
+> - The friend and block graph is down: the friend lane stops. People already watching keep the block list they loaded. New arrivals see no comments until theirs loads. I choose hiding over showing a blocked person; the cost is a silent list for newcomers.
+> - The broadcast ends with comments in flight: accept those already received, then close.
+>
+> **Join rush.** A notification at kickoff brings 8 million in 5 minutes: 27,000 joins a second on average, maybe 100,000 at worst (guess). First screens must come from memory, not the store.
+>
+> **Storage is dull.** 40,000 a second × 300 bytes = 12 MB/s at peak. The hot key is the issue, not the volume.
+>
+> **What I doubt most:** the 10,000 rate, the 3 readable a second, and the friend clustering factor of 10. If clustering is 100, the lane carries 800,000 a second: still fine. If the comment rate is really 1,000, most of this survives, but the hot-key work is overbuilt.
