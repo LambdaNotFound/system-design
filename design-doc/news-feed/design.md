@@ -49,38 +49,36 @@ Copying posts costs most for the largest Page's 205 million followers; gathering
 
 - Ranking, ads, suggested posts, Stories, Reels, Groups, audience settings, blocking, muting, likes, comments, sharing, notifications, live updates, search, profile pages: no FR needs them.
 - Photo and video upload, editing: posts are fixed text (FR1).
-- Friend requests, accounts, sign-in: callers bring these.
-- Moderation, legal erasure, other regions, region loss.
+- Friend requests, accounts, sign-in: callers bring these. Moderation, legal erasure, other regions, region loss.
 
 ## Estimates
 
 Loads are assumed (NFR1).
 
 - **Index.** 15,000 posts/s ÷ 2 (average) × 30 days × 8 B = 155 GB, which fits one server.
-- **Gathering.** 930,000 pages/s × 59 µs (probe) = 55 cores.
-- **Copying instead.** 3.07 billion feeds × 144 posts a day × 2 (peak) = 10.2 million copies/s.
+- **Gathering.** 930,000 pages/s × 59 µs (probe) = 55 cores. Copying friends' posts instead: 3.07 billion feeds × 44 a day × 2 (peak) = 3.1 million copies/s.
 - **Database.** 930,000 lists × 1.02 (own posts) + 18.6 million texts × 0.47% cache misses = 1.04 million reads/s. The vendor's tests give 195 to 2,976 per vCPU; at 625, its rate for 99% reads: 150 nodes.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines a feed gathered on every page load, never stored: a database holds posts and author lists, and feed servers each hold 30 days of post times in memory. Page speed (NFR1) and removals during failover (NFR3) are untested.
+This RFC defines a feed gathered on every page load, never stored: a database holds posts and author lists; each feed server holds 30 days of post times in memory. Page speed (NFR1) and EC4's commit times are untested.
 
-*Diagram: load balancer, three zones; write servers to CockroachDB and cache; feed servers polling it; page servers to all three.*
+*Diagram: three zones; write servers to CockroachDB and every cache; feed servers polling it; page servers to all three.*
 
 Deep dives: Post Index (speed), Page Load (old lists, new posts).
 
 ### API
 
-Callers bring the Pages they run. Writes carry a `request_id`; repeating a success returns its first result (EC5). Apps stop resending after a newer action on the same friend or Page.
+Callers bring the Pages they run. Writes carry a `request_id`; repeating a success returns its first result, and failures aren't stored (EC5). Apps stop resending after a newer action on the same friend or Page.
 
 - `POST /posts` (FR1): `text`, optional `page_id`. `400` if empty or over 10 KB, `403` for another's Page.
 - `DELETE /posts/{id}` (FR4): `403` unless the author.
 - `PUT /friendships/{a}/{b}` (FR3): from the friend-request service; `409` past 6,000.
 - `PUT /follows/{page_id}` (FR3): `409` past 5,000.
 - `DELETE /friends/{id}`, `/follows/{page_id}` (FR3).
-- `GET /feed?cursor` (FR2): up to 20 posts; a signed `next`, absent only at the end; `stale` past 7 seconds old; `503` on failure; `429` past 60 pages a minute older than three days.
+- `GET /feed?cursor` (FR2): up to 20 posts; a signed `next`, absent only at the end; `stale` past 7 seconds; `503` on failure; `429` past 60 pages a minute older than three days.
 
 ### Data model and storage
 
@@ -96,17 +94,18 @@ requests  key: caller_id, request_id. result   (kept 2 days)
 
 All `at` fields are commit times; post IDs are `author_id` plus `at`.
 
-CockroachDB, a SQL database, splits tables into ranges, each copied to three zones: commits need two (NFR4), and a leader, replaced if lost (NFR5), answers current reads. Memcached, an in-memory key-value cache, holds three days of texts per zone, filled at publishing.
+CockroachDB, a SQL database, splits tables into ranges, each copied to three zones: commits need two (NFR4), and a leader, replaced if lost (NFR5), answers current reads. Memcached, an in-memory key-value cache, holds three days of texts per zone.
 
 ### Publishing
 
-Posting is one transaction. Faults and `409`s aren't stored, so they never block a resend (EC5). Posts and unfriendings both write the author's `people` row, so a later post commits after the unfriending.
+Posts and unfriendings both write the author's `people` row, so a later post commits after the unfriending.
 
 ```mermaid
 sequenceDiagram
     participant A as App
     participant W as Write server
     participant DB as Database
+    participant M as Every zone's text cache
     participant F as Every feed server
     A->>W: POST /posts, request_id
     W->>DB: look up request_id
@@ -117,8 +116,15 @@ sequenceDiagram
         W->>DB: set own_changed_at in author's row (Pages have none),<br/>insert post and request
         Note over DB: commit held by two zones of three
         DB-->>W: committed, commit time
+        W->>M: text
         W-->>A: post ID
     end
+    A->>W: DELETE /posts/{id}, request_id
+    W->>M: mark deleting (check the database)
+    W->>DB: set deleted, changed_at, own_changed_at, insert request
+    DB-->>W: committed
+    W->>M: mark deleted (filling never replaces a mark)
+    W-->>A: confirmed
     loop every second
         F->>DB: each bucket's changes since my last T, as of now less 1 s
         Note over DB: a write still open from before T<br/>is moved past T and retries
@@ -129,13 +135,22 @@ sequenceDiagram
 
 ### Post Index
 
-Each feed server answers pages alone.
+Each feed server answers pages alone, from a hash table:
 
-**Feeding it.** Each second's poll reads as of T, a second behind the database's clock. Nothing can commit below a time already read. Changes show in 3 seconds (NFR2, NFR3). High-priority polls move open writes past T, so a slow one can't hold feeds back.
+```rust
+struct Slot {                // one per author
+    author: AtomicU64,       // set last
+    newest: AtomicI64,
+    times: AtomicPtr<Times>, // sorted; replaced whole, no locks
+}
+fn page(authors, before, bound) -> (Vec<PostId>, Time); // 20 newest, applied
+```
 
-**Reading it.** Each author's slot holds their newest time, so `page` skips most lists: 3.8 ms at p99 at both limits. Returning readers cost the same (NFR1); EC1 is fifty appends.
+**Feeding it.** Each second's poll reads as of T, a second behind the database's clock; nothing can commit below a time already read. High-priority polls move open writes past T, so a slow one can't hold feeds back. Changes arrive within 3 seconds.
 
-**Pros:** posts are written once; new friends need no backfill (FR3). **Cons:** 410 GB a server.
+**Reading it.** A first page skips authors whose `newest` can't make the 20: at both limits it opens 168 of 11,000 lists. Further back, `newest` rules out few, so a page binary-searches 6,973 lists, in 3.8 ms at p99 (NFR1). Returning readers cost no more; EC1 is fifty appends.
+
+**Pros:** new friends need no backfill (FR3). **Cons:** 410 GB a server.
 
 ### Page Load
 
@@ -148,30 +163,35 @@ sequenceDiagram
     participant DB as Database
     participant F as Feed server
     participant M as Text cache
-    F-->>P: applied, every second, once caught up
+    loop every second
+        P->>F: applied? (asked of every feed server)
+        F-->>P: applied, once caught up
+    end
     A->>P: GET /feed, cursor after the first page
-    P->>P: 1. bound = newest applied heard<br/>(later pages: the cursor's opened)
+    P->>P: 1. bound = oldest applied in the group<br/>of fresh feed servers (later pages: the cursor's opened)
     P->>DB: 2. author list, own_changed_at
     DB-->>P: both current, and the database's time<br/>(an author added mid-scroll shows from here down)
-    P->>F: 3. page(list and self, before, bound)<br/>to a random server of at least four
-    F-->>P: up to 20 post IDs, applied
-    opt applied short of opened, while four are fresh
-        P->>F: ask others, until one has reached it
+    P->>F: 3. page(list and self, before, bound)<br/>to a random server of the group
+    F-->>P: up to 20 post IDs, applied<br/>(also raises what this page server has heard)
+    opt applied short of bound
+        P->>F: ask others. If none has reached it,<br/>use the furthest along (EC3)
         F-->>P: up to 20 post IDs, applied
     end
     Note over P: limit = min(bound, applied)
-    opt 4. own_changed_at is not below limit
-        P->>DB: own 20 newest before the cursor
+    opt 4. own_changed_at is not below limit: the index may<br/>lack the reader's own changes (NFR2, NFR3, EC3)
+        P->>DB: own 20 newest before the cursor,<br/>within 30 days
         DB-->>P: current own posts, replacing the index's
     end
     P->>P: 5. merge, keep 20, none older than<br/>the floor: the last ID of a full 20 from step 3
-    P->>M: texts not held locally
-    M-->>P: texts
-    opt missing from the cache
-        P->>DB: read the posts
-        DB-->>P: texts, dropping deleted ones
+    Note over P: cursor = last post kept, or the floor if under 20.<br/>No cursor if step 3 also gave under 20
+    P->>M: 6. texts not held locally
+    M-->>P: texts and delete marks
+    opt missing or deleting
+        P->>M: if missing, ask the other zones
+        P->>DB: still missing, or deleting: read the post
+        DB-->>P: text, or deleted
     end
-    P-->>A: 6. posts, cursor = last post (the floor if<br/>short), opened = the first page's limit.<br/>No cursor if page and step 3 are both short
+    P-->>A: 7. posts not deleted, cursor,<br/>opened = the first page's limit
 ```
 
 ```mermaid
@@ -183,7 +203,7 @@ sequenceDiagram
     participant P as Page server
     participant B as Bob's app
     B->>P: GET /feed
-    Note over P: bound = 12:00:00.0,<br/>newest applied time heard
+    Note over P: bound = 12:00:00.0,<br/>oldest applied in the group
     P->>DB: Bob's author list
     DB-->>P: as of 12:00:01.2, Alice still a friend
     A->>W: unfriend Bob
@@ -204,15 +224,13 @@ sequenceDiagram
 
 **Unfriend, then post (EC4).** A list read after the confirmation lacks Alice. Otherwise commit times run bound < list read < unfriending < post, so step 3 drops the post, even in EC3. The first gap holds because T trails a second and database clocks agree within half.
 
-**Paging (EC2).** Later pages keep `opened` as their bound, so arrivals never shift them. Feeds end only at 30 days; the index keeps an extra hour.
+**Paging (FR2, EC2).** Later pages keep `opened` as their bound, so arrivals never shift them; feeds end only at 30 days. The cursor counts deleted posts too, so dropping them skips nothing. Step 5's floor keeps an old own post from jumping past others' posts beyond step 3's 20, so pages may be short.
 
-**Short pages (FR2, EC2).** Step 4 can replace a just-deleted own post with one days older, past others' posts that didn't fit in the index's 20. The floor in step 5 stops that, so a page may be short.
+**Choosing servers (EC2, EC3).** A page's group is every feed server within 3 seconds of the freshest, or else the four freshest, enough for the peak. Since the bound is the group's oldest `applied`, any member can serve later pages.
 
-**Choosing a server (EC3).** Pages spread over every server at most 7 seconds old; four carry the peak, 77% busy. If fewer are that fresh, two zones or more are stale, so pages spread over all within 2 seconds of the freshest, and at least the four freshest.
+**Deletes (NFR3).** A database failover can hide a delete from the index for 20 seconds. So every cache is marked before a delete is confirmed, and pages drop marked posts. Others see a post for at most 7 seconds after its delete: 5 in a page server's own copy, 2 to finish the page. If a cache misses its mark, the index removes the post in about 8; only both faults together are late.
 
-**Freshness (NFR2, NFR3).** Step 4 reads a person's own changes that the index may lack, even in EC3. Others' removals take at most 9.5 seconds: 7 of index age, 2 to finish the page, 0.5 between database clocks.
-
-**Pros:** 1.1 million modeled pages leaked, repeated and missed nothing. **Cons:** current reads need 150 nodes where first-year storage needs 70.
+**Pros:** 1.5 million modeled pages leaked, repeated and missed nothing. **Cons:** 150 database nodes, where storage needs 70; deletes wait for three caches.
 
 ## Alternatives Considered
 
@@ -220,63 +238,65 @@ sequenceDiagram
 
 **Chosen:** All post times in every feed server's memory.
 
-- **Copy posts into stored feeds, merging the largest Pages at read (Twitter).** Pro: opening reads one short list. Con: 10.2 million copies/s to save 59 µs a page.
+- **Copy friends' posts into stored feeds, merging Pages at read (Twitter).** Pro: opening merges 50 authors, not 388. Con: those copies and backfills (FR3) save at most 55 cores; pages still need the current list (EC4) and an index of Pages.
 - **Split the index over 20 servers (Facebook).** Pro: grows without limit. Con: 20 calls a page, waiting for the slowest (NFR1).
 
 ### Page Load
 
 **Chosen:** Current lists from the database, after fixing a bound.
 
-- **Author lists in feed servers' memory, with a token for the version needed (Google's Zanzibar).** Pro: no current read. Con: the person's other devices lack the token and miss an unfollow (NFR3).
-- **End after 500 posts shown.** Pro: bounds a scroll. Con: a mid-scroll follow pushes original posts out (EC2).
+- **Author lists in feed servers' memory, with a version token (Zanzibar).** Pro: no current read. Con: the person's other devices lack the token and miss an unfollow (NFR3).
 
 ### Store
 
 **Chosen:** CockroachDB across three zones.
 
 - **PostgreSQL split by person.** Pro: mature, familiar. Con: friends' databases share no transaction or T (EC4).
-- **Cassandra, a key-value store without leaders.** Pro: no failover. Con: no reads as of a past moment, so no T (EC4).
 
 ## Failure Modes and Observability
 
-Four failure modes matter:
+Five failure modes matter:
 
-- **A zone is lost or cut off.** Load balancers drop page servers whose health checks, which read the database, fail for 15 seconds (NFR5). If all fail, traffic goes to all.
-- **One bucket stops every feed.** A leaderless change bucket holds back `applied` everywhere: after 7 seconds its deletes show late, after a minute NFR2 breaks for all.
-- **A machine is slow.** After 50 ms a page also asks a second feed server or cache copy, for at most 5% of calls. One slow feed server of 12 gets 8.3%, so pages stop choosing it while four remain. One slow database node of 150 touches 0.7% of pages (NFR1); a watchdog moves its ranges.
-- **The database can't answer.** A leaderless range gives its people `503`. If the zones lose each other, publishing and every feed fail.
+- **A zone or a page server is cut off.** Load balancers drop page servers that can't reach the database and four feed servers for 15 seconds (NFR2, NFR5). If all fail, all stay.
+- **One bucket stops every feed.** A leaderless change bucket holds back `applied` everywhere. Failover takes under 20 seconds by the vendor's docs, untested here, so posts show within 27 (NFR2).
+- **A zone's cache returns empty.** Its 6.2 million misses/s go to the other zones' caches, sized for that. The database takes at most 400,000 of them; pages past that fail.
+- **A machine is slow.** After 50 ms a page asks a second cache copy or feed server, for at most 5% of calls, and stops choosing a slow feed server. Ranges move off a slow database node (NFR1).
+- **The database can't answer.** A leaderless range gives its people `503`; if the zones lose each other, everything fails.
 
 Metrics that track:
 
-- p99 and failures, both-limits and returning readers apart.
-- Age of `applied`, alerting at 7 s; test accounts' leaks (EC4).
+- p99 and failures, by NFR1's reader groups.
+- Age of `applied`, alerting at 7 s; missed marks; test accounts' leaks (EC4).
 - Writes moved or failed (NFR5).
 
 ## Open Questions
 
 1. **Does a page meet 500 ms at p99?** Current design: assumed. Task 2 measures 3 KB and 88 KB lists; below 300 reads/s per vCPU (290 nodes), the store choice reopens.
-2. **Does failover take under 7 seconds?** Current design: assumed, from the vendor's "a few seconds". If not, some deletes show late (NFR3), where scoping chose an error.
-3. **Is a stored `at` the commit time?** Current design: assumed, from CockroachDB's source. If not, EC4 leaks; Task 2 tests it.
-4. **Should feeds fail when the database can't answer?** Current design: assumed yes; old lists would break NFR3.
-5. **Are scoping's guesses right?** Current design: assumed: the load, old posts staying (65 nodes a year), no deadline or crate.
+2. **Is a stored `at` the commit time, and can high-priority polls read the past?** Current design: assumed, from CockroachDB's source. If not, EC4 leaks or slow writes delay feeds.
+3. **Should feeds fail when the database can't answer?** Current design: assumed yes; old lists would break NFR3.
+4. **Are scoping's guesses right?** Current design: assumed: the load, keeping old posts (65 nodes a year), no deadline or crate.
 
 ## Work Breakdown
 
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
 | 1 | Post Index | Full-size probe (NFR1, EC1). | none |
-| 2 | Store | Schema; test read rate, failover, slow writes, `at` (NFR4, NFR5). | none |
+| 2 | Store | Schema; test read rate, failover, polls, `at` (NFR4, NFR5). | none |
 | 3 | Writes | All calls (FR1, FR3, FR4, EC5). | Task 2, **accounts service** (external, identities) |
 | 4 | Index feed | Polling, restarts (NFR2, NFR3). | Tasks 1, 2 |
-| 5 | Page Load | Bound, cursor, text cache (FR2, EC2, EC3, EC4). | Tasks 3, 4 |
+| 5 | Page Load | Bound, cursor, text cache (FR2, NFR3, EC2, EC3, EC4). | Tasks 3, 4 |
 
 ## Appendix
 
 **Index probe.** 312 million authors, 1.74 billion post times, further back: 388 authors, 59 µs mean, 131 at p99; 11,000 authors, 1,867 and 3,798.
 
-**Index memory.** 3.2 billion authors × 24 B ÷ 0.8 full = 96 GB, plus 155 GB of times × 2 for spare room = 407 GB of 768.
+**Index memory.** 3.2 billion authors × 24 B ÷ 0.8 full = 96 GB, plus 155 GB of times × 2 for spare room = 407 GB of 768. It keeps an extra hour, for feeds already open.
 
-**Restarting.** A feed server loads a disk copy or a neighbor's index, polls from before that copy began, and stays out until caught up.
+**Restarting.** A feed server loads a disk copy or a neighbor's index, polls from before that copy, and stays out until caught up.
+
+**Ending after 500 posts shown.** Bounds a scroll, but a mid-scroll follow pushes original posts out (EC2).
+
+**Cassandra as the store.** No leaders, so no failover, but no reads as of T (EC4).
 
 **Machines at peak.**
 
@@ -287,17 +307,6 @@ Metrics that track:
 | Text cache | 18.6 million/s ÷ 2 zones ÷ 600,000/s each (assumed) ÷ 0.6 busy = 26; 648 million posts a day × 1 KB × 3 = 1.9 TB | 78, 26 a zone |
 | Database, load | (1.04 million reads ÷ 625 + 60,000 row writes ÷ 250) = 1,900 vCPUs ÷ 0.6 busy × 1.5 for a lost zone ÷ 32 = 149 | 150, 50 a zone |
 | Database, year one | (9.5 TB lists + 237 TB posts + 9 TB index) × 3 ÷ 11 TB | 70 |
-
-**Index types.** Readers never lock:
-
-```rust
-struct PostIndex { slots: Box<[Slot]>, applied: AtomicI64 } // readers load applied first
-struct Slot {
-    author: AtomicU64,       // 0 = empty; set last
-    newest: AtomicI64,
-    times: AtomicPtr<Times>, // replaced whole; freed after its last reader
-}
-```
 
 ## References
 
@@ -324,19 +333,22 @@ struct Slot {
 | 930,000 pages and 15,000 posts a second at peak, 20 posts a page, 6,000 friends and 5,000 Pages | NFR1 | assumed |
 | 388 authors and 144 new posts a day per reader; peak is twice the average; 3.07 billion people a month; 1 KB a post | `design-doc/news-feed/scoping.md`, Evidence and the list left to the design | assumed |
 | 19.4 billion posts in 30 days, 155 GB of post times | NFR1: 7,500/s × 86,400 × 30 = 19.44 billion; × 8 B = 155.5 GB | assumed |
-| 10.2 million copies a second at peak if every post were copied; 80 million more in EC1 | 3.07 billion × 144 ÷ 86,400 × 2 = 10.23 million; EC1: 4.8 billion ÷ 60 | assumed |
-| A page costs 59 µs of one core at worst for an average reader, 1.9 ms on average and 3.8 ms at p99 at both limits | A Rust probe run 12/30/26 on a Core i7-8700B, six threads: a hash table of 312 million authors with 1.74 billion post times in 23.3 GB, random authors, 1.2 million average pages and 48,000 at both limits per case. Tested: lookup and merge from memory. Not tested: full size (about 11 times more post times), network calls, updates while reading, server hardware, the atomics and list replacement of the sketch, 100% of authors found by a skewed popularity | observed |
+| 3.1 million copies a second at peak if friends' posts are copied and Pages merged at read; 10.2 million if every post were | 3.07 billion × 44 ÷ 86,400 × 2 = 3.13 million; × 144, 10.23 million. The 44 and the 144 are scoping's | assumed |
+| Copying friends' posts saves at most 55 cores | 930,000 × 59 µs is the whole merge, and the 50 Pages still need one. At 600,000 writes a second per machine (assumed), three copies of each feed and 60% busy, 3.13 million copies need 26 machines. A page still reads its current list: NFR3's "at once" on every device, and EC4 | assumed |
+| A page costs 59 µs of one core at worst for an average reader, 1.9 ms on average and 3.8 ms at p99 at both limits | A Rust probe run 12/30/26 on a Core i7-8700B, six threads: a hash table of 312 million authors with 1.74 billion post times in 23.3 GB, random authors, 1.2 million average pages and 48,000 at both limits per case. At both limits a first page opened 168 lists and one further back, at a random point in the first 15 days, 6,973. Tested: lookup and merge from memory. Not tested: full size (about 11 times more post times), network calls, updates while reading, server hardware, the atomics and list replacement of the sketch, 100% of authors found by a skewed popularity | observed |
 | 55 cores for all pages at peak | 930,000 × 59 µs = 54.9; it assumes a page costs the same at full size | assumed |
 | Sixty times the data (5.2 million to 312 million authors) raised a page's cost by about half: 30 to 46 µs for a first page, 41 to 59 µs further back | the same probe at 5.2 million authors | observed |
 | Index memory of 407 GB, 583 GB at five daily posts a Page | 3.19 billion × 24 B ÷ 0.8 = 96 GB, plus 2 × 155.5 GB; at five posts a day, (400 million + 615 million) × 30 × 8 B × 2 = 487 GB, plus 96 | assumed |
 | A machine with 96 vCPUs (48 cores) and 768 GB can be rented, and larger ones up to 3 TB | [Amazon EC2 R8i](https://aws.amazon.com/ec2/instance-types/r8i/), read 12/30/26 | observed |
-| Under the rules no ex-friend saw a later post, no post was repeated or missed, no removal by others showed after 10 s, and a person's own posts and deletes were right, in 1,114,676 pages | A third Python model, run 12/30/26: 100 seeded runs, 45,651 scrolls to the end in pages of three, four feed servers, three page servers that each hear `applied` on their own and miss a fifth of it, database clocks up to 0.25 s off either way, an unfriending followed at once by a post, 400 follows or new friendships during open feeds, own posts and deletes (missing own posts checked on first pages only), 3% of writes open for 3 s and pushed by polls, one server restarted from an old copy, a 2 s page limit; 5,572 pages came out short. Not tested: the real database, real load, more than one reader's lists, a bucket's failover, neighbor copies, lost zones, the hourly index margin | observed |
-| Each rule is needed | The same model with one rule removed, 20 seeds each unless said. Ending after a fixed count shown (30 there) missed 7,705 posts; no bound leaked 40 posts to ex-friends (100 seeds); without `own_changed_at`, 4,156 own posts missing; without pushing slow writes, 258 posts skipped by the index for good | observed |
-| Without the floor, step 4 loses posts | The same model, 20 seeds: 9,545 posts missed in 218,558 pages without the floor, none with it. The second model (C1) had not shown this: its code asked the index for others' posts alone and then added the person's own, which is not what the design said. The third model asks for both together, as step 3 does | observed |
-| A later page's bound has to be `opened` itself | The same model, 100 seeds: with the older rule, the smaller of `opened` and the newest `applied` this page server had heard, a page server that heard late hid posts the first page had counted, and 8 were missed; none with `opened`. The bound stays below the list read (EC4), since `opened` was already below the first page's. A changed `opened` could undo that, so the cursor is signed | observed |
-| With one bucket stuck for 15 s, still no leak or repeat, but removals by others show late | The same model, 20 seeds, 208,785 pages: 1,363 deleted posts shown past 10 s, against 1,264 when every page takes the freshest server. With two of four servers stuck, none | observed |
-| Four feed servers carry the peak; sending every page to the freshest puts 148 cores of work on one machine of 48 | 930,000 × 159 µs = 148 cores; ÷ (4 × 48) = 77%. A simulation run 12/30/26 of the choice alone, 12 servers, 200,000 pages a case. Busiest server under the old rule and the new: all stopped, 308% and 26%; one fresh, 308% and 77%; two fresh, 154% and 78%; a zone gone and the rest stopped, 308% and 39%; one an hour behind, 308% and 28%, with that one unused. Not tested: queues, or a server failing at the same time. A server far behind is used only when fewer than four better ones run | observed |
-| Fewer than four fresh servers means EC3 | 12 servers, four a zone: at least nine are stale, so all three zones have one; with a zone lost, at least five of eight, so both others do | inferred |
+| Under the rules no ex-friend saw a later post; no post was repeated or missed; no delete by others showed after 10 s; own posts and deletes were right; and nothing past the window showed, in 772,391 pages, and in 718,505 more with every feed server's polls stuck for 20 s | A fourth Python model, run 12/30/26: 100 seeded runs of each, 45,574 scrolls to the end in pages of three. Four feed servers (groups of at least two), three page servers that each lose a fifth of their questions, database clocks up to 0.25 s off either way, an unfriending followed at once by a post, follows and new friendships during open feeds, own posts and deletes, deletes that mark three caches first, 3% of writes open for 3 s and pushed by polls, one server restarted from an old copy, a 2 s page limit, a 45 s window in place of 30 days. In the first set no first page lacked a post over 12 s old. A page past the 2 s limit is retried and counted apart: 1,462 and 3,117. Not tested: the real database or cache, real load, more than one reader's lists, lost zones, the cap on database text reads, a page server cut off from everything | observed |
+| Each round 1 rule is needed | The same model with one rule removed, 20 seeds each, in about 145,000 to 165,000 pages. Setting the cursor after dropping deleted texts missed 87 posts; own posts without the 30-day limit showed 21,457 too old; without the floor, 5,709 missed. With polls stuck 20 s: no marks, 1,440 deleted posts shown past 10 s; marks set only after the commit, one write server in ten dying between, 222; filling that may replace a mark, 39; texts held 12 s instead of 5, 27 | observed |
+| Earlier rules are still needed | The third model, 12/30/26, 20 seeds unless said: ending after a fixed count shown (30 there) missed 7,705 posts; no bound leaked 40 posts to ex-friends (100 seeds); without `own_changed_at`, 4,156 own posts missing; without pushing slow writes, 258 posts skipped by the index for good. Not rerun on the fourth | observed |
+| Marks and the index cover each other | The fourth model, 20 seeds each: a tenth of marks lost with polls working, no late delete in 159,007 pages; a tenth lost and polls stuck, 132 late in 147,538 | observed |
+| A page server that hears no answers to its own questions recovers from page answers | The same model, 20 seeds, one page server of three deaf for 37 s: 9,156 posts over 12 s old missing from first pages when only the questions count, none when page answers count too | observed |
+| A later page's bound is `opened` itself | The third model, 100 seeds: with the smaller of `opened` and what this page server had heard, 8 posts were missed; none with `opened`. The bound stays below the list read (EC4), since `opened` was already below the first page's. A changed `opened` could undo that, so the cursor is signed | observed |
+| With the group's oldest `applied` as the bound, almost any member can serve a later page | The fourth model, polls stuck 20 s: 222 second questions in 718,505 pages, against 17,619 in 147,662 when the bound is the newest heard | observed |
+| Four feed servers carry the peak | 930,000 × 159 µs = 148 cores; ÷ (4 × 48) = 77%. A simulation run 12/30/26 of the choice alone, 12 servers, 200,000 pages a case. Busiest server, and age of the bound: normal, 26%, 2 s; polls stuck 20 s, 26%, 21 s; all stopped a minute ago, 26%, 61 s; one or two still fresh, 77%, 60 s; a zone gone and the rest stopped, 39%, 61 s; one an hour behind, 28%, 61 s, with that one unused. So in EC3 a zone with fewer than four fresh servers serves the older view. Not tested: queues, or a server failing at the same time | observed |
+| Fewer than four servers within 3 s of the freshest means EC3, or a lost zone | 12 servers, four a zone: at least nine are behind, so all three zones have one; with a zone lost, at least five of eight, so both others do. A stuck bucket stops all alike, so all stay in the group | inferred |
 | One slow feed server of 12 would keep 3.3% of pages slow | 1 ÷ 12 = 8.3% of calls, less the 5% that may ask twice; NFR1 allows 1%. One cache machine of 26 in a zone is 3.8%, inside the 5% | inferred |
 | A write below the time of an earlier read of the same data is pushed to a later time | [CockroachDB: Transaction Layer](https://docs.cockroachlabs.com/docs/stable/architecture/transaction-layer), Timestamp cache, read 12/30/26 | observed |
 | A read "as of" a past time sees the database as it stood then; the time may be given in nanoseconds or as a negative interval | [CockroachDB: AS OF SYSTEM TIME](https://docs.cockroachlabs.com/docs/stable/as-of-system-time), read 12/30/26 | observed |
@@ -347,7 +359,7 @@ struct Slot {
 | The post commits after the unfriending: both write the author's row | [CockroachDB: Transaction Layer](https://docs.cockroachlabs.com/docs/stable/architecture/transaction-layer): writes to one key are ordered by commit time under serializable isolation | inferred |
 | Database clocks agree within 0.5 s, or the node stops | [cockroach start](https://docs.cockroachlabs.com/docs/stable/cockroach-start), `--max-offset`, default 500 ms; Transaction Layer: a node over 80% of it crashes; both read 12/30/26 | observed |
 | A majority of copies must hold a write; the leaseholder serves current reads alone | [CockroachDB: Replication Layer](https://docs.cockroachlabs.com/docs/stable/architecture/replication-layer), read 12/30/26 | observed |
-| Failover "within a few seconds" for a dead node, under 20 s for a partition between a leaseholder and its followers | the same page, the vendor's own testing | observed |
+| Failover "within a few seconds" for a dead node, under 20 s for a partition between a leaseholder and its followers | the same page, the vendor's own testing; Task 2 repeats it. New posts then show within 27 s: 20, plus the 7 below, inside NFR2's minute | observed |
 | Between 625 and 2,976 reads a second per vCPU; this design sizes for 625 | [How we stress test and benchmark CockroachDB](https://www.cockroachlabs.com/blog/how-we-stress-test-and-benchmark-cockroachdb-for-global-scale/), read 12/30/26: 400,000/s at 99% reads on 20 nodes of 32 vCPUs = 625; a customer's 3 million point reads/s on 96 nodes of 48 = 651; 1 million mostly point reads/s on 21 nodes of 16 = 2,976. Its social-graph test at 91% reads, 187,000/s on 20 to 30 such nodes, is 195 to 292. Its writes are 9% of operations; here 60,000 row writes against 1.04 million reads are 5%, so the gap is not wide. 625 is chosen because most reads here fetch one row by its key. None used lists of 3 KB to 88 KB: Task 2 measures it | inferred |
 | 250 row writes a second per vCPU | the same page: 160,000/s write-only on 20 nodes of 32 vCPUs | inferred |
 | 1.04 million database reads a second | 930,000 × 1.02 = 948,600 lists and own-post reads, plus 930,000 × 20 × 0.47% = 87,420 texts. The 2%: 9,300 people's posts a second, each followed by two of the author's own pages (assumed) | assumed |
@@ -355,10 +367,14 @@ struct Slot {
 | Rewriting an author's whole row for one time stamp costs 28 MB/s before copies | 9,300 people's posts a second × 3 KB (388 × 8 B) = 28 MB/s; 88 KB a row at both limits. EC4 needs both writes to meet on one row, not the lists rewritten with it | assumed |
 | Every design that keeps NFR3's "at once" on all of a person's devices needs one current read a page | NFR3: the server must learn of a change just made on another device, which only a current copy holds | inferred |
 | A list read touches one range, so one slow node of 150 touches 1 ÷ 150 = 0.7% of pages | the row is one key; leaders spread evenly (assumed). With a zone down it is 1 ÷ 100 = 1% | assumed |
-| Moving leaders off a node is a supported operation | [CockroachDB: Node Shutdown](https://docs.cockroachlabs.com/docs/stable/node-shutdown), read 12/30/26: draining transfers leases to other nodes. The watchdog that triggers it is this design's | observed |
+| Moving leaders off a node is a supported operation | [CockroachDB: Node Shutdown](https://docs.cockroachlabs.com/docs/stable/node-shutdown), read 12/30/26: draining transfers leases to other nodes. What triggers it on a slow node is this design's | observed |
 | A second request sent once the first is slow trims the tail for about 5% more load | [The Tail at Scale](http://www.barroso.org/publications/TheTailAtScale.pdf), Hedged requests, read 12/30/26: wait for the 95th-percentile latency first. The 50 ms here is assumed | observed |
 | A load balancer can drop servers within 15 seconds | [Application Load Balancer health checks](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html), read 12/30/26: checks every 5 s at least, out after 2 failures or more; if all fail, traffic goes to all, which the design relies on when the range a check reads has no leader | observed |
-| 9.5 seconds at most for others' removals | 7 + 2 + 0.5. Both the list read's time and `applied` come from database clocks, so a page server's own clock plays no part; it only times the 2 s | inferred |
+| New posts show within 7 s | T trails by 1, a poll starts each 1, applying takes under 1 (assumed), the oldest in the group is at most 3 behind, and a page server asks each 1 | assumed |
+| Others see a deleted post for at most 7 s, and about 8 if its mark is missing | Marked: 5 s in a page server's copy + 2 s to finish the page; it doesn't depend on the index. Unmarked: 3 s to reach the freshest index, 3 for the group's oldest, 2 for the page. Unfriendings and unfollows: the list is read current on each page, so 2 s | inferred |
+| A cache can refuse to overwrite a mark | [Memcached protocol](https://github.com/memcached/memcached/blob/master/doc/protocol.txt), read 12/30/26: `add` stores data "only if the server *doesn't* already hold data for this key", so fills use `add` and marks use `set`. A mark lives as long as a text. The first mark goes in before the commit, so a write server that dies midway leaves pages checking the database. A cache that doesn't answer is skipped after a short limit, and the index covers it. The author is checked from the post's ID before marking, so nobody can mark another's post | observed |
+| A zone's cache coming back empty doesn't load the database | 18.6 million texts/s ÷ 3 zones = 6.2 million misses/s. The other two then serve 9.3 million each, ÷ (26 × 600,000) = 60% busy, the load they are sized to take with a zone lost. On the database the misses would make (7.24 million ÷ 625 + 240) ÷ 4,800 vCPUs = 246%. Posts over three days old, 87,000 a second, ask the other zones in vain first, which is little beside that. In the model a zone emptied mid-run changed no count but second lookups | assumed |
+| 400,000 text reads a second is a safe cap | (1.04 million + 400,000) ÷ 625 + 240 = 2,540 vCPUs, 79% of the 3,200 left with a zone lost; the normal 87,000 is under a quarter of it | assumed |
 | 1 ms of core time a page on a page server | none yet; Task 5 measures it | assumed |
 | 11 TB is the most a node should hold | [CockroachDB: Production Checklist](https://docs.cockroachlabs.com/docs/stable/recommended-production-settings), read 12/30/26: 10 TiB | observed |
 | 70 nodes for storage after a year, 137 after two, 65 a year for posts alone | 9.5 TB = 3.07 billion × 388 × 8 B; 237 TB = 648 million × 365 × 1 KB; 237 × 3 ÷ 11 = 65; the 9 TB index is 40 B a row; (9.5 + 2 × 246.5) × 3 ÷ 11 = 137 | assumed |
@@ -378,5 +394,14 @@ struct Slot {
 - R0: first draft.
 - C1: P1: feeds end only at 30 days, and the cursor counts nothing (Page Load, its diagram, Alternatives). P2: `own_changed_at` in `people` removes the second database read from about 98% of pages, and the database is sized at the lower published rate, 150 nodes (Estimates, Data model, Publishing, both flow diagrams, Page Load, Alternatives, Open Question 1, Task 2, Appendix). Notes taken: P3 (Post Index, Failure Modes), P4 (Page Load, Open Question 2), P5 (Open Question 3, now backed by the vendor's source), P6 (Page Load), P7 (Failure Modes), P8 (Appendix), P9 and P10 (Failure Modes), P11 (Alternatives), P12 (API, Publishing, Page Load, Appendix), P15 (Open Question 4). P11 in part: EC1's 80 million copies stay in Estimates, since the rival merges the largest Pages. P13, P14 and P16 to P21 ask for no edit. Also edited: Background, Out of Scope, Overview, References and Evidence; Post texts moved into Data model. No requirement breaks.
 - C2: P22: a page shows nothing older than the last ID of a full 20 from the index, and a short page's cursor is that floor (Page Load and its diagram, API). The second model hid the gap, since its code asked the index for others' posts alone; a third follows the design as written and shows the misses without the floor. P23: pages spread over every fresh server or, with fewer than four fresh, over all within 2 seconds of the freshest and at least the four freshest (Page Load and its diagram). Found while testing, not in D2: a later page's bound is now `opened` itself, since a page server that hears `applied` late could hide posts the first page had counted; the cursor is signed to keep that safe (Page Load diagram, API). Notes taken: P24 and P25 (Failure Modes), P26 (Estimates, Open Question 1), P28 (metrics), P29 (API). P27: Evidence only, since its 28 MB/s decides nothing. P30 to P36 ask for no edit. Cut for length, with no change of meaning: Estimates (EC1's copies, which the first rival merges at read), Data model, Publishing, Post Index (its signature repeated step 3), Page Load, Alternatives, Open Question 2, Appendix (Restarting). No requirement breaks.
+- R1: R1-1: a delete marks the text in every zone's cache before it commits, so removal no longer waits for the index (Publishing and its diagram, Page Load and its diagram, Failure Modes, Alternatives' cons). R1-2: a cache miss asks the other zones before the database, whose text reads are capped (Page Load diagram, Failure Modes). R1-3, with P37 and P39: the cursor comes from the merge, and step 4 stops at 30 days (Page Load and its diagram). R1-4, with P38: page servers ask for `applied`, learn it from page answers, and fail their health check when cut off (Page Load diagram, Failure Modes). R1-5: the rival is now friends' posts copied and Pages merged (Estimates, Alternatives). R1-6: the sketch moved up from the Appendix, and deep pages are explained (Post Index). From the reviewer's rerun: a stuck bucket could make later pages miss posts, so the bound is now the oldest `applied` in a page's group and any member can serve them; one choosing rule replaces two (Page Load and its diagrams), and P40's wait is gone. Open Question 2, on 7 seconds of failover, is closed: 20 seconds now breaks no row. Open Question 3, now 2, also covers high-priority polls. For length, Cassandra and the 500-post ending moved to the Appendix, and Estimates, Out of Scope, both deep dives and Failure Modes were cut. No requirement breaks. changes confirmed: R1-1, R1-2, R1-3, R1-4
 
 ## Objection responses
+
+- R1-1: **accepted.** One machine's failover no longer delays a delete. Before a delete commits, every zone's cache is told to check the database for that post; after, that it is gone. Pages drop marked posts, so others see one for at most 7 seconds (5 in a page server's copy, 2 to finish the page), whatever the index knows. Unfriendings and unfollows never used the index. The 7-second threshold is gone from NFR3; new posts wait 20 + 7 = 27 seconds, inside NFR2's minute. With polls stuck for 20 seconds the model shows 0 late deletes in 718,505 pages, and 1,440 in 146,870 without marks. Late deletes now need two faults at once: a lost mark and a stuck bucket. Failing the pages instead was rejected: every feed would fail for up to 20 seconds each time a database machine is cut off (NFR5).
+- R1-2: **accepted.** A miss asks the other two zones' caches first. They then serve 9.3 million texts a second each, 60% busy, which is what they are sized for with a zone lost, so the database sees none of the 6.2 million. Its text reads are capped at 400,000 a second, which keeps it under 80% busy with a zone down. Failure Modes has the mode.
+- R1-3: **accepted.** Step 4 reads within the same 30 days as the index. The cursor is set from what the merge kept, before deleted texts are dropped. Without the first the model showed 21,457 posts past the window; without the second it missed 87.
+- R1-4: **accepted.** Page servers now ask each feed server for `applied` every second, so silence is noticed by the one asking, and every page answer also raises what they know. One that can't reach four feed servers fails its health check and gets no readers. In the model, a page server deaf to its own questions left 9,156 new posts off first pages without the second path and none with it.
+- R1-5: **accepted.** The rival is priced as that hybrid, 3.1 million copies a second. What kills it is how little it saves: at most the 55 cores of merging, while each page still needs the current author list (NFR3, EC4) and an index of Pages, and each new friendship needs a backfill (FR3).
+- R1-6: **accepted.** Post Index gives both cases: 168 lists opened on a first page, 6,973 further back, where an author's newest time rules out little; 3.8 ms is the deep case. The sketch is in the body.
+- Spot-check, stuck bucket (194 missed posts): fixed, though it had no ID. The bound is the oldest `applied` in the group, so later pages find what the first counted: none missed with polls stuck for 20 seconds.
