@@ -474,3 +474,44 @@ Answer: in the staff engineer's words, below. (12/31/26)
 > **Sign-off.** I read the doc again. With these rows pasted unchanged, I sign it, as the staff engineer deciding on the user's delegation; the user has not read it.
 >
 > What I'd still doubt: that the senders can say "everything up to this time" (LLD2, NFR3), 150 million different videos an hour, and the 40%.
+
+### Final check, C14 to C19
+Question: Six points from the first final check, each with a recommendation: the 30 days' list against "skipped for good" (C14), NFR3's five conditions (C15), "complete" lists (C16), a zone's senders over 40% (C17), what makes a list short (C18), what a correction changes (C19); then eight wordings, and the full wording of every changed row.
+Asked: 12/31/26
+Answer: in the staff engineer's words, below. (12/31/26)
+
+> **C14** Yes. The 30 days' list is lost only if every minute's cutoff before the next hour fails.
+>
+> **C15** Yes, split. Both shares are of **all** recent views. A sender with no plays still speaks, so "silent" means broken.
+>
+> **C16** Yes.
+>
+> **C17** NFR3 wins, and LLD2 now assumes no zone's senders carry over 40%, so the two meet only if that assumption fails.
+>
+> **C18** (a), but with the reasons named. "For whatever reason" would excuse a builder's bug.
+>
+> **C19** Yes. Cost: the operator must know which minutes were wrong, so the recount has to show them.
+>
+> **Wordings.** All eight confirmed. Not worth a row: NFR1's million, and FR3's repeat, which "once however often it is sent" covers. What you leave to the design is fine.
+>
+> **Four replacements in rows not listed below, exactly these:**
+> - FR1: "accepted here" becomes "saved here".
+> - FR2: "the judge accepted" becomes "the judge approved", and "was accepted here" becomes "was saved here".
+> - EC1: "all are accepted" becomes "all are saved".
+> - EC2: "they are not accepted" becomes "they are not saved".
+>
+> | ID | Requirement |
+> | --- | --- |
+> | FR4 | A video that becomes private, blocked or deleted leaves every list, published ones included, as an exception to FR2, and the next one moves up; made public again, it returns with the next list at the rank of its count, which went on growing, while a deleted one never returns and everything held about it but its ID is erased within 40 days (assumed). |
+> | FR5 | An operator can have one video's count in a list published in the last 5 days worked out again from stored views and rulings up to that list's cutoff, "ever" starting from the given or a saved total, and can correct the minutes or hours that were wrong, and "ever" with them, or "ever" alone, from the next list on, and once a day one list per window is worked out again over all videos, with an alarm on any difference (assumed). |
+> | NFR3 | **Never silently incomplete.** As an exception to FR1, a list is skipped if, at its cutoff, silent senders, who said nothing for 2 minutes while views could be saved, carry more than 40% of all recent views, or late ones, who are not silent but had not said that they sent everything up to the last full minute, more than 1%, though the 30 days' list tries again at each minute's cutoff until the next hour. Any other list comes out once everything saved before its cutoff is counted, unless a newer one is out, and says what share the late and the silent carry (assumed). |
+> | NFR4 | **Surviving a failure.** Losing a machine or a zone loses no saved view, ruling or total and counts none twice, new lists are out within 5 minutes and on time within 15, unless NFR3 skips them, and after up to an hour without counting or saving views they are on time within another hour, as an exception to NFR2 (assumed). |
+> | NFR5 | **Reading.** 99.99% of reads in a month are answered, 99% within 100 ms at our servers, from the last published list, with its age, and a hidden video is gone from all lists within 1 minute of the other service saying so, and that service's last word holds while it is down (assumed). |
+> | EC4 | A list has fewer than K videos to show, because its window began a short while ago, because too few have a count above zero, or because more than 1,000 of its videos and their replacements were hidden since it was made: it is shorter and says so, as an exception to FR1 (assumed). |
+> | EC5 | A ruling comes before the views it takes back: it applies at once, one video's count in a minute or hour may be below zero until they come, a video whose count in a window is zero or less isn't listed there, and a minute's or hour's count still below zero 24 hours after the ruling is reported and left as it is (assumed). |
+> | LLD2 | Views come from the YouTube design's play starts, each with its own ID, a video ID and the server's start time, and only once an existing judge has approved them; the senders are the servers that pass them on, each keeps a view until we answer, for up to 24 hours, and says every few seconds, also when it has nothing to send, up to what time it has sent everything, and no zone's senders carry more than 40% of views; the judge may later take views back by video and minute, and another service says which videos are public (assumed). |
+> | LLD4 | "Ever" starts from given totals as of a start moment, which its lists give as their window's start, views that started before it are refused and a ruling on them changes only "ever", and a window that isn't full yet says since when it counts. |
+>
+> **Sign-off.** With these rows and the four replacements made unchanged, I sign, as the staff engineer deciding on the user's delegation; the user has not read it. If the last reader finds a clash that lets a wrong list out, bring it back. Wording alone shouldn't hold it.
+>
+> My doubts are the same: the senders' duty in LLD2, 150 million videos an hour, and the 40%.

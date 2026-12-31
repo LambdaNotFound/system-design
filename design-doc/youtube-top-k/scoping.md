@@ -84,6 +84,7 @@ This environment's network blocks many hosts. The persona read [2], [3], [4] and
 
 | Question | Owner | Default |
 | --- | --- | --- |
+| Do a zone's senders carry at most 40% of views (NFR3, LLD2)? | the staff engineer | yes, assumed; if not, losing that zone stops the lists |
 | Can senders say up to what time they have sent everything (2.11, LLD2)? | the staff engineer | yes, assumed; if not, NFR3 covers our own counting, not what feeds it |
 | Can the judge send numbers by video and minute (1.6, FR3)? | the staff engineer | yes, assumed; if it can only send view IDs, 5.8 TB of them are kept, or something in between adds them up |
 | How many different videos are viewed in an hour (F, NFR1)? | the staff engineer | 150 million, assumed; at 400 million the 30 days take 3.5 TB instead of 1.3, same design |
@@ -115,6 +116,12 @@ This environment's network blocks many hosts. The persona read [2], [3], [4] and
 | C11 | NFR3, NFR2 | A list held back over an outage passes later without its last minutes |  | the cutoff is fixed and senders are checked at it: skipped for good if they fail; late only if our counting is; the 30 days take the first minute's cutoff that passes | 12/31/26 |
 | C12 | NFR2, NFR4, EC1, EC2 | Does a miss in an outage use up the 1% |  | no | 12/31/26 |
 | C13 | FR1, NFR2 | "The last 60 full minutes" at the moment of asking |  | in the latest list, made every minute, or every hour for the 30 days | 12/31/26 |
+| C14 | NFR3, NFR2 | "Skipped for good" against the 30 days' list trying again |  | named in NFR3 | 12/31/26 |
+| C15 | NFR3, FR1 | One sentence with five conditions |  | split; shares are of all recent views; an idle sender still speaks (LLD2) | 12/31/26 |
+| C16 | NFR5, NFR3 | "Last complete list" may miss senders |  | "last published list" | 12/31/26 |
+| C17 | NFR4, NFR3 | A lost zone's senders carry over 40% | NFR3 wins; or assume they don't | both | 12/31/26 |
+| C18 | EC4, FR1, EC5, LLD4 | Three things make a list short, one was named | for whatever reason; or named | the three named | 12/31/26 |
+| C19 | FR5 | A correction: a total, or the minutes that were wrong |  | the minutes or hours, and "ever" with them, or "ever" alone | 12/31/26 |
 
 ## Humanizer
 
