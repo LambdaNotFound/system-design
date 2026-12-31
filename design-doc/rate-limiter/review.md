@@ -66,3 +66,39 @@ Spot-checks:
 - SET rates, estimates | benchmark page, recomputed | held
 
 Verdict: revise
+
+## Round 3
+
+12/31/26 · design-doc/rate-limiter/design.md
+
+Summary: Round 2's six objections are answered: a slow zone now moves, and planned work is bounded. One thing blocks: the 20 µs an ask that sizes the 24 machines cites a benchmark that never runs a script. Two failure answers are missing: what stops counts bouncing between partners, and what a second lost zone costs.
+
+Derivation, carried; the 12/31/26 amendment adds the last line:
+
+- A bucket charged only by passes; refusals only on proof (FR1).
+- One shard checks all rules; asks are bounded per client (EC1).
+- Takeover inside 10 s (EC2); good rules outlive their store (EC3).
+- A wait covers every rule the request matches (FR5).
+- Planned work empties counts one machine at a time, at most hourly for any client (EC2).
+
+Objections:
+
+- R3-1 | blocking | EC1, NFR1, from R2-2's fix: Evidence builds 20 µs on "a script that does one SET, 14.3 µs". That benchmark runs `SCRIPT LOAD`, which stores a script without executing it, so no source supports the machine count. | A figure for an executed script, or say none exists and justify the margin.
+- R3-2 | should-fix | EC2: nothing limits a second takeover. If the cause follows the clients, such as costly load, the partner turns bad too and counts bounce back, each time with a fresh allowance; EC2 allows one. | Say what stops or limits a repeat within the hour.
+- R3-3 | should-fix | NFR5, EC2: "another failure needs an operator" hides the size. After a zone returns, losing another leaves 12 of 13 votes and stops all shared counts; the tool's one-hour rule can prolong that exposure. | State the effect and duration in Failure Modes.
+- R3-4 | nit | "A zone moves when 2% late" assumes its gateways are healthy. At 1.8% late in both directions, 1.2% of requests are late and nothing moves. | Qualify it.
+
+Closed: R2-1, R2-3, R2-4, R2-5, R2-6 resolved; R2-2 resolved but for its source (R3-1).
+
+Spot-checks:
+
+- Scripts, length, requirement rows, diagrams | run and viewed | held
+- 20 µs an ask | Valkey benchmark and `SCRIPT LOAD` pages | failed (R3-1)
+- Zone moves at 2%, one machine at 12% | own simulation | held
+- Flood starts hold at 25 µs | own simulation, 0 of 160 broke | held
+- Votes, forced takeover, no delay | specification, command page, source | held
+- Several instances a machine; atomic functions | FAQ, functions page | held
+- 2 ms between zones; blank policy fields | Azure and Google pages | held
+- Estimates and Appendix arithmetic | recomputed | held
+
+Verdict: revise
