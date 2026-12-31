@@ -57,7 +57,7 @@ For the 15 seconds a driver decides, nothing records who was asked: two riders c
 
 All rest on assumptions.
 
-- **Positions.** 2,000,000 drivers / 4 s = 500,000 reports/s, 17,500/s in the biggest city. So they stay in memory. One core solves its round in 6 ms (Appendix): one process holds it.
+- **Positions.** 2,000,000 drivers / 4 s = 500,000 reports/s, 17,500/s in the biggest city, so kept in memory. One core solves that city's round in 6 ms (Appendix): one process holds it.
 - **Transactions.** 8 a ride × 1,000/s = 8,000/s; at 2 ms of CPU, 16 cores, so one database serves all.
 - **Travel times.** 1,000 requests/s / 70% acceptance × 170 lookups (Appendix) = 243,000/s. Arrival times every 30 s add 35,000/s, so phones count down between.
 
@@ -80,7 +80,7 @@ Gateways check each call's signed token from the sign-in service (LLD1): a user 
 - `POST /v1/rides/{id}/{move}`: `cancel`, `end` (FR4), or `look-again` naming the silent driver's promise (EC2); `409` in the wrong state.
 - `PUT /v1/driver`: `online` with `change`, a number the phone raises each time, or `car_empty` naming its promise; returns the current state. A `change` not above the last seen, or `car_empty` for another promise, does nothing (EC1). Offline is `409` during a ride and declines an open offer (FR3).
 - `POST /v1/promises/{id}/{move}`: `confirm`, `accept`, `decline`, `leave`, `arrived`, `start`, `finish`, `no-show` (FR4); `410` once it ended another way.
-- Streams: positions up; the full state down on every change and every 4 s (NFR4); an arrival time until drop-off (FR5).
+- Streams: positions up; full state down on every change and every 4 s (NFR4); arrival time until drop-off (FR5).
 
 ### Data model and storage
 
@@ -185,7 +185,7 @@ sequenceDiagram
     end
 ```
 
-Dispatchers index free drivers in map cells. A **free** driver is online, has no live promise or unconfirmed empty car, and reported within 10 s (NFR4). A higher sign-in number raises `session`, refusing the older phone, mid-ride too.
+Dispatchers index free drivers in map cells. A **free** driver is online, has no live promise or unconfirmed empty car, and reported within 10 s (NFR4). A higher sign-in number raises `session`, refusing the older phone, even mid-ride.
 
 ### The Promise
 
@@ -225,7 +225,7 @@ sequenceDiagram
     end
 ```
 
-One thread per dispatcher orders commands and timers: one clock judges a late accept, and of accept and cancel the second meets the first's outcome (EC1). An unanswered commit is read back before the ride's next step.
+One thread per dispatcher orders commands and timers: one clock judges a late accept, and the later of accept and cancel gets the first's outcome (EC1). An unanswered commit is read back before the ride's next step.
 
 **Takeover.** An owner renews its lease every 3 s and stops serving, reads included (FR5), 10 s after its last renewal. A standby takes over after seeing none for 15 s, counting only while the store answers. So after a store pause owners come back first: one whose `epoch` still stands renews, withdraws open offers without a miss and resumes.
 
@@ -269,7 +269,7 @@ flowchart TB
 
 **Oldest first.** An augmenting path re-pairs riders already in and drops none, so a ride waits only if serving it would drop an older one (FR2).
 
-**Within 5%.** A pair's floor is its straight line at 140 km/h, the highest national default speed limit. The solver splits its total into bids, one per matched ride and driver; no looked-up pair costs less than its two. Others are looked up until 1.05 × each remaining floor reaches its pair's bids. Then every pair costs at least its bids / 1.05, and any pairing the total / 1.05.
+**Within 5%.** A pair's floor is its straight line at 140 km/h, the highest national default speed limit. The solver splits its total into bids, one per matched ride and driver; no looked-up pair costs less than its two bids. Others are looked up until 1.05 × each remaining floor reaches its pair's bids. Then every pair costs at least its bids / 1.05, and any pairing the total / 1.05.
 
 **Within 5 seconds.** Waiting 2 s, solving 0.3 s, committing and sending 0.5 s (assumed) leave 2.2 s, or 22 calls of 100 ms. Of simulated rounds, 99% needed 2, or 10 in a shortage (NFR2). The first round after a takeover or store pause uses estimates (NFR5).
 
@@ -317,7 +317,7 @@ Metrics that track:
 
 1. **Do drivers accept 70% of offers?** Current design: assumed. Below 55%, asking several at once would amend NFR3.
 2. **Do cities have quiet edges?** Current design: assumed. If not, neighbours merge.
-3. **Can the travel-time service take 278,000 lookups/s, 17,000 in one 100 ms call?** Current design: assumed, if cars set off in 30 s. A 60 s start needs 430 lookups a pair; 90 s, 800, or 1.1 million/s. If not, floors use the fastest road near each pickup: at 60 km/h, 32, or 156 at 90 s; motorways need more.
+3. **Can the travel-time service take 278,000 lookups/s, 17,000 in one 100 ms call?** Current design: assumed, if cars set off in 30 s. A 60 s start needs 430 lookups a pair; 90 s, 800, or 1.1 million/s. If it can't, floors use the fastest road near each pickup: at 60 km/h, 32, or 156 at 90 s; motorways need more.
 
 ## Work Breakdown
 
@@ -341,7 +341,7 @@ Metrics that track:
 | 6,000 | 70 | 109 | 9 | 7 ms |
 | 3,000 in one place | 200 | 276 | 2 | 105 ms |
 
-In 1,000 small cities an exact solver served the same riders every time, with totals equal to 0.01%.
+In 1,000 small cities an exact solver served the same riders every time, with totals within 0.01%.
 
 **A rejected round: the 20 nearest drivers per ride.** One call of fixed size, but 100 riders at one door share 20 drivers, and 80 wait beside free ones (NFR2).
 
@@ -364,7 +364,7 @@ In 1,000 small cities an exact solver served the same riders every time, with to
 - [CockroachDB: Transaction Layer](https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v25.4/architecture/transaction-layer.md), `SERIALIZABLE` isolation and its retries.
 - [CockroachDB: Common Errors](https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v25.4/common-errors.md), the ambiguous commit that must be read back.
 - [OpenStreetMap: default speed limits](https://github.com/westnordost/osm-legal-default-speeds/blob/13cd3c43520b7f4c5691800d23d1c48d090169b7/demo/src/jsMain/resources/legal_default_speeds.json), whose highest national limit is 140 km/h.
-- [Valhalla: `astarheuristic.h`](https://github.com/valhalla/valhalla/blob/c6452269c9af2b6124738912051b098b302f76d9/valhalla/thor/astarheuristic.h), a route finder that bounds drive times by distance at a top speed too.
+- [Valhalla: `astarheuristic.h`](https://github.com/valhalla/valhalla/blob/c6452269c9af2b6124738912051b098b302f76d9/valhalla/thor/astarheuristic.h), a route finder that also bounds drive times by distance at a top speed.
 - [Patroni: Dynamic Configuration](https://github.com/patroni/patroni/blob/223a82a38e88c58d812d298394dda8dfa4286285/docs/dynamic_configuration.rst), the 30 s wait before a failover.
 - [PostgreSQL: Failover](https://github.com/postgres/postgres/blob/c2d4d393e6d3dd0745c7c54867dc5537508ef7de/doc/src/sgml/high-availability.sgml), which is left to outside tools.
 - [Yelp](../yelp/rfc.md), finding things in map cells.
@@ -424,6 +424,7 @@ In 1,000 small cities an exact solver served the same riders every time, with to
 - C1: revised to checkpoint 1. Overview: one region. API: `PUT /v1/driver` numbers each online change and names the promise `car_empty` answers. Data model: `near_seconds` moved from `rides` to `promises`; `drivers` gains `last_change`, and `empty_owed_for` replaces `must_confirm_empty`; ride and promise IDs carry their city; the two unique indexes are now stated on `promises` in the drawing instead of as SQL, with nothing about them changed. Gateways and positions: drivers routed by `city_id`, the phone's city as a hint, the store read only on "not mine", and a sequence diagram of the handover. Promise (Silence) and Rides: the renamed columns. Alternatives: routing by position, now rejected. Failure Modes: losing the region. Open Questions: the region question closed. Evidence: seven rows. Shortened to fit the budget, meaning kept: Estimates, API streams, Takeover, Alternatives (Redis), Failure Modes, Open Questions 1 and 3, Work Breakdown 1. No conflict with a requirement.
 - R1: answered R1-1 to R1-6, all accepted. Matching Round: a sourced 140 km/h floor, one call for every pair that could still matter, the 5% proven from the solver's dual prices, exact pickups, estimates only for a slow service or the first round after an outage. Promise (Takeover): owners resume after a store pause. API and Gateways: sign-in tokens. Alternatives: PostgreSQL with Patroni; the 20-nearest round moved to the Appendix. Estimates, Failure Modes, Open Question 3, Appendix and References follow. Shortened to fit the budget, meaning kept: Background, Overview, Data model, Gateways, Silence (EC2's times now in the state diagram), Rides (now a note on `near_seconds`), Alternatives, Metrics, Open Question 1, Work Breakdown (Tasks 4 and 5 merged). No endpoint, entity, key, index, storage choice or request flow changed.
 - R2: answered R2-1 to R2-3, all accepted. Open Question 3: the 30 s start, what 60 and 90 s cost, the size of a call, the fallback's reach. Estimates: the doubled city's solving time now only in the Appendix. Matching Round and Appendix table: 99th percentiles of 1,000 runs in place of the worst of 101. Alternatives: what decides against PostgreSQL. Evidence follows. Shortened to fit the budget, meaning kept: Failure Modes, Alternatives (PostgreSQL's pro), Matching Round (first round after an outage). No API, data model or request flow changed.
+- editorial: adopted
 
 ## Objection responses
 

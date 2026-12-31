@@ -11,7 +11,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 | [Yelp](design-doc/yelp/rfc.md) | Reviewed | 12/29/26 | — |
 | [Ticketmaster](design-doc/ticketmaster/) | Scoped | 12/29/26 | — |
 | [Netflix](design-doc/netflix/rfc.md) | Reviewed | 12/30/26 | — |
-| [Uber](design-doc/uber/) | Drafting | 12/30/26 | — |
+| [Uber](design-doc/uber/rfc.md) | Reviewed | 12/30/26 | — |
 | [ChatGPT](design-doc/chatgpt/rfc.md) | Reviewed | 12/30/26 | — |
 | [Whatnot](design-doc/whatnot/) | Drafting | 12/30/26 | — |
 | [YouTube](design-doc/youtube/rfc.md) | Reviewed | 12/30/26 | — |
