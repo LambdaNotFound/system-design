@@ -34,3 +34,38 @@ Spot-checks:
 - High-priority past reads | Task 2 | unchecked
 
 Verdict: revise
+
+## Round 2
+
+12/30/26 · design-doc/news-feed/design.md
+
+Summary: All six round 1 objections are resolved. Marking deleted posts in the caches keeps NFR3 through a 20-second database failover, and a returning zone's empty cache no longer reaches the database. Nothing blocks. Two gaps remain in the new delete path: what an unfinished delete of a very popular post does to one database row, and whether deletes still work while a cache is down.
+
+Derivation (standing, unchanged from round 1):
+
+- Posts and author lists are the truth, committed across zones (NFR4); feeds are rebuildable.
+- Removals and EC4 need a current check every page, however the feed is gathered.
+- Copying the largest Pages' posts fails EC1; gathering 11,000 authors is the opposite cost.
+- Paging needs a fixed bound and total order (EC2); request IDs commit with their effect (EC5).
+
+Objections:
+
+- R2-1 | should-fix | An unfinished delete leaves "deleting" for days. The largest Page's post is on 62,000 pages/s, three nodes' worth on one row. The RFC doesn't say answers are held, or what an unanswered check does. | Bound the reads per post and the mark's life; say what the page does.
+- R2-2 | should-fix | "Every cache is marked before a delete is confirmed" reads as deletes failing while a cache or zone is down (NFR5). Only the Evidence table says a silent cache is skipped. | State the skip, and its cover, in the body.
+- R2-3 | nit | The 7 seconds counts a page server's 5 from the answer's arrival; a slow answer adds up to 2, so 9. NFR3 still holds. | Count from the request, or say 9.
+
+Closed: R1-1, R1-2, R1-3, R1-4, R1-5, R1-6, all resolved.
+
+Spot-checks:
+
+- Rules leak, repeat, miss and show late nothing | model rerun, 40 new seeds each, polls working and stuck: 600,089 pages | held
+- Marks are needed | investigator's saved runs: 1,440 late without them | held
+- Unfinished delete | own arithmetic: 3.1 nodes' reads unheld, 12 reads/s if held 5 s; the model holds them | R2-1
+- Higher priority pushes an open write | `queue.go` | held; with a past read, untested (Open Question 2)
+- Fills can't replace a mark | memcached protocol, `add` | held
+- Balancers keep all servers when all fail | AWS health checks | held
+- 600,000 texts/s per cache machine | memcached blog | held as assumed; the source calls 500,000 a worst case, not "normal"
+- 150 nodes, 26 caches, 60% busy with one cold | recomputed | held
+- Requirement rows verbatim; both scripts, no errors; 1,479 words | run | held
+
+Verdict: revise
