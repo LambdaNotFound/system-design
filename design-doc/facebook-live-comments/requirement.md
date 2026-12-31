@@ -13,18 +13,18 @@ People comment while they watch a live video, and everyone watching sees the com
 
 | ID | Requirement |
 | --- | --- |
-| FR1 | A signed-in viewer can post a comment of up to 500 characters on a live broadcast, at most one every 2 seconds; they see it at once and for as long as they watch on that device, marked failed if refused, and a resend stays one comment. |
-| FR2 | A signed-in viewer sees every comment, in one order, while at most 30 arrive in any 10 seconds; beyond that, a label says some are left out, and they see 30 per 10 seconds that everyone shares (the broadcaster's first, then by a given score) plus up to 10 more of their friends'; from 10 seconds after either of two people blocks the other, neither is shown or loads the other's comments, which aren't replaced, though those already on screen stay until the next load. |
-| FR3 | A viewer who joins or returns sees the last 100 comments of the shared selection and then live ones, with no repeat and no hole where live begins, and a mark where earlier ones can be loaded. |
+| FR1 | A signed-in viewer can post a comment of up to 500 characters on a live broadcast, at most one every 2 seconds per person across their devices; they see it at once and, unless it is removed, for as long as they watch on that device, marked failed if refused, and a resend stays one comment. |
+| FR2 | A signed-in viewer sees every comment, in FR4's order, while at most 30 arrive in any 10 seconds; beyond that, a label says some are left out, and they see 30 per 10 seconds that everyone shares, in the same sequence (the broadcaster's first, then by a given score), plus up to 10 more per 10 seconds of their friends', each added at the end as it comes; from 10 seconds after either of two people blocks the other, neither is shown or loads the other's comments, which aren't replaced, though those already on screen stay until comments are next loaded, by a reconnect too. |
+| FR3 | A viewer who joins or returns sees the last 100 comments of the shared selection, in FR4's order, and then live ones added at the end, with no repeat and no hole where live begins, and a mark where earlier ones can be loaded. |
 | FR4 | A viewer can page back through every comment that isn't removed or blocked, in one unchanging order, from now or from any moment of the broadcast, while it is live and for as long as its video is kept. |
-| FR5 | A comment's author, the broadcaster or moderation can remove it, and the latter two can remove every comment of one person's confirmed so far on the broadcast, bar them from commenting on it again, which they are told, or both; what is removed is gone from every screen for good, its author's included, except that a page open when something is removed after the broadcast keeps it until its next load. |
+| FR5 | A comment's author, the broadcaster or moderation can remove it, and the latter two can remove every comment of one person's confirmed so far on the broadcast, bar them from commenting on it again, which they are told, or both; what is removed is gone from every screen for good, its author's included, except that a page open when something is removed after the broadcast keeps it until comments are next loaded. |
 
 ## Non-functional Requirements
 
 | ID | Requirement |
 | --- | --- |
-| NFR1 | **Scale and isolation.** All rows hold with 20 million viewers on 200,000 broadcasts, 8 million of them on one, 10,000 comments a second there and 30,000 on all the others together, and no broadcast, busy or failing, slows another, except those on the same lost machine or zone as in NFR4 (assumed). |
-| NFR2 | **Speed.** 99% of comments are confirmed within 500 ms, 99% of those FR2 shows are on connected screens within 2 seconds of that, or 5 for the shared ones when some are left out, and 99% of first screens are answered within 1 second at 100,000 joins a second, measured at the server (assumed). |
+| NFR1 | **Scale and isolation.** All rows hold with 20 million viewers on 200,000 broadcasts, 8 million of them and 10,000 comments a second on one, 30,000 a second on the others together and at most 2 million viewers and 2,500 a second on any of those, and no broadcast, busy or failing, slows another, except those on the same lost machine or zone as in NFR4 (assumed). |
+| NFR2 | **Speed.** 99% of comments are confirmed within 500 ms and 99% of first screens answered within 1 second at 100,000 joins a second, both measured at the server, and 99% of the comments FR2 shows are on screens with a working connection within 2 seconds of being confirmed, or 5 for the shared ones when some are left out (assumed). |
 | NFR3 | **Taking back.** A removal confirmed during the broadcast leaves 99% of connected screens within 2 seconds and every screen within 10, older pages included, through any failure; pages read after any removal never hold what it removed, whose text is kept 90 days for moderators only (assumed). |
 | NFR4 | **Surviving a failure.** Losing a machine or a zone loses no confirmed comment, removal or bar, and 99% of the viewers connected through it, or watching a broadcast it handled, see live comments, and can post and remove, within 10 seconds, or 30 for a zone, as an exception to the speeds in NFR2 and NFR5 and to NFR3's 2 seconds (assumed). |
 | NFR5 | **Paging back.** 99% of pages of 50 are answered within 500 ms at 50,000 a second, and paging slows before anything live does (assumed). |
@@ -33,10 +33,10 @@ People comment while they watch a live video, and everyone watching sees the com
 
 | ID | Edge case |
 | --- | --- |
-| EC1 | Comments on one broadcast jump to 80,000 a second for 30 seconds: all are confirmed, 99% within 2 seconds, and friends' may be left out, as exceptions to NFR2 and FR2; past that load or time, comments are refused at once (assumed). |
+| EC1 | Comments on one broadcast at a time jump to 80,000 a second for 30 seconds: all are confirmed, 99% within 2 seconds, and friends' may be left out, as exceptions to NFR2 and FR2, while only the excess over that load, or over NFR1's once the 30 seconds end, is refused, at once (assumed). |
 | EC2 | A phone can't be sure it knows every removal confirmed over 10 seconds ago, because it or its server is cut off: during the broadcast it hides every comment, the viewer's own included, until it can, as an exception to FR1, FR2, FR3 and FR4. |
-| EC3 | The friend and block graph is down: people whose block list the system still holds see comments by it, but no friends' beyond the shared ones, and everyone else sees none until their list loads, but can post, as an exception to FR2, FR3, FR4 and NFR4. |
-| EC4 | Some must be left out and a comment competing by score has none: it waits 3 seconds for one, then for 1 more may be shown only if scored ones run out, so the selection goes on when scores stop (assumed). |
+| EC3 | The friend and block graph is down: people whose block list the system still holds see comments by it, but no friends' beyond the shared ones, and everyone else sees none until their list loads, but can post, as an exception to FR2, FR3, FR4, NFR2 and NFR4. |
+| EC4 | Some must be left out and a comment competing by score has none: it waits 3 seconds for one, then until the 4th may only fill a place that scored ones leave empty, and after that is no longer picked, so the selection goes on when scores stop (assumed). |
 | EC5 | The broadcast ends with comments on their way: those received are kept, later ones are refused, and a resend of a kept one is still confirmed. |
 
 ## Low-level Design Preferences

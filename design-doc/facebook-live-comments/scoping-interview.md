@@ -488,3 +488,38 @@ Answer: in the staff engineer's words, below. (12/31/26)
 > - the comment rates, which are guesses
 > - hiding everything after 10 seconds on poor mobile networks
 > - the graph's 5 seconds for a new block, which nobody has promised
+
+### C16 to C22
+Question: Seven findings of the first final check, each with a recommendation: FR1 against FR5 (C16), EC3 against NFR2 (C17), what NFR2 measures where (C18), the order on a crowded screen (C19), what is refused after a burst (C20), how the other broadcasts' load is spread (C21), whether a reconnect is a load (C22); then four wordings, and the full wording of every changed row.
+Asked: 12/31/26
+Answer: in the staff engineer's words, below. (12/31/26)
+
+> **C16** Yes.
+>
+> **C17** Yes.
+>
+> **C18** Yes. Screens are measured on the phone, over working connections.
+>
+> **C19** Yes, and it belongs in the rows, because people see it. The cost: after a reconnect the list may be arranged slightly differently from what the viewer remembers.
+>
+> **C20** Only the excess, over 80,000 during the 30 seconds and over 10,000 after them. I also limit it to one broadcast bursting at a time.
+>
+> **C21** One giant. None of the others has more than 2 million viewers or 2,500 comments a second, the giant's ratio of 1 comment per 800 viewers (2 million / 800). The cost: two finals at once isn't promised.
+>
+> **C22** Yes, a reconnect counts.
+>
+> **Wordings:** all four confirmed. A refused comment doesn't count toward the one every 2 seconds.
+>
+> | ID | Wording |
+> | --- | --- |
+> | FR1 | A signed-in viewer can post a comment of up to 500 characters on a live broadcast, at most one every 2 seconds per person across their devices; they see it at once and, unless it is removed, for as long as they watch on that device, marked failed if refused, and a resend stays one comment. |
+> | FR2 | A signed-in viewer sees every comment, in FR4's order, while at most 30 arrive in any 10 seconds; beyond that, a label says some are left out, and they see 30 per 10 seconds that everyone shares, in the same sequence (the broadcaster's first, then by a given score), plus up to 10 more per 10 seconds of their friends', each added at the end as it comes; from 10 seconds after either of two people blocks the other, neither is shown or loads the other's comments, which aren't replaced, though those already on screen stay until comments are next loaded, by a reconnect too. |
+> | FR3 | A viewer who joins or returns sees the last 100 comments of the shared selection, in FR4's order, and then live ones added at the end, with no repeat and no hole where live begins, and a mark where earlier ones can be loaded. |
+> | FR5 | A comment's author, the broadcaster or moderation can remove it, and the latter two can remove every comment of one person's confirmed so far on the broadcast, bar them from commenting on it again, which they are told, or both; what is removed is gone from every screen for good, its author's included, except that a page open when something is removed after the broadcast keeps it until comments are next loaded. |
+> | NFR1 | **Scale and isolation.** All rows hold with 20 million viewers on 200,000 broadcasts, 8 million of them and 10,000 comments a second on one, 30,000 a second on the others together and at most 2 million viewers and 2,500 a second on any of those, and no broadcast, busy or failing, slows another, except those on the same lost machine or zone as in NFR4 (assumed). |
+> | NFR2 | **Speed.** 99% of comments are confirmed within 500 ms and 99% of first screens answered within 1 second at 100,000 joins a second, both measured at the server, and 99% of the comments FR2 shows are on screens with a working connection within 2 seconds of being confirmed, or 5 for the shared ones when some are left out (assumed). |
+> | EC1 | Comments on one broadcast at a time jump to 80,000 a second for 30 seconds: all are confirmed, 99% within 2 seconds, and friends' may be left out, as exceptions to NFR2 and FR2, while only the excess over that load, or over NFR1's once the 30 seconds end, is refused, at once (assumed). |
+> | EC3 | The friend and block graph is down: people whose block list the system still holds see comments by it, but no friends' beyond the shared ones, and everyone else sees none until their list loads, but can post, as an exception to FR2, FR3, FR4, NFR2 and NFR4. |
+> | EC4 | Some must be left out and a comment competing by score has none: it waits 3 seconds for one, then until the 4th may only fill a place that scored ones leave empty, and after that is no longer picked, so the selection goes on when scores stop (assumed). |
+>
+> With these pasted unchanged, I'd sign. My three doubts from last time stand: the guessed comment rates, hiding everything after 10 seconds on poor networks, and the graph's 5 seconds for a new block.

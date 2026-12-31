@@ -8,6 +8,8 @@ Exit check: 12/31/26, not offered
 Covered: 12/31/26
 Decomposed: 12/31/26
 Reader test: 12/31/26
+Swept: 12/31/26
+Humanized: 12/31/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/31/26: "Now use the same setup, let's use subagents to design Facebook live comments". The setup is that of 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -74,6 +76,7 @@ This environment's network blocks most hosts. The persona read [1], [2] and [7] 
 | Confirming 80,000 a second for 30 seconds with at most 2 seconds' wait needs 75,000 a second, so 110,000 in all against 40,000 | 80,000 × 30 ÷ 32; + 30,000 (2.11) | assumed |
 | Paging back at 50,000 pages a second reads 2.5 million comments a second, 750 MB/s | 50 a page × 300 bytes (2.9) | assumed |
 | 600 gateways, so that two zones carry everyone | 20 million ÷ 50,000 × 3 ÷ 2 (2.7) | assumed |
+| 2,500 comments a second on the second biggest broadcast | 2 million viewers ÷ 800, the biggest one's ratio (C21) | assumed |
 | After a zone loss, 6.7 million viewers in the 20 seconds left after noticing are 333,000 joins a second; at 100,000 they take 67 seconds | a third of 20 million (3.10) | assumed |
 
 ## Open questions
@@ -115,6 +118,13 @@ This environment's network blocks most hosts. The persona read [1], [2] and [7] 
 | C13 | NFR4 | "Its viewers": connected through it, or watching a broadcast it handled |  | both | 12/31/26 |
 | C14 | LLD2, NFR4 | 350,000 block lists a second asked of another team for one bad half minute, and no friend lists | impose it; or state the normal load and leave a zone loss to the design | 100,000 block lists and 40,000 friend lists; the design brings viewers back without reloading every list; this withdraws 3.10's number | 12/31/26 |
 | C15 | LLD2, EC1 | The classifier keeps up with NFR1, not with a burst |  | left as it is; the design sends it only what it can take | 12/31/26 |
+| C16 | FR1, FR5 | Your own comment stays as long as you watch, and a removal takes it |  | named in FR1 | 12/31/26 |
+| C17 | EC3, NFR2 | No list, no first screen within a second |  | named in EC3 | 12/31/26 |
+| C18 | NFR2 | "On connected screens", "measured at the server" |  | confirmations and first screens at the server, screens on a working connection | 12/31/26 |
+| C19 | FR2, FR4 | Shared comments come later than friends': in time order, or at the end |  | live at the end as they come, loaded and paged in the one order; the list may be arranged differently after a reconnect | 12/31/26 |
+| C20 | EC1, NFR1 | What is refused past the burst | all; or the excess | the excess over 80,000, and over 10,000 after the 30 seconds; one broadcast at a time | 12/31/26 |
+| C21 | NFR1 | The others together could be a second giant |  | at most 2 million viewers and 2,500 comments a second on any other; two finals at once isn't promised | 12/31/26 |
+| C22 | FR2, FR5 | Is an automatic reconnect a load |  | yes | 12/31/26 |
 
 ## Humanizer
 
