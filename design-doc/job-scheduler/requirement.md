@@ -95,3 +95,15 @@ Made by the staff engineer, on the user's delegation, during the design loop and
 | NFR4 | **Surviving a failure.** Losing any machine or zone loses nothing acknowledged, and at peak everything works again within 1 minute, until when calls may be refused and work may wait, except that for up to 3 minutes starts may be refused, planned ones wait, steps and turns take up to 1 second to reach a worker, and sleeps end up to 2 minutes late, all as an exception to FR1 to FR5, NFR2 and NFR5, and no step's time limit runs out until a minute after its run is back, as an exception to FR3 (assumed). |
 
 Why: the second amendment gave the extra time only to a million sleeps ending together, but ordinary sleeps are held up by the same loss and deserve the same slack.
+
+## Amendment 12/31/26, fourth
+
+Made by the staff engineer, on the user's delegation, during the design loop and before any approval; the user has not read it.
+
+**EC5.** It now reads:
+
+| ID | Edge case |
+| --- | --- |
+| EC5 | A scheduled time that comes while the schedule's last run is still going or stuck is skipped and recorded, and of the times missed while the engine was down, the team was paused or starts waited under NFR4 or EC4 only the latest starts, once, unless that run is still going or stuck, as an exception to FR1 and NFR2. |
+
+Why: since the amendments of NFR4, starts may also wait for up to 3 minutes after a loss, and the times a schedule misses then should be treated like those missed while the engine was down.
