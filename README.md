@@ -11,9 +11,9 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 | [Yelp](design-doc/yelp/rfc.md) | Reviewed | 12/29/26 | — |
 | [Ticketmaster](design-doc/ticketmaster/) | Drafting | 12/29/26 | — |
 | [News Feed](design-doc/news-feed/) | Drafting | 12/29/26 | — |
+| [WhatsApp](design-doc/whatsapp/) | Drafting | 12/29/26 | — |
 | [Distributed Cache](design-doc/distributed-cache/) | Drafting | 12/29/26 | — |
 | [Rate Limiter](design-doc/rate-limiter/) | Drafting | 12/29/26 | — |
-| [WhatsApp](design-doc/whatsapp/) | Drafting | 12/29/26 | — |
 
 **Status:** Scoping → Scoped (requirements settled) → Drafting (the design loop is running) → Reviewed (the bar-raiser approved, or you accepted what it left open) → Implemented (core mechanism built and tested)
 
