@@ -350,3 +350,90 @@ Asked: 12/31/26
 Answer: "(a), refused for good and counted as dropped, with an alarm. Cost: that server's views are lost until its clock is fixed. (b) would make a view's minute depend on delivery. A clock that runs *behind* isn't caught: its views land in the wrong minute, unless they look over 24 hours old. I accept that, taking as given that clocks agree within 100 ms." (12/31/26)
 
 > **Least sure:** the senders' "up to this time" in 2.11, which I just invented as a duty on someone else's service. If they can't do it, we could only compare each minute's volume with a usual one. That is a guess: it would hold back real quiet minutes and pass moderate losses. "Never silently incomplete" would then cover our own counters, not what feeds them, and the doc would have to say so.
+
+## Round 3 of 3: Trade-offs and walk-back
+
+### 3.1
+Question: A ruling can reach us before the views it takes back: they may wait up to 24 hours at a sender (EC2), and FR3 then refuses it because the count would fall below zero. What happens?
+Options: refused, and the judge sends it again until it fits, so fakes may show for hours; kept and applied as the views come, costs a list of open debts for each video and minute; the judge only rules on views it knows we accepted, a duty on the judge.
+Asked: 12/31/26
+Answer: "None of the three. A ruling applies at once and whole, and a minute's count may stay **below zero** until its views arrive. Adding and subtracting work in any order, so nobody has to send anything again. This replaces the refusal I chose in 1.6: one straggling sender could have blocked a ruling on 50 million fakes. A count still below zero 24 hours after the ruling is reported, since no view can still come. Cost: a mistaken ruling stays applied, where a refusal would have kept some out." (12/31/26)
+
+### 3.2
+Question: NFR3 makes a list wait for senders of more than 1% of views. In EC2 all senders are behind, so no list goes out, and afterwards a day-old backlog arrives: do lists wait until all of it is in?
+Default: while intake is down, and until senders of 99% of views have sent everything up to the list's end; the minutes in between are skipped (2.4).
+Asked: 12/31/26
+Answer: "Take it, and yes. "Everything up to its end" includes every earlier minute, so a hole in an old one holds the list too. Cost: after an hour's outage, up to another hour without a new list. The doc also lost my rule on silent senders. Without it, losing a zone silences a third of them and NFR3 blocks every list, breaking NFR4." (12/31/26)
+
+### 3.3
+Question: A deleted video's counts are erased within 30 days (FR4), but its views are stored for 35 days and the published lists for 5 (FR5). Is a stored view of a deleted video a count? And may a recount show a list with a video that is now hidden?
+Default: stored views hold no text and go after 35 days, named as FR4's exception; an operator sees hidden ones.
+Asked: 12/31/26
+Answer: "No exception, one number instead: everything we hold about a deleted video is erased within 40 days (guess), which covers the 35 with slack for purging. Until then an operator's recount shows it, and hidden ones too. Cost: 10 days longer than the video itself." (12/31/26)
+
+### 3.4
+Question: FR1's exact counts against the 1% of views whose senders are behind (NFR3), and against dropped views (FR2, EC3). What does exact mean on the page?
+Default: exact over what was accepted by the cutoff, said in FR1.
+Asked: 12/31/26
+Answer: "Take it, in FR1. Cost: the count can be slightly low, and we say so." (12/31/26)
+
+### 3.5
+Question: Freshness: is on time measured from the end of the window, and is a skipped minute a miss in NFR2's 99%?
+Default: yes to both; a zone loss or a burst then breaks NFR2 unless named: NFR4 and EC1 name it.
+Asked: 12/31/26
+Answer: "Take it, measured over a month." (12/31/26)
+
+### 3.6
+Question: Growth: twice the views by adding machines without stopping. Do lists stay exact and on time while the counters are divided anew?
+Default: exact always, late for up to 15 minutes as in NFR4.
+Asked: 12/31/26
+Answer: "Take it." (12/31/26)
+
+### 3.7
+Question: Edge cases. In now: the burst, intake down, a clock ahead, a mass hiding, too many rulings. Left out: one video with 30% of views (NFR1 has it), a ruling sent twice (FR3), a ruling before its views (3.1), a video that comes back (FR4), an empty window at the start (LLD4). Does one deserve a row more than one that's in?
+Default: a ruling before its views replaces too many rulings.
+Asked: 12/31/26
+Answer: "Take it. The limit on rulings moves to NFR1; refusing beyond it is the design's." (12/31/26)
+
+### 3.8
+Question: Every row: keep, reword or cut, with a shorter wording for anything longer than a breath.
+Asked: 12/31/26
+Answer: "Keep FR2, EC3, EC4, LLD1 and LLD3. The daily recount moves from NFR3 to FR5." (12/31/26)
+
+> | Row | Wording |
+> | --- | --- |
+> | FR1 | After "exact counts", add "of the views and rulings accepted here by the list's cutoff". |
+> | FR3 | The judge can take back a number of views of one video in each of some minutes, up to 30 days after they started, in one ruling that applies whole, and once however often it is sent, to every list with a later cutoff that covers those minutes (assumed). |
+> | FR4 | End with "made public again, it returns with the next list at the rank of its count, which went on growing, while a deleted one never returns and everything held about it is erased within 40 days (assumed)." |
+> | FR5 | An operator can have one video's count in a list of the last 5 days worked out again from stored views and rulings, and once a day one list per window is worked out again over all videos, with an alarm on any difference; "ever" starts from the given or a saved total, and a recount changes nothing (assumed). |
+> | NFR1 | Add "1,000 rulings a minute with 1 million minutes in all". End with "and twice the views by adding machines without stopping, while lists stay exact but may be 15 minutes late, as an exception to NFR2 (assumed)." |
+> | NFR2 | **Freshness.** In a month, 99% of the hour's, day's and "ever" lists are out within 1 minute of their window's end and of the 30 days' within 5, a skipped list counting as a miss, each with everything accepted up to 10 seconds after that end (assumed). |
+> | NFR3 | **Never silently incomplete.** A list is skipped, not published, while any part of the counting has not handled everything accepted before its cutoff, or while senders of more than 1% of views, leaving out those silent for 2 minutes while views could be saved, have not said that they sent everything up to its end (assumed). |
+> | NFR4 | After "without counting", add "or saving views". End with "as an exception to NFR2 (assumed)." |
+> | NFR5 | End with "and that service's last word holds while it is down (assumed)." |
+> | EC1 | Add "as an exception to NFR2". |
+> | EC2 | Add "and lists are skipped until NFR3 allows one, as an exception to NFR2". |
+> | EC5 | A ruling comes before the views it takes back: it applies at once, a count may be below zero until they come, and one still below zero 24 hours later is reported and left as it is (assumed). |
+> | LLD2 | Add "each sender keeps a view until we answer, for up to 24 hours, and says up to what time it has sent everything". |
+> | LLD4 | Add "and a ruling on them changes only 'ever'". |
+
+### 3.9
+Question: The deciding trade-offs, stated back, at most five lines.
+Asked: 12/31/26
+Answer: "" (12/31/26)
+
+> - Exact over a sketch: about twice the memory for the hour, for ranks nobody can dispute.
+> - Late over wrong: one stuck slice stops all lists.
+> - Sliding over calendar windows: every bucket is kept and subtracted exactly.
+> - Late views join later lists: published counts can be slightly low for good.
+> - Rulings as numbers, not view IDs: 5.8 TB saved, and we trust the judge.
+
+### 3.10
+Question: Is there anything else, that nobody asked?
+Asked: 12/31/26
+Answer: "Two things." (12/31/26)
+
+> - **Repair.** The recount finds an error but nothing fixes it. The windows heal as they slide; "ever" never does. No new row, but the RFC's failure section must say how counts are rebuilt from stored views and a saved total.
+> - **The senders' duty in LLD2** is an assumption about someone else's service. It belongs in the RFC's open questions, with what breaks without it.
+>
+> With these edits I confirm the doc. I'll sign once I've read the final text.
