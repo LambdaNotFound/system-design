@@ -1,0 +1,45 @@
+# Requirement doc: Distributed Cache
+
+Status: signed-off 12/30/26
+Signed by: a persona, at the user's request; the user has not reviewed this doc
+Slug: distributed-cache
+Route: design
+Scoping record: design-doc/distributed-cache/scoping.md
+
+## Problem Statement
+
+Many services in one company read the same data far more often than it changes, and the databases behind them, the origins, can't carry those reads. At a peak of 9.1 million reads a second, a shared cache that answers 95% of them leaves the origins 455,000 (assumed). On one machine, a failure would empty the cache: the origins would get up to 20 times their usual reads, and refilling 10 TB at the rate they can spare takes about 6 hours (inferred). Out of scope: a second loss within 10 minutes of the first (assumed) or while a zone is out; an empty cache; data the origins don't have; several regions; anything but one value per key; reading an origin for a caller; quotas between teams; sign-in and encryption.
+
+## Functional Requirements
+
+| ID | Requirement |
+| --- | --- |
+| FR1 | A caller can store, overwrite, read and delete a value by key, and a read gets the value, "unavailable", or "not found", the only answer that sends the caller to the origin. |
+| FR2 | A caller gives each value a lifetime of at most 24 hours (assumed), after which no read returns it, and the cache drops it sooner only to make room (EC2) or through a loss or planned work (NFR2). |
+| FR3 | For a missing key, one caller (two after a loss) gets "not found" and fetches it, the next is sent after 1 second (assumed) or a delete, and the rest wait for the value or "unavailable", as an exception to FR4, NFR1, NFR4 and NFR5. |
+| FR4 | An operator can add, remove or restart one machine at a time at peak load within NFR1, the work itself making at most 1 call in 10,000 in any minute "unavailable" (assumed), and NFR2 to NFR4 hold if a machine or zone is lost meanwhile. |
+
+## Non-functional Requirements
+
+| ID | Requirement |
+| --- | --- |
+| NFR1 | **Speed at scale.** At 10 million calls a second over 10 TB of values averaging 1 KB, before copies, 99% of reads in any minute, overall and of any one machine's keys, get a value or "not found" within 2 ms at the caller (assumed). |
+| NFR2 | **Origin protection.** Losing a machine or a zone, or planned work (FR4), never gives any origin more than twice its normal reads, which are 455,000 a second over all origins (assumed). |
+| NFR3 | **Freshness.** No read that starts more than 1 second (assumed) after a confirmed overwrite or delete returns an older value, whatever is lost, moved or restarted, unless a later fetch from the origin brings it back. |
+| NFR4 | **Recovery.** Losing one of three zones or any machine, dead or slow, leaves calls on its keys slow or "unavailable" for at most 10 seconds, as an exception to NFR1, and one machine's loss makes at most 2% of calls in any second "unavailable" (assumed). |
+| NFR5 | **Availability.** In any month, 99.99% of calls get something other than "unavailable", not counting FR3's waiting readers, and every call, theirs included, ends within 100 ms (assumed). |
+
+## Edge Cases
+
+| ID | Edge case |
+| --- | --- |
+| EC1 | One 10 KB value jumps without warning to 500,000 of NFR1's reads a second: it and keys beside it may be slow or "unavailable" for at most 10 seconds, as an exception to NFR1, and later losing a machine serving it stays within NFR4 (assumed). |
+| EC2 | Memory is full: no store fails for that reason, and fewer than 1 in 1,000 values dropped for room had been stored or read in the last minute (assumed). |
+| EC3 | A machine or zone is cut off from the rest: within 1 second it answers only "unavailable", as an exception to NFR1, NFR4 and NFR5 for callers who reach nothing else, and once back it never returns a value changed or deleted meanwhile. |
+| EC4 | A caller stores what it fetched, but the key was deleted, overwritten or refilled since it got "not found": the cache refuses the store. |
+
+## Low-level Design Preferences
+
+| ID | Preference |
+| --- | --- |
+| LLD1 | The cache is designed from scratch: no Redis, Memcached or other cache product runs inside it. |

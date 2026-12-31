@@ -9,7 +9,11 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 | [URL Shortener](design-doc/url-shortener/rfc.md) | Reviewed | 12/29/26 | — |
 | [Delivery Service](design-doc/delivery-service/rfc.md) | Reviewed | 12/07/26 | — |
 | [Yelp](design-doc/yelp/rfc.md) | Reviewed | 12/29/26 | — |
-| [Ticketmaster](design-doc/ticketmaster/) | Scoped | 12/29/26 | — |
+| [Ticketmaster](design-doc/ticketmaster/rfc.md) | Reviewed | 12/29/26 | — |
+| [News Feed](design-doc/news-feed/) | Drafting | 12/29/26 | — |
+| [WhatsApp](design-doc/whatsapp/) | Drafting | 12/29/26 | — |
+| [Distributed Cache](design-doc/distributed-cache/) | Drafting | 12/29/26 | — |
+| [Rate Limiter](design-doc/rate-limiter/) | Drafting | 12/29/26 | — |
 | [Netflix](design-doc/netflix/rfc.md) | Reviewed | 12/30/26 | — |
 | [Uber](design-doc/uber/rfc.md) | Reviewed | 12/30/26 | — |
 | [ChatGPT](design-doc/chatgpt/rfc.md) | Reviewed | 12/30/26 | — |
