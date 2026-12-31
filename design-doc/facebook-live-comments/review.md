@@ -188,3 +188,26 @@ Residual risks:
 Unaddressed: R5-1.
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+12/31/26 · design-doc/facebook-live-comments/design.md
+
+Summary: The corrections keep the design's meaning and close R5-1. New and resent posts now share one count, so a changed phone lands at most 30 in a minute with one owner. An honest post past the count waits and is sent again, never shown as failed. The four sentences shortened to make room lose nothing that isn't stated elsewhere.
+
+Closed: R5-1, resolved, in the words of `loop.md` D8.
+
+Objections: none
+
+Spot-checks:
+
+- At most 30 in any 60 s, one owner | own replay: 30; with only resends counted, 60 (the author's order of sending gives 58) | held
+- Honest waits after an 11 s outage | own replay: none at 2.5 s, up to 3 posts for 6 s at 2.2 s; at 2 s up to 12 s, one resend over the row's 10 | held
+- The model's owner counts both kinds | its code | held
+- Batches overlap | first diagram, "up to 256 at once" | held
+- Takeovers skip ended broadcasts | data model, owner "none once ENDED" | held
+- "50 positions from 50n" is 50n to 50n + 49 | recomputed | held
+- Only the named sentences differ from the audited rewrite | diff | held
+- 1,500 words, no script errors, first diagram looked at | run | held
+
+Verdict: approve
