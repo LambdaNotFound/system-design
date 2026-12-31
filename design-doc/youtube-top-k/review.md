@@ -38,3 +38,52 @@ Spot-checks:
 - 300 model runs | no script kept | unchecked
 
 Verdict: revise
+
+## Round 2
+
+12/31/26 · design-doc/youtube-top-k/design.md
+
+Summary: All six objections were answered, five in full.
+A restarted reader now knows every hide: each list carries a status feed position read before its cut.
+Machines are sized by writes, and a stall no longer forgets view IDs.
+Nothing blocking is open. What remains is untested speed, one weak argument against Flink, and an optimistic rebuild time.
+
+Derivation, carried from round 1; R1-1 adds only the feed position:
+
+Views are durable in two zones before the answer.
+One video's load forces dedup by view ID, then one owner per video.
+A cutoff is one cut across all partitions.
+Exact windows need signed minute and hour counts, plus "ever".
+Readers filter spares by a hidden set complete from each list's feed position on.
+
+Closed: R1-1, R1-2, R1-3, R1-4 and R1-5, resolved. R1-6 has its restore time, a guess, so it stays open.
+
+Objections:
+
+- R1-6 | should-fix | Still open: the con needs restores under 250 MB/s, and 100 is a guess. That is 2 Gb/s, a fifth of a 10 Gb/s network, so Flink may meet NFR4. | Rest it on lists waiting for a restore, which a second copy avoids; keep the flip point.
+- R2-1 | nit | "Under 40 minutes" to rebuild a slice holds only on an idle machine; Evidence says 51 beside a full share. | Say under an hour, and state the Appendix's assumption.
+
+Spot-checks:
+
+- Rows verbatim, 1,500 and 300 words | diff, counts | held
+- 0 errors, six diagrams looked at | both scripts | held
+- Restarted reader misses no hide | own model, 0 shown in 300 runs | held
+- IDs expire by a step's first cut | own model: 0 counted twice | held
+- 52 machines, 62,000 writes/s, 1,840 reads/s | recomputed | held
+- 86,617 writes/s, scans at 281 to 316 MB/s | RocksDB wiki, tests 5 and 4 | held
+- Open transaction holds readers back | `KafkaConsumer.java`, `ProducerConfig.java` | held
+- Flink 6 minutes, rebuilds 36 and 9 | recomputed | held
+- ClickHouse transactions | page not opened | unchecked
+
+Residual risks:
+
+- Counting speed is unmeasured, ID lookups and compaction included | trigger: Task 1 measures under 62,000 writes/s a machine beside them.
+- The 30 days' scan rate is unmeasured | trigger: Task 2 measures under about 150 MB/s a machine, past NFR2's 5 minutes.
+- Senders can't vouch within 10 seconds, or a zone carries over 40% | trigger: the play servers' owner says so (Open Questions 1 and 2).
+
+Unaddressed:
+
+- R1-6
+- R2-1
+
+Verdict: approve-with-risks
