@@ -87,3 +87,29 @@ Unaddressed:
 - R2-1
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+12/31/26 · design-doc/youtube-top-k/design.md
+
+Summary: Both open objections are resolved, and the technical meaning holds.
+Flink now loses because its lists wait for a lost machine's restore, while here a second copy is already counting.
+The untested 6 minutes only size that risk, and the rate that would make Flink fair stays stated.
+Rebuilding a lost slice is now "under an hour", which covers an idle machine and a busy one.
+Not an objection, since no requirement rests on it: the ID checker's 9 minutes also assume an idle machine; beside a full share it is about 15.
+
+Closed: R1-6 and R2-1, resolved.
+
+Objections: none
+
+Spot-checks:
+
+- Only the named sentences differ from the audited rewrite | diff | held
+- Flink: 36 GB, 6 minutes at 100 MB/s, 5 at 250 | recomputed | held
+- A second copy needs no restore after a zone loss | the zone-loss evidence row | held
+- Slice rebuild: 36 minutes idle, 51 busy, 54 with later steps | recomputed | held
+- Appendix rebuild rows add up to 36 minutes | recomputed | held
+- 1,500 words, Appendix 299 | both counts | held
+- 0 errors; the six diagrams draw and are unchanged | both scripts, diff | held
+
+Verdict: approve
