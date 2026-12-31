@@ -162,3 +162,30 @@ Unaddressed:
 - R4-1
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+12/31/26 · design-doc/whatnot/design.md
+
+Summary: The corrections hold, and R4-1 is closed.
+Failure Modes now states the limit D9 asked for: an auction ending within 5 to 6 s of an undetected video drop can sell.
+The three trims made to pay for it lose no meaning, and nothing else changed after the audited rewrite.
+Round 4's residual risks stand as written.
+
+Closed: R4-1, resolved.
+
+Objections: none
+
+Spot-checks:
+
+- Only the four named passages differ from the audited text, loop state aside | `diff` against `design.rewritten.md` | held
+- 5 to 6 s | the 6 s silence rule, reports every second, recomputed; D9 | held
+- The wrong-app gap still needs both faults, the app wrong and the event or pages lost | the old bullet | held
+- "Three modes:" | three bullets follow | held
+- Why phones ask another zone, cut from the lead-in | the diagram's notes, viewed | held
+- Database row's con without "at 5 ms each" | Problem Statement; the Pro's 200 changes/s against NFR1's 500 | held
+- Body 1,500 of 1,500 words, Appendix 300 of 300, no dashes | run | held
+- RFC check, no errors, one warning: the architecture diagram is still a brief, drawn at Close | run | held
+- Diagram check, seven drawn, no errors | run | held
+
+Verdict: approve
