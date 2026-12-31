@@ -9,7 +9,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 | [URL Shortener](design-doc/url-shortener/rfc.md) | Reviewed | 12/29/26 | — |
 | [Delivery Service](design-doc/delivery-service/rfc.md) | Reviewed | 12/07/26 | — |
 | [Yelp](design-doc/yelp/rfc.md) | Reviewed | 12/29/26 | — |
-| [Ticketmaster](design-doc/ticketmaster/) | Drafting | 12/29/26 | — |
+| [Ticketmaster](design-doc/ticketmaster/rfc.md) | Reviewed | 12/29/26 | — |
 | [News Feed](design-doc/news-feed/) | Drafting | 12/29/26 | — |
 | [WhatsApp](design-doc/whatsapp/) | Drafting | 12/29/26 | — |
 | [Distributed Cache](design-doc/distributed-cache/) | Drafting | 12/29/26 | — |
