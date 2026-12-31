@@ -57,7 +57,7 @@ One client can add 400,000 requests a second to a peak of 500,000. If servers co
 
 All assumed.
 
-- **Asks.** One message, an ask, covers a request's three rules: 500,000/s (NFR1) ÷ 24 machines = 20,800/s each, and 10,100 more under a flood (EC1). An ask takes 20 µs, unmeasured (Appendix); 1 s ÷ 30,900 = 32 fills the one core that decides. A second holds a standby.
+- **Asks.** One message, an ask, covers a request's three rules: 500,000/s (NFR1) ÷ 24 machines = 20,800/s each, and 10,100 more under a flood (EC1). An ask takes 20 µs, unmeasured (Appendix); 1 s ÷ 30,900 = 32 µs fills the one core that decides. A second holds a standby.
 - **Memory.** 10 million × 4 rows × 100 B = 4 GB: asks set the machine count.
 - **Time.** A round trip between zones is 2 ms, 4 behind another ask (NFR2); a second ask at 8 ms returns by 12.
 
@@ -138,7 +138,7 @@ Counts and answers live in Valkey, an in-memory key-value store (NFR2). The clie
 
 ### Client Identity
 
-The gateway's checked caller (FR2); an IPv6 block is a /64. People behind one IPv4 address share a limit; a many-user app has no total.
+The client is the gateway's checked caller (FR2); an IPv6 block is a /64. People behind one IPv4 address share a limit; a many-user app has no total.
 
 ### Gateway Check
 
@@ -170,9 +170,9 @@ sequenceDiagram
     end
 ```
 
-The own count, a bucket of N from the first lost answer, refuses no good client (NFR4).
+A server's own count, a bucket of N from the first lost answer, refuses no good client (NFR4).
 
-**A flood can't overload its machine (EC1).** A refusal closes its rule on that server until a unit frees, or for ten units, 100 ms at least, while the client is proven over the fixed rule, which the 429 then names: 1,000 requests, refused or not, in the last second. Only 1,000 units a second can pass, so any flood makes about ten asks for each (simulated).
+**A flood can't overload its machine (EC1).** A refusal closes its rule on that server until a unit frees. While the client is proven over the fixed rule (1,000 requests, refused or not, in the last second), the closing lasts ten units, 100 ms at least, and the 429 names the fixed rule. Only 1,000 units a second can pass, so any flood makes about ten asks for each (simulated).
 
 **Every wait covers every rule (FR5).** The shared count tells the exact wait, other refusals at least the longest W/N of the request's rules, by when each frees a unit.
 
@@ -217,7 +217,7 @@ sequenceDiagram
     A->>B: returns as the standby, so no client has two counts
 ```
 
-**Planned work is a takeover too (EC2).** A tool restarts, replaces or adds one machine at a time, and zeroes only counts an hour old, the longest window, but for two moves after a lost zone, or off a slow partner.
+**Planned work is a takeover too (EC2).** A tool restarts, replaces or adds one machine at a time. It zeroes only counts an hour old, the longest window, except in two moves after a lost zone or a move off a slow partner.
 
 ### Rule Delivery
 
@@ -250,7 +250,7 @@ sequenceDiagram
 
 A process starts with the set in force, even with Postgres down.
 
-**A change or undo takes 35 s, or up to 55 while servers crash and restart (FR4).** One refused during another's trial can take 85; a deploy stops 2% to 42% of good changes: pause it.
+**A change or undo takes 35 s, or up to 55 while servers crash and restart (FR4).** One refused during another's trial can take 85; a deploy stops 2% to 42% of good changes: pause the deploy.
 
 ## Alternatives Considered
 
@@ -279,15 +279,15 @@ A process starts with the set in force, even with Postgres down.
 
 Five failure modes matter:
 
-- **A count machine or zone dies or slows.** Until the standby is back, losing the partner too leaves its clients to servers counting alone; a second zone, all clients, until an operator acts. That risk ends about 10 minutes (assumed) after the first zone returns. Clients held on a slow partner are late or counted alone: move them back or, if load slows both, add machines. Drain a slow zone's gateways. Three blips an hour everywhere restart all counts (NFR5). Alert on late asks and held moves.
+- **A count machine or zone dies or slows.** Until the standby is back, losing the partner too leaves its clients to servers counting alone; losing a second zone, all clients, until an operator acts. That risk ends about 10 minutes (assumed) after the first zone returns. Clients held on a slow partner are late or counted alone: move them back or, if load slows both, add machines. Drain a slow zone's gateways. Three blips an hour everywhere restart all counts (NFR5). Alert on late asks and held moves.
 - **Servers count alone.** With count machines unreachable or, for new addresses, full, a client gets up to 100 times its limit. Alert on own-count refusals and filling memory.
 - **Both asks are lost as a flood starts.** A server passes the 80 requests waiting, a second failure (NFR5, Appendix).
-- **The address is our load balancer's.** Signed-out callers share a limit. Alert when 429s jump.
+- **The address is the load balancer's.** Signed-out callers share a limit. Alert when 429s jump.
 - **A valid rule is far too low.** Run `watch` first.
 
 Metrics that track:
 
-- Per rule: refusals, `would_refuse`, clients, roughly (FR4).
+- Per rule: refusals, `would_refuse`, roughly how many clients (FR4).
 - Time added, second asks, rule versions, `stopped` changes.
 
 ## Open Questions
@@ -327,7 +327,7 @@ struct RuleLimit { rule: RuleId, version: Version,  // 42 < 42 stopped < 43
 struct Refusal { rule: RuleId, version: Version, wait: Duration, pause: Duration }
 ```
 
-Every answer says how long proof lasts: under a second, so no pause outlasts a wait. Closings and proofs run from the ask's sending, so end early; the wait runs from the answer, so is never short. Servers ignore a closing older than their rule.
+Every answer says how long proof lasts: under a second, so no pause outlasts a wait. Closings and proofs run from the ask's sending, so they end early; the wait runs from the answer, so it is never short. Servers ignore a closing older than their rule.
 
 ## References
 
@@ -454,6 +454,7 @@ Every answer says how long proof lasts: under a second, so no pause outlasts a w
 - C8: confirmed at checkpoint 8 (D15); carries Amendment 12/31/26 (D16). EC2's row is the amended text (Requirements). Open Question 3 and "planned restarts zero counts" are gone (Open Questions, Overview). Count Takeover carries the limit: one machine at a time, and only counts that have run an hour. Found while writing that clause, and older than it: with 12 of the 24 primaries in one zone, losing that zone leaves no majority to vote, so planned work never makes such a zone, and after a lost zone another failure needs an operator until enough primaries have moved home (Count Takeover, Failure Modes). Notes: P44 taken, the load balancer drains a slow zone's gateways (Failure Modes). P45 taken: machines pair up across zones and each hosts the other's standby on a second core, so 24 machines, not 48; standbys on machines of their own are the rival now, in place of shared empty spares, which would be 36 (Overview, Estimates, Count Takeover, Count store, Open Questions, Work Breakdown, Appendix, References). P46 taken: rule ids are public (API). For length, why a stopped text must be outranked moved into Rule Delivery's diagram, that the own count lets each server pass N is said in Failure Modes alone, and wording was tightened in API, Gateway Check, Shared Count and Work Breakdown. Evidence follows. Conflicts with a requirement: none.
 - R3: all four objections accepted. R3-1: the 20 µs an ask is stated as unmeasured, rebuilt from a script that was executed, with what a wrong figure costs in machines (Estimates, Open Questions, Appendix, References). R3-2: slowness moves the same counts at most once an hour, silence always (Count Takeover). R3-3: the effect and the length of the exposure after a lost zone, shortened by taking note P47, two moves home without the one-hour wait (Failure Modes, Count Takeover). R3-4: qualified (Count Takeover). For length, that the ten worst reports are ignored moved from the Appendix into Count Takeover's diagram, "save it again" into Rule Delivery's, and wording was tightened in Estimates, Count Takeover, Rule Delivery and Failure Modes. Evidence follows. Conflicts with a requirement: none. changes confirmed: R3-2
 - R4: both objections accepted. R4-1, with note P48: what clients get while a slow partner is held in place, the way out, and an alert that covers held moves (Failure Modes); the hold is stated beside the limit, and the tool for planned work excepts a move off a slow partner, since its one-hour rule would have forbidden the way out (Count Takeover). R4-2: marked assumed (Failure Modes). For length, wording only was tightened in Overview, Shared Count, Count Takeover, Rule Delivery and Alternatives Considered; that each machine hosts its partner's standby and watcher is now said by the Count Takeover diagram and the Overview alone. Evidence follows. Conflicts with a requirement: none.
+- editorial: adopted
 
 ## Objection responses
 
