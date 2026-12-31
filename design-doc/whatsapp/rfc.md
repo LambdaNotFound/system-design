@@ -70,7 +70,44 @@ Loads (NFR2, EC5) and 1 KB copies are assumed, in one region.
 
 This RFC defines a relay: one leader per chat orders and stores messages; one per person keeps a copy for each device. The first tick waits only for the chat's leader; later steps repeat until confirmed. NFR2's 30 seconds hold through any one fault, however long, that cuts off up to 45M devices, plus one second per further 2M; another fault restarts them (51 s). NFR5 rests on replacing leaders fast (Open Question 2); both bounds rest on the login rate (5).
 
-*Diagram: apps, connection servers, chat and person partitions in three datacenters; sends, copies, confirmations, ticks, pushes through Apple and Google.*
+One message's path:
+
+```mermaid
+flowchart TB
+  apps(["Apps on phones<br/>and linked devices"]):::external
+  push["Apple and Google"]:::external
+
+  subgraph region [Region]
+    conn("Connection servers<br/>475 in each datacenter")
+    cl[("Chat's leader<br/>datacenter 1<br/>order, members")]:::leader
+    bl[("Recipient's leader<br/>datacenter 2<br/>a copy per device")]:::leader
+    al[("Sender's leader<br/>datacenter 3<br/>ticks")]:::leader
+    r[("Two replicas of each<br/>in the other datacenters")]:::store
+  end
+
+  apps ==>|"sends,<br/>confirmations"| conn
+  conn ==>|"copies,<br/>ticks"| apps
+  conn -.->|"push,<br/>no text"| push
+  push -.->|wake| apps
+  conn <==>|"sends in,<br/>one tick out"| cl
+  cl ==>|copies| bl
+  conn <==>|"confirmations in,<br/>copies, pushes out"| bl
+  bl ==>|"saved, read"| al
+  al ==>|"two ticks,<br/>blue"| conn
+  cl -->|Raft log| r
+  bl -->|Raft log| r
+  al -->|Raft log| r
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef leader fill:#dcfce7,stroke:#16a34a,stroke-width:3px,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- Datacenter numbers are one example; any can lead.
+- **Blue:** servers. **Green:** replicas, leaders thick-edged. **Gray:** external.
+- **Thick arrows:** messages, confirmations, ticks.
 
 Deep dives, the riskiest parts: Chat Partition (order, retries) and Person Partition (dying connections, ticks).
 

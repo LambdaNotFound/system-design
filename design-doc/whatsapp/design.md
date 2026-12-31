@@ -70,7 +70,44 @@ Loads (NFR2, EC5) and 1 KB copies are assumed, in one region.
 
 This RFC defines a relay: one leader per chat orders and stores messages; one per person keeps a copy for each device. The first tick waits only for the chat's leader; later steps repeat until confirmed. NFR2's 30 seconds hold through any one fault, however long, that cuts off up to 45M devices, plus one second per further 2M; another fault restarts them (51 s). NFR5 rests on replacing leaders fast (Open Question 2); both bounds rest on the login rate (5).
 
-*Diagram: apps, connection servers, chat and person partitions in three datacenters; sends, copies, confirmations, ticks, pushes through Apple and Google.*
+One message's path:
+
+```mermaid
+flowchart TB
+  apps(["Apps on phones<br/>and linked devices"]):::external
+  push["Apple and Google"]:::external
+
+  subgraph region [Region]
+    conn("Connection servers<br/>475 in each datacenter")
+    cl[("Chat's leader<br/>datacenter 1<br/>order, members")]:::leader
+    bl[("Recipient's leader<br/>datacenter 2<br/>a copy per device")]:::leader
+    al[("Sender's leader<br/>datacenter 3<br/>ticks")]:::leader
+    r[("Two replicas of each<br/>in the other datacenters")]:::store
+  end
+
+  apps ==>|"sends,<br/>confirmations"| conn
+  conn ==>|"copies,<br/>ticks"| apps
+  conn -.->|"push,<br/>no text"| push
+  push -.->|wake| apps
+  conn <==>|"sends in,<br/>one tick out"| cl
+  cl ==>|copies| bl
+  conn <==>|"confirmations in,<br/>copies, pushes out"| bl
+  bl ==>|"saved, read"| al
+  al ==>|"two ticks,<br/>blue"| conn
+  cl -->|Raft log| r
+  bl -->|Raft log| r
+  al -->|Raft log| r
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef leader fill:#dcfce7,stroke:#16a34a,stroke-width:3px,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- Datacenter numbers are one example; any can lead.
+- **Blue:** servers. **Green:** replicas, leaders thick-edged. **Gray:** external.
+- **Thick arrows:** messages, confirmations, ticks.
 
 Deep dives, the riskiest parts: Chat Partition (order, retries) and Person Partition (dying connections, ticks).
 
@@ -519,6 +556,7 @@ total                                                    25.3
 - R3: answered round 3; all four accepted. R3-1: the phone an app encrypted for doesn't count when its backup held the message unsent; the figure says so, and the text names the added loss. R3-2: `pushed` is set once Apple or Google has the push, and until then the person's current leader queues it again. R3-3: Open Question 5, with what fails at 7% and at 15% less; the Overview cites it. R3-4: the three replicas are shown. Notes of D11, all taken: P30 is R3-3, and the question names the 1M connections too; P31, an app in line has its checks answered and holds its messages, so neither its check nor its 10 s clock makes it change servers; P32 is R3-1; P33 is R3-2. To make room, repeated or shortened: that a change takes a place, the next leader's repeats, the 102 posts/s of a full group (the Appendix has the 1,024 in 10 s), refusals stored under their ID (Step 2 has it), why a short outage ends no session (the Appendix's rival has it), who draws the random ID (the schema has it). No conflict with a requirement. Sections edited: Estimates, Overview, API, Data model and storage, Chat Partition, Person Partition, Datacenters and regions, Encrypting again, Open Questions, Work Breakdown, Evidence. Body 1,485 words, above the 1,430 aimed for; Appendix 300. changes confirmed: R3-1, R3-2
 - editorial: adopted with corrections: R4-1, Datacenters and regions, One line: the app, not the server, holds its messages while in line. R4-2, Encrypting again, the figure's second question: the key the app encrypted for counts for a message its backup held unsent if the backup held that key too; and the paragraph under the figure: the loss is "can't show that Bob's phone is unchanged", in place of "Bob changed phones or its backup held the message unsent". Evidence, the rows "The protocol keeps every invariant" and "Each rule is needed": the new runs. Notes of D12: P34 is R4-2, P36 is R4-1. P35, fetching the device lists before a restored app sends, is left out: nobody listed it as an objection, and no requirement as amended breaks without it. A laptop linked since the backup carries the same phone key, so its ask is answered; a phone changed since falls under the loss the text states. 4,000 runs with the backup's own lists hold. Fetching them first would still spare some of that loss, so Task 5 should do it. The rest of the rewrite is as the auditor left it. No conflict with a requirement. Body 1,491 words, no change from the rewrite; Appendix 300. changes confirmed: R4-2
 - E1: answered editorial check 1; E1-1 accepted, as D14 decides. Section edited: Encrypting again, the figure's second question and the paragraph under the figure, both back to the text round 4 approved. Evidence, the rows "The protocol keeps every invariant" and "Each rule is needed": back to that text too, whose runs tested this rule. R4-1's edit and the rest of the adopted text stay. This corrects the `editorial:` entry and the R4-2 response. P34 is withdrawn: a key in a backup isn't always older than the restore, since a second backup can hold one learned after the first restore; R4-2 is now closed by stating the loss. On P35, fresh device lists don't make a restored app's sending safe: with them it encrypts an "unsent" message for whoever holds the number now, and only an honest service that still remembers the message's ID, for 31 days, drops that copy. So "Task 5 should do it" no longer stands. Left for Task 5: what a restored app may send again by itself, and when it asks Alice first; and the mark that a backup held a message unsent has to stay with it in later backups. No conflict with a requirement. Body 1,493 words, above the 1,430 aimed for, from 1,491; Appendix 300. changes confirmed: E1-1
+- diagram: embedded (Mermaid, from diagrams/architecture.md); 1,500 of 1,500 words, from 1,493. Edited: Overview, the `*Diagram:` line only. The legend leaves out the thin and dashed arrows, which the picture labels itself.
 
 ## Objection responses
 
