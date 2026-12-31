@@ -523,3 +523,35 @@ Answer: in the staff engineer's words, below. (12/31/26)
 > | EC4 | Some must be left out and a comment competing by score has none: it waits 3 seconds for one, then until the 4th may only fill a place that scored ones leave empty, and after that is no longer picked, so the selection goes on when scores stop (assumed). |
 >
 > With these pasted unchanged, I'd sign. My three doubts from last time stand: the guessed comment rates, hiding everything after 10 seconds on poor networks, and the graph's 5 seconds for a new block.
+
+### C23 to C27, and the sign-off
+Question: Five findings of the second final check, each with options or a recommendation: EC3 against FR1 (C23), moderating someone you have blocked (C24), what "any failure" covers (C25), a burst on a smaller broadcast (C26), what "by a given score" compares (C27); two wordings; the full wording of every changed row; then: do you sign, and which three assumptions matter most if wrong?
+Asked: 12/31/26
+Answer: in the staff engineer's words, below. (12/31/26)
+
+> **C23** Shown. It needs no block list, and a removal still takes it off.
+>
+> **C24** (a). The cost: a broadcaster sees people they blocked, or who blocked them, on their own broadcast. (b) lets someone abuse a broadcaster unseen by blocking them first, and leaves it to moderation. (c) turns a private block into a public ban, and a graph outage would then stop posting. The other direction stays: someone who blocked the broadcaster isn't shown the broadcaster's comments.
+>
+> **C25** Say it, so nobody designs for a double failure any other way.
+>
+> **C26** Any one, then back to NFR1's number for it. If a smaller one bursts beside the giant, the total is 80,000 + 10,000 + 27,500 = 117,500 a second, not 110,000: 2.9 times normal. I also change "is refused" to "may be refused", since a system with room to spare shouldn't refuse.
+>
+> **C27** The row says "of the same few seconds"; the exact timing is the design's.
+>
+> **Wordings:** both confirmed. In the Problem Statement, "within a couple of seconds" becomes "within seconds".
+>
+> | ID | Wording |
+> | --- | --- |
+> | FR2 | A signed-in viewer sees every comment, in FR4's order, while at most 30 arrive in any 10 seconds; beyond that, a label says some are left out, and they see 30 per 10 seconds that everyone shares (picked the broadcaster's first, then by a given score among those of the same few seconds, and shown in one sequence as picked), plus up to 10 more per 10 seconds of their friends', each added at the end as it comes; from 10 seconds after either of two people blocks the other, neither is shown or loads the other's comments, which aren't replaced, though those already on screen stay until comments are next loaded, by a reconnect too, and the broadcaster and moderation still see everyone's. |
+> | FR4 | A viewer can page back through every comment that isn't removed, or hidden from them by FR2's blocks, in one unchanging order, from now or from any moment of the broadcast, while it is live and for as long as its video is kept. |
+> | NFR3 | **Taking back.** A removal confirmed during the broadcast leaves 99% of connected screens within 2 seconds and every screen within 10, older pages included, through any failure, if need be by EC2's hiding; pages read after any removal never hold what it removed, whose text is kept 90 days for moderators only (assumed). |
+> | EC1 | Comments on any one broadcast at a time jump to 80,000 a second for 30 seconds: all are confirmed, 99% within 2 seconds, and friends' may be left out, as exceptions to NFR2 and FR2, while only the excess over that load, or over NFR1's for that broadcast once the 30 seconds end, may be refused, at once (assumed). |
+> | EC3 | The friend and block graph is down: people who need no block list, or whose list the system still holds, see comments but no friends' beyond the shared ones, and everyone else sees none but their own until their list loads, but can post, as an exception to FR2, FR3, FR4, NFR2 and NFR4. |
+>
+> I read the whole doc again. **Signed**, with these rows and the Problem Statement change pasted unchanged. I sign as the persona the user delegated to; the user has not read it.
+>
+> **Assumptions that matter most if wrong**
+> 1. **Phones rarely lose contact for 10 seconds.** If they often do, EC2's blank lists become unbearable. "Every screen" shrinks to "every connected screen", and the removal deep dive loses its guarantee.
+> 2. **One giant, at 10,000 comments a second.** At 1,000, spreading one broadcast's writes is overbuilt. With several giants at once, gateways and write capacity grow with each.
+> 3. **The graph's promises:** 40,000 friend lists a second, and a block reported in 5 seconds. Without them we keep our own copies of friends and blocks, a new store to keep fresh, or drop the friends' lane.

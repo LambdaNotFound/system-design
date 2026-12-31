@@ -78,6 +78,7 @@ This environment's network blocks most hosts. The persona read [1], [2] and [7] 
 | Paging back at 50,000 pages a second reads 2.5 million comments a second, 750 MB/s | 50 a page × 300 bytes (2.9) | assumed |
 | 600 gateways, so that two zones carry everyone | 20 million ÷ 50,000 × 3 ÷ 2 (2.7) | assumed |
 | 2,500 comments a second on the second biggest broadcast | 2 million viewers ÷ 800, the biggest one's ratio (C21) | assumed |
+| 117,500 comments a second at worst, 2.9 times normal | 80,000 on a smaller broadcast + 10,000 + 27,500 (C26) | assumed |
 | After a zone loss, 6.7 million viewers in the 20 seconds left after noticing are 333,000 joins a second; at 100,000 they take 67 seconds | a third of 20 million (3.10) | assumed |
 
 ## Open questions
@@ -87,6 +88,8 @@ This environment's network blocks most hosts. The persona read [1], [2] and [7] 
 | May unscored comments reach 8 million screens when the classifier is down (1.13, EC4)? | the staff engineer | yes, after 3 seconds and behind scored ones; if not, only the broadcaster's show until scores return |
 | Will viewers on poor networks accept comments that vanish after 10 seconds without contact (2.6, EC2)? | the staff engineer | yes, assumed; if not, FR5 can only promise connected screens |
 | Does the graph report a block within 5 seconds (C14, LLD2)? | the staff engineer | yes, assumed; if not, FR2's 10 seconds after a block grow by the difference |
+
+The three assumptions the staff engineer ranked highest at sign-off, 12/31/26: that phones rarely lose contact for 10 seconds (EC2); one giant broadcast, at 10,000 comments a second (NFR1); the graph's 40,000 friend lists a second and its 5 seconds for a new block (LLD2).
 
 ## Decomposition
 
@@ -128,6 +131,11 @@ This environment's network blocks most hosts. The persona read [1], [2] and [7] 
 | C20 | EC1, NFR1 | What is refused past the burst | all; or the excess | the excess over 80,000, and over 10,000 after the 30 seconds; one broadcast at a time | 12/31/26 |
 | C21 | NFR1 | The others together could be a second giant |  | at most 2 million viewers and 2,500 comments a second on any other; two finals at once isn't promised | 12/31/26 |
 | C22 | FR2, FR5 | Is an automatic reconnect a load |  | yes | 12/31/26 |
+| C23 | EC3, FR1 | People without a block list see none, their own included |  | their own is shown | 12/31/26 |
+| C24 | FR2, FR4, FR5 | A broadcaster can't see, and so can't remove, the comments of someone behind a block | see everyone; leave it to moderation; a block also bars | the broadcaster and moderation see everyone's on that broadcast | 12/31/26 |
+| C25 | NFR3, NFR4 | "Any failure" is wider than one machine or zone |  | by EC2's hiding, said in the row | 12/31/26 |
+| C26 | EC1, NFR1 | A burst on a smaller broadcast, and its limit afterwards |  | any one broadcast, then NFR1's number for it: 117,500 a second in all at worst; the excess may be refused, not must | 12/31/26 |
+| C27 | FR2, NFR2 | The best 30 of ten seconds can't be on screen within 5 |  | best among those of the same few seconds; the timing is the design's | 12/31/26 |
 
 ## Humanizer
 
