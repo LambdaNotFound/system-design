@@ -8,7 +8,7 @@
 
 ## Background
 
-Services read data far more often than it changes, straight from its databases, the origins.
+Services read data far more often than it changes, and read it straight from its databases, the origins.
 
 ## Problem Statement
 
@@ -63,11 +63,11 @@ All assumed:
 
 ### Overview
 
-This RFC defines a cache of 405 machines in three zones that keeps each value on two, except while repairing a loss. Keys hash into 32,768 partitions. A numbered map, agreed by three referees, one per zone, gives each a primary and, in another zone, a backup. A library in each caller calls the primary.
+This RFC defines a cache of 405 machines in three zones that keeps each value on two, except while repairing a loss. Keys hash into 32,768 partitions. Three referees, one per zone, agree on a numbered map that gives each partition a primary and, in another zone, a backup. A library in each caller calls the primary.
 
 *Diagram: libraries; zones with machines, referee, spare; both copies; calls, renewals, map, reports.*
 
-Deep dives: Missing and Hot Keys, which can sink a machine, and Copies and Failover, where losses meet freshness.
+The two deep dives are Missing and Hot Keys, which can sink a machine, and Copies and Failover, where losses threaten freshness.
 
 ### API
 
@@ -137,7 +137,7 @@ sequenceDiagram
     P-)K: new x, nobody waits for this
 ```
 
-**Callers hold hot values (EC1).** Once a key takes a tenth of a primary's load, replies say `hot` and the copy's remaining lease. The library reuses the value that long, within its lifetime.
+**Callers hold hot values (EC1).** Once a key takes a tenth of a primary's load, replies say `hot` and the copy's remaining lease. The library reuses the value for that long, within its lifetime.
 
 After 20 ms of silence the library asks the backup, which answers only with a value.
 
@@ -163,13 +163,13 @@ move:   for repairs, planned work (FR4) and backups silent for 1.5 s. The
 return: machines join as new and empty; failing ones wait for an operator.
 ```
 
-**No old value returns (NFR3, EC3).** A map commits once two of three referees log it (Raft). A copy it takes away then can't get two yeses, even if its machine never hears of it: it and callers' values from it end within 0.8 s.
+**No old value returns (NFR3, EC3).** A map commits once two of three referees log it (Raft). A copy that the map takes away then can't get two yeses, even if its machine never hears of the map: the copy, and callers' values from it, end within 0.8 s.
 
-**A lost referee is replaced (NFR4, FR4).** When one falls silent to both others, or its machine leaves or restarts, a map gives its seat to another machine in its zone, once two of the old three and two of the new log it. The old one stops when it logs that map; the new one starts once it commits. So any two yeses that count include a referee with the newest map.
+**A lost referee is replaced (NFR4, FR4).** When one falls silent to both others, or its machine leaves or restarts, a map gives its seat to another machine in its zone, once two of the old three and two of the new log it. The old referee stops when it logs that map; the new one starts once the map commits. So any two yeses that count include a referee with the newest map.
 
 **Dark time.** A lost zone's keys are dark for 1.5 s (1.8 s if failing), plus at most 1 s (assumed) for the map: just under twice normal reads.
 
-**Failing counts as dead, late doesn't (EC5).** Libraries report reads that a primary leaves unanswered for 100 ms, even if the backup answers, marked waits aside. Primaries report unconfirmed changes. A machine or zone is failing if a fifth of its reads or changes with each of the two other zones fail for 1.5 s, whichever end is broken. Any other bad one stays, its values read from backups in about 22 ms. If two zones fail at once, nobody goes. After any removal for failing, no single machine goes for 10 minutes.
+**Failing counts as dead, late doesn't (EC5).** Libraries report reads, other than marked waits, that a primary leaves unanswered for 100 ms, even if the backup answers. Primaries report unconfirmed changes. A machine or zone is failing if a fifth of its reads or changes with each of the two other zones fail for 1.5 s, whichever end is broken. Any other bad one stays, and its values are read from backups in about 22 ms. If two zones fail at once, nothing is removed. After any removal for failing, no single machine is removed for 10 minutes.
 
 ```mermaid
 sequenceDiagram
@@ -207,22 +207,22 @@ sequenceDiagram
 
 **Chosen:** Two copies, and leases any two of three referees renew.
 
-- **Leases between primary and backup, as in PacificA.** Pro: losing all referees silences nobody. Con: a lost zone also silences primaries it backed up, two thirds of keys, so NFR2 allows 1.5 s.
-- **Removing late machines.** Pro: nobody is woken. Con: large values make healthy machines late; emptying those can flood an origin (NFR2).
+- **Leases between primary and backup, as in PacificA.** Pro: losing all referees silences no copy. Con: a lost zone also silences primaries it backed up, two thirds of keys, so NFR2 allows 1.5 s.
+- **Removing late machines.** Pro: no operator is woken. Con: large values make healthy machines late; emptying those can flood an origin (NFR2).
 
 ## Failure Modes and Observability
 
 Four modes matter:
 
 - **A zone is lost.** Two thirds of values keep one copy until it returns and refills, in 150 s.
-- **A machine or zone is late.** An operator, alerted, removes it.
+- **A machine or zone is late.** An alerted operator removes it.
 - **A key turns hot.** Its machine is slow until callers hold it, within 1 s.
 - **A referee is lost.** The other two replace it. An exception to FR4 and NFR4's 2%: losing a machine in the milliseconds of a planned seat move can silence every copy for up to 0.6 s.
 
 Metrics that track:
 
 - `not_found` per service, alerting at 1.5 times last week's.
-- p99, `unavailable` and backup delay per machine, partitions with one copy, and live referees, alerting within a minute.
+- p99, `unavailable` and backup delay per machine, partitions with one copy, and referee yeses each machine gets, alerting within a minute.
 
 ## Open Questions
 
@@ -359,6 +359,7 @@ Pages and papers were read on 12/30/26 unless a row says otherwise. The simulati
 - C5: revised to checkpoint 5 and the second Amendment 12/31/26. EC5 carried word for word; Copies and Failover now says that any other bad machine or zone stays, not only a late one, and the Overview says "late or flaky". N25, done (Failing counts as dead): a read counts as unanswered when its primary is silent for 100 ms, even if the backup answered. Counting it takes that 100 ms, so a failing zone is noticed after 1.8 s, not 1.7 s, and its keys are dark for at most 2.8 s, 1.93 times normal reads (Dark time). N26, done (Appendix, Callers also): one reader gets the `not_found`. N27, taken, because the rule gets shorter and it closes NFR2 for a zone lost while a popular value fills two cards, which can last for hours (A wrong removal stays small): only two failing zones stop a removal, no longer two failing machines, and the 10 minutes follow any removal for failing. It replaces the third point of D4 with the wording D5 offers. N28, left: a single loss is dark for under 3 s, so no signed row needs the cap; a longer dark time takes a second loss, and the cap would be a new mechanism that has to know each origin's normal reads. N29, taken: `remove` (API) points at EC5, which covers late and failing machines alike, and "tests" is gone from Work Breakdown, task 3, which now cites EC5. N30, checked: `fleet` had not sent the second reads. With them both cards fill, and under checkpoint 4's rule none or one machine went, not one every 10 minutes; under N27's rule it is one every 10 minutes again, and now the runs show it. Evidence: the rows on dark time, on what goes, on what stays, on shared causes and on what is left to the operator corrected, among them a figure of 1.87 times that counted from the first report, not from the fault, and one of over twice normal reads for a single machine, which holds only for origins above 99.75% hits; two rows added, for N25 and N27. No requirement conflicts. The API's calls, the data model, both request flows and both sequence diagrams are unchanged.
 - R1: responded to round 1, all six objections accepted. R1-1 and R1-2 share one rule (Copies and Failover: `renew`, A lost referee is replaced): two yeses count only if they name the same three referees, and a map gives a silent, leaving or restarting referee's seat to another machine in its zone. It replaces the referee sentence under Planned work and "A referee's seat" in the Appendix. R1-3: Open Question 3. R1-4: an entry sketch (Data model and storage); `change` now compares with the entry. R1-5: Failure Modes and Observability. R1-6: the alternative's crossover and the Appendix's hot key table. Notes from checkpoint 6: N31, taken: Dark time says "just under twice"; reports every 0.1 s stay a way out for the drills. N32, taken as a check: the runs had not slowed the filling, and now do; no value is lost unless a copy gets under about 5 Mbit/s, which is in Evidence. To make room, without changing a rule: "A copy goes only when another is full" and Planned work are now in `move`, with the old primary's handover, the silent newcomer and the even deal in the Appendix's Moves; the pause between retries is in Callers also; the cap on `not_found` past 3 s is only in Open Question 1; two API sentences that repeated FR1 and NFR5, the Overview's sentence on late machines and 0.1 s as the hot key's window are cut. Also edited: Estimates (wording), Missing and Hot Keys (wording), Removing late machines too (wording), Work Breakdown (referee seats in Task 1). Evidence: rows on seats, a dead referee, N32, the crossover and the third copy added; four corrected. No requirement conflicts. The API's calls, both request flows and both sequence diagrams are unchanged; the entry was never shown before, so: changes confirmed: R1-4
 - R2: responded to round 2, all three objections accepted. R2-1: a referee's seat moves for silence only when both others find it silent (Copies and Failover: A lost referee is replaced). R2-2: the exception to FR4 and NFR4's 2% is stated (Failure Modes: A referee is lost). R2-3, with N33: the entry's mark also covers values that were dropped or ran out (Data model and storage). N34, taken: one sentence in the Evidence row on seat moves. N35, left: it narrows the window but doesn't close it, so R2-2's exception would stay and the design would gain a rule. To make room, with no rule changed: words trimmed in Background, Estimates, Data model, Callers hold hot values, `move`, the lease's lead-in, Removing late machines, Open Questions 2 and 3, and Failure Modes, where "Losing two silences every copy" is cut, since a second loss is under Out of Scope. Evidence: a row on dropped and expired values from a new run of `copy`; the rows on overtaking changes, seat moves, a dead referee, a loss during a seat move, and `copy`'s limits edited. No requirement conflicts. The API, both request flows and both sequence diagrams are unchanged. The entry keeps its fields, but a backup now also keeps a mark for a dropped or expired value: changes confirmed: R2-3
+- editorial: adopted with corrections: R3-1, "live referees" becomes "referee yeses each machine gets" (Failure Modes and Observability, metrics). Nothing else differs from the audited text, whose meaning held. 1,494 words of 1,500; the Appendix 299 of 300
 
 ## Objection responses
 
@@ -376,3 +377,7 @@ Round 2:
 - **R2-1: accepted.** The sentence now reads "When one falls silent to both others". In a cut between zones A and B, C still hears A's referee, so no seat moves, and zone A's copies keep the yeses of A and C (A lost referee is replaced).
 - **R2-2: accepted.** "A referee is lost" now states the exception: losing a machine in the milliseconds of a planned seat move can silence every copy for up to 0.6 s.
 - **R2-3: accepted.** The fault is real: with drops and short lifetimes added, the simulation returned old values when a backup forgot those numbers, and none in 2,000 runs when it kept them. The entry now reads "gone" if deleted, dropped or expired, and a backup keeps that until older refills have arrived (Data model and storage).
+
+Round 3:
+
+- **R3-1: accepted.** The metric counted the wrong thing: a referee that both others still hear, but that no longer answers cache machines, looks live and keeps its seat. It now counts the yeses each machine gets from referees, so a missing third yes alerts within a minute. An operator can then `drain` that referee's machine, which moves the seat, before a zone loss leaves copies with one yes (Failure Modes and Observability, metrics). The rule for moving a seat is unchanged.
