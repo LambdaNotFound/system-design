@@ -62,31 +62,31 @@ Loads (NFR2, EC5) and 1 KB copies are assumed, in one region.
 - **Connection servers.** 950M devices ÷ 1M each; any two datacenters must hold all: 475 × 3 = 1,425.
 - **Copies.** 3M messages/s × 3.1 = 9.3M/s. Clearing EC5's backlog, 60 × (90M - C), in 600 s beside that needs C = 16.6M/s. Build 18M/s: 8 minutes.
 - **Waiting.** 100B messages/day × 3.1 × 5% to dead devices × 30 days × 1 KB = 465 TB: 0.6 TB on each of 2,400 partition servers (Appendix).
-- **Moving a datacenter.** 317M devices noticing within 15 s, spread over 240 s, add 1.32M logins/s to the usual 1.5M: 1.41M/s per survivor. Build 1.5M/s: 99% are back in 248 s (simulated).
+- **Moving a datacenter.** 317M devices noticing within 15 s, spread over 240 s, add 1.32M logins/s to the usual 1.5M: 1.41M/s per survivor. Build 1.5M/s: 99% are back in 248 s (simulated), or 45M cut off by a smaller fault in 30.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines a relay: one leader per chat orders and stores messages; one per person keeps a copy for each device until confirmed. The first tick waits only for the chat's leader; later steps repeat until confirmed. NFR2's 30 seconds hold through any one fault, however long; a separate second one restarts them, up to 51 s in all. NFR5 rests on replacing leaders fast (Open Question 2).
+This RFC defines a relay: one leader per chat orders and stores messages; one per person keeps a copy for each device until confirmed. The first tick waits only for the chat's leader; later steps repeat until confirmed. NFR2's 30 seconds hold through any one fault that cuts off at most 45M devices (Open Question 5), however long; a separate second one restarts them, up to 51 s in all. NFR5 rests on replacing leaders fast (Open Question 2).
 
-*Diagram: connection servers between apps, chat partitions and person partitions; sends, fan-out, copies, confirmations, ticks, pushes through Apple and Google; three datacenters.*
+*Diagram: apps, connection servers, chat and person partitions in three datacenters; sends, copies, confirmations, ticks, pushes through Apple and Google.*
 
 The deep dives are the riskiest parts: Chat Partition (order, retries, removals) and Person Partition (dying connections, true ticks).
 
 ### API
 
-An app numbers its frames per chat and repeats each until answered.
+Each `send`, `create` and `change` carries an ID the app draws at random, so an app restored from a backup reuses none. It has one on the way per chat, keeping the order typed (NFR3), and repeats it until answered.
 
-- `send(chat, number, known, bodies)` returns the message's place in the chat: one tick (FR1). A chat of two is named by its sorted person IDs, so either can start it. `known` is the device-list version used per member; `bodies`, a ciphertext per device, or one for a group.
-- `create(group, number, people)`, with an app-picked ID, and `change(group, number, add | remove | leave, person)` return a place too (FR2).
-- `confirm(copies)` once saved, or `unreadable(copies)`; `read(chat, sender, places)` (FR5).
-- `again(chat, place, device, body | declined)` answers an `ask` (EC3): it fills that `WANTED` row, or is dropped.
+- `send(chat, id, known, bodies)` returns the message's place in the chat: one tick (FR1). A chat of two is named by its sorted person IDs, so either can start it. `known` is the device-list version used per member; `bodies`, a ciphertext per device, or one for a group.
+- `create(group, id, people)` and `change(group, id, add | remove | leave, person)` return a place too (FR2).
+- `confirm(copies)` once saved, or `unreadable(copies)` (Encrypting again); `read(chat, sender, places)` (FR5).
+- `again(chat, place, device, body | declined)` fills a `WANTED` row, or is dropped (EC3).
 - `devices(people)`; `members(chat, place)`, up to where a removed caller left; `link`, `unlink`, `replace_phone` (FR4).
 
 `copy`, `ticks` and `ask` arrive in windows of 256: confirming one releases the next.
 
-Errors: `NOT_MEMBER`, `FULL` and `TOO_LARGE` (a ciphertext over 64 KB) are final: stored, using up their number. `GAP`: send the skipped number first. `EXPIRED`: answered over 31 days ago. `BUSY`: retry later; nothing else holds up later messages.
+Errors: `NOT_MEMBER`, `FULL` and `TOO_LARGE` (a ciphertext over 64 KB) are final, stored under the ID. `BUSY`, also sent during elections: retry later.
 
 ### Data model and storage
 
@@ -108,14 +108,14 @@ erDiagram
     sent {
         id chat PK
         id device PK
-        int number PK
+        id message PK "random, drawn by the app"
         answer answer "place and last_change, or refusal"
     }
     entries {
         id chat PK
         int place PK
         time accepted_at
-        id device "with its number"
+        id device
         map known
         int last_change
         bytes bodies
@@ -170,9 +170,11 @@ erDiagram
     inbox ||--o{ asks : "WANTED, sends"
 ```
 
-Each partition has a replica in every datacenter; their leader commits a write once two hold it (the Raft algorithm), so it outlives any one (NFR1). Rows live in RocksDB, a library keeping sorted keys on local disk.
+Chats and people hash onto 80,000 partitions, which never split: none outgrows one. Each has a replica in every datacenter; their leader commits a write once two hold it (the Raft algorithm), so it outlives any one (NFR1). Rows live in RocksDB, a library keeping sorted keys on local disk.
 
-Copies expire 30 days after acceptance, `sent` rows after 31, except a device's last. Every 12 hours deleted rows are purged from files, Raft's log and snapshots; nothing is backed up (NFR4).
+A small Raft group maps partitions to servers. To move a replica or replace a lost one, another server there copies the leader's snapshot, catches up, then joins (80 s for a dead server's, Appendix).
+
+Copies expire 30 days after acceptance, `sent` rows after 31; a later retry is a new message. Every 12 hours deleted rows are purged from files, Raft's log and snapshots; nothing is backed up (NFR4).
 
 ### Chat Partition
 
@@ -180,32 +182,26 @@ The leader takes a chat's frames one at a time:
 
 ```mermaid
 flowchart TB
-    q1(["Step 1: is (device, number)<br/>already in sent?"])
-    same["Return that answer (EC1)"]
-    q2(["Step 2: is number last + 1,<br/>the order typed (NFR3)?"])
-    gap["Higher: GAP<br/>Lower: EXPIRED"]
-    q3(["Step 3: a member, with room,<br/>and no text over 64 KB?"])
-    ref["Commit the refusal<br/>in sent, return it"]
-    c["Step 4: commit entry, sent row,<br/>any member change"]
-    a["Step 5: answer with its place,<br/>one tick"]
-    f["Step 6: fan out per member,<br/>up to 256 past last stored"]
-    x["Step 7: stored for all,<br/>delete the entry"]
+    q1(["Step 1: device and message ID<br/>already in sent?"])
+    same["Return that answer (EC1),<br/>also to a sender<br/>removed since"]
+    q2(["Step 2: a member, room,<br/>no text over 64 KB?"])
+    ref["Commit the refusal in sent,<br/>so no late duplicate is<br/>accepted, and return it"]
+    c["Step 3: commit entry,<br/>sent row, any change<br/>of members"]
+    a["Step 4: answer with<br/>its place, one tick"]
+    f["Step 5: fan out per member, up to 256 past the last stored. Each copy names the member's previous place and is stored only after it; a missing one is resent at once"]
+    x["Step 6: stored for all,<br/>delete the entry"]
     q1 -->|yes| same
     q1 -->|no| q2
-    q2 -->|no| gap
-    q2 -->|yes| q3
-    q3 -->|no| ref
-    q3 -->|yes| c
+    q2 -->|no| ref
+    q2 -->|yes| c
     c --> a --> f --> x
 ```
 
-**Retries.** Step 1 precedes step 3, so a removed sender still learns an earlier message was accepted. A stored refusal can't block the next number or be accepted later.
-
 **Removals.** A change takes a place too. Fan-out goes to the members at an entry's place: nothing later reaches the removed (EC4), nothing earlier a newcomer (FR2).
 
-**Fan-out.** It has its own budget: EC5's backlog waits in `entries` up to 4 minutes. A separate stream per member runs up to 256 copies past the last stored: a full group's 102 posts/s need 21 when answers take 200 ms (NFR2). Each copy names the member's previous place and is stored only after it, so `received` has no gaps; a missing one is resent at once. A new leader repeats what `entries` holds; `received`, committed with the copies, turns repeats away (NFR4).
+**Fan-out.** It has its own budget: EC5's backlog waits in `entries` up to 4 minutes. A stream of 256 is ample: a full group's 102 posts/s need 21 when answers take 200 ms (NFR2). A new leader repeats what `entries` holds; `received`, without gaps and committed with the copies, turns repeats away (NFR4).
 
-**Pros:** one decider for order, membership and repeats. **Cons:** losing it pauses its chats about 10 s (assumed); planned restarts hand over first.
+**Pros:** one decider for order, membership and repeats. **Cons:** losing it pauses its chats about 10 s (assumed); planned restarts hand over first. Messages typed offline leave one round trip apart.
 
 ```mermaid
 sequenceDiagram
@@ -215,12 +211,13 @@ sequenceDiagram
     participant D as Bob's phone
     participant AL as Alice's leader
     Note over A,AL: connection servers relay between phones and leaders
-    A->>C: send, number 5
+    A->>C: send, ID 7f3a
     C->>C: commit entry and sent row in two datacenters
     C-->>A: place 812, one tick
     C->>B: copy of 812, after 811, with known
     B->>B: 811 is stored, so commit an inbox row per device, and received
     B-->>C: stored up to 812
+    Note over B,D: a phone without a session gets a push at once (FR3)
     Note over C: every member stored: delete the entry
     B->>D: copy 812, its own 20 s timer starts
     D->>D: decrypt, save
@@ -250,29 +247,32 @@ flowchart LR
     f3["The link between<br/>two servers"]
     f4["A connection server hears<br/>no leader on either path"]
     f5["The person's leader"]
+    f6["Both paths from the app's<br/>server to a chat's leader"]
     n1["<b>App on screen</b><br/>checks every 10 s,<br/>waits 5"]
-    n2["<b>Leader</b><br/>times each copy alone, pausing only while its server reports it queued and moving. At 20 s, ends the session, pushes, and repeats close for that attempt"]
-    n3["<b>Both servers</b><br/>after 3 s, repeat what is<br/>unanswered on the<br/>other path"]
+    n2["<b>Leader</b><br/>times each copy alone, starting over whenever the device's network stack acknowledges more of the bytes queued up to its end. At 20 s, ends the session, pushes, and repeats close for that attempt"]
+    n3["<b>Both servers</b><br/>after 3 s, move all their traffic to the other path, repeat what is unanswered, and stay there until that path falls silent"]
     n4["<b>That server</b><br/>expects a greeting a second from each leader that has a majority. After 10 s without, closes the connections of that leader's people, unless two replicas say they're electing"]
+    n6["<b>App</b><br/>has no answer, nor BUSY,<br/>10 s after its message<br/>was delivered"]
     n5["<b>New leader</b><br/>hands over again what<br/>is unconfirmed"]
-    r["App connects to<br/>another server, gets<br/>every waiting copy"]
+    r["App connects to a server<br/>in another datacenter, gets<br/>every waiting copy"]
     k["Connection stays"]
     f1 --> n1 --> r
     f2 --> n2 --> r
     f4 --> n4 --> r
+    f6 --> n6 --> r
     f3 --> n3 --> k
     f5 --> n5 --> k
 ```
 
-Servers reach each other directly or through another datacenter; without the second, one broken link between datacenters would make 211M devices reconnect. Phones without a session get a push at once (FR3).
+Servers also reach each other through another datacenter; otherwise one dead link would make 211M devices reconnect. The move lasts, so only its first seconds are slow (NFR2).
 
-**Ticks (FR5).** Bob's leader commits "Bob saved 812" in Alice's partition, then deletes his copy. Ticks are sets: a repeat changes nothing, and "up to 812" would be false if 811 couldn't be decrypted. Alice's app keeps a tick it can't match yet (EC1), and counts, since reading can take months; `last_change` names the members.
+**Ticks (FR5).** Ticks are sets: a repeat changes nothing, and "up to 812" would be false if 811 couldn't be decrypted. Alice's app keeps a tick it can't match yet (EC1), and counts, since reading can take months; `last_change` names the members.
 
 **Each step, lost in turn,** is repeated from the one before:
 
 ```mermaid
 flowchart TB
-    s1["<b>On Alice's phone, no tick</b><br/>If the datacenter is lost before the tick leaves,<br/>number 5, sent again, returns place 812"]
+    s1["<b>On Alice's phone, no tick</b><br/>If the datacenter is lost before the tick leaves,<br/>ID 7f3a, sent again, returns place 812"]
     s2["<b>In the chat's entries, one tick</b><br/>If the chat's leader is lost mid-way,<br/>the next one fans out again,<br/>ignored where already stored"]
     s3["<b>In Bob's inbox</b><br/>If the connection or Bob's leader is lost,<br/>the copy is handed over again"]
     s4["<b>Saved on Bob's phone</b><br/>If the confirmation is lost, the copy comes again,<br/>isn't shown, and is confirmed again"]
@@ -289,7 +289,7 @@ flowchart TB
 
 ### Datacenters and regions
 
-When one is lost, the other two elect leaders and continue (NFR5). A cut-off datacenter can't commit or tick, and its connection servers, hearing no leader, close. At login, only devices whose session a lost server held can get `BUSY`; others go straight in, unless they alone exceed the login budget.
+When one is lost, the other two elect leaders and continue (NFR5). One that loses only its internet side keeps its leaders, but its connection servers, hearing no device, count as lost too; the others send all pushes. At login, only devices a lost server held can get `BUSY`, unless the rest alone exceed the budget.
 
 Chats and people have home regions; two long legs cost 200 ms of NFR2's 500.
 
@@ -299,13 +299,13 @@ sequenceDiagram
     participant X as Datacenter 1
     participant Y as Datacenters 2 and 3
     participant D as Bob's phone
-    A->>X: send, number 5
+    A->>X: send, ID 7f3a
     X->>Y: commit
     Y-->>X: stored
-    Note over X: lost or cut off before the tick leaves
-    Note over Y: after 3 s of silence its servers count as lost,<br/>before the first apps notice at 5 s
-    Y->>Y: elect new leaders, about 10 s (logins wait for them)
-    A->>Y: send, number 5 again
+    Note over X: lost, cut off, or without its internet side<br/>before the tick leaves. If cut off, it can't commit or tick,<br/>and its connection servers, hearing no leader, close
+    Note over Y: a server counts as lost once silent for 3 s on both paths, or once it<br/>says no device has acknowledged anything for 2 s (normally<br/>100,000 a second do): before the first apps notice, at 5 s
+    Y->>Y: unless Datacenter 1's leaders still answer,<br/>elect new ones, about 10 s (logins wait)
+    A->>Y: send, ID 7f3a again
     Y-->>A: place 812, one tick
     Y->>Y: fan out remaining entries again
     alt Bob's app is on screen
@@ -327,17 +327,19 @@ sequenceDiagram
 
 ### Encrypting again
 
-A device missing from `known`, or replacing a phone with copies waiting, gets `WANTED` rows, which ask all of Alice's devices (EC3):
+A device missing from `known`, replacing a phone with copies waiting, or reporting one `unreadable` gets `WANTED` rows, which ask all of Alice's devices (EC3):
 
 ```mermaid
 flowchart TB
+    u["<b>A copy is unreadable</b><br/>Its row turns WANTED, its place in the window is freed, and no tick is sent. EC3 doesn't excuse it: it's owed until answered or its 30 days end. If the next body fails too, ask again only when the device reconnects"]
     q0["Bob's leader asks all of Alice's devices, once no 'saved' for that place is still on its way"]
     q1(["Did this device send the<br/>message, or get it from<br/>the service?"])
-    wait["<b>Confirm the ask only</b><br/>A copied history has no ticks. If the message itself comes later, answer then"]
+    wait["<b>Confirm the ask only</b><br/>A copied history has no ticks, nor has an app restored from a backup for older messages. If the message itself comes later, answer then"]
     q2(["Waiting ticks taken in, has<br/>any device of Bob's saved it?"])
     enc["<b>Encrypt it again</b><br/>same place in the chat"]
-    q3(["Is the asking device under<br/>the same phone as that one?"])
+    q3(["Same phone_key as the<br/>one kept with that tick,<br/>whatever the service<br/>says now?"])
     no["<b>Decline</b><br/>a changed phone gets no<br/>delivered message"]
+    u --> q0
     q0 --> q1
     q1 -->|no| wait
     q1 -->|yes| q2
@@ -346,8 +348,6 @@ flowchart TB
     q3 -->|yes| enc
     q3 -->|no| no
 ```
-
-The `phone_key` her app kept with the tick settles the last question, whatever the service says now.
 
 ## Alternatives Considered
 
@@ -367,7 +367,7 @@ The `phone_key` her app kept with the tick settles the last question, whatever t
 
 **Chosen:** RocksDB under Raft, our logic inside the leader.
 
-- **TiKV, a distributed key-value database on the same two parts.** Pro: it splits and repairs itself. Con: sessions live outside it; unless every write checks their owner, copies committed while it changes wait past 30 s (NFR2).
+- **TiKV, a distributed key-value database on the same two parts.** Pro: it moves and repairs replicas itself, which we must build. Con: sessions live outside it; unless every write checks their owner, copies committed as it changes wait past 30 s (NFR2).
 
 ## Failure Modes and Observability
 
@@ -388,12 +388,13 @@ Metrics that track:
 2. **Are a third of leaders replaced within 30 s?** Current design: assumed. If not, NFR5 fails.
 3. **Do pushes wake phones?** Current design: assumed. If not, background phones need checks: 95M/s.
 4. **Is a message 3.1 copies?** Current design: assumed. At 5.2, EC5's backlog takes 58 minutes.
+5. **Can one phone network lose a datacenter with over 45M devices?** Current design: assumed not. At 100M, some wait 57 s (NFR2).
 
 ## Work Breakdown
 
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
-| 1 | Partitions | Raft, load tests (NFR1, NFR5). | none |
+| 1 | Partitions | Raft, partition map, replica moves and repair, load tests (NFR1, NFR5). | none |
 | 2 | Chat Partition | Places, members, fan-out (FR1, FR2, NFR3, EC1, EC4, EC5). | Task 1 |
 | 3 | Person Partition | Inbox, ticks, purging (FR3, FR5, NFR4, EC2). | Task 1 |
 | 4 | Connection servers | Admission, push (NFR2, NFR5). | Task 3 |
@@ -422,13 +423,14 @@ total                                                    25.3
 **Minor rivals.**
 
 - Cassandra, a database whose replicas all accept writes: no election, but two can give out one place (NFR3).
-- Kafka, a partitioned log: cheap accepts, but it discards by age, not confirmation (NFR4).
-- Order by server clocks: no leader to replace, but a removal is ordered only after others' ticks (EC4).
-- App-picked IDs for chats of two: one naming rule, but two first messages can make two chats (NFR3).
-- One timer a connection: less to track, but a dropped copy waits behind confirmed ones (NFR2).
+- Kafka, a partitioned log: cheap accepts, but discards by age, not confirmation (NFR4).
+- Order by server clocks: no leader, but a removal is ordered only after others' ticks (EC4).
+- Numbered messages: several on the way, but a restored app reuses numbers (FR5).
 - One place at a time to each member: no gaps, but one 200 ms away gets 5 posts/s of 102 (NFR2).
-- Leaders answering apps' checks: any break shows, but so does every election, at 95M checks/s.
+- Leaders answering apps' checks: any break shows, but so does every election.
 - One login queue: no session read, but 6M untouched devices wait past 30 s (NFR5).
+
+**Lost server.** (1,395 + 465) TB ÷ 240,000 replicas = 7.8 GB; 100 a server, copied by 100 others at 100 MB/s (assumed): 80 s.
 
 **Linked devices.** One unseen for 30 days is unlinked, its copies deleted (FR4).
 
@@ -451,7 +453,7 @@ total                                                    25.3
 
 | Claim | Source | Label |
 | --- | --- | --- |
-| Requirement rows and loads; NFR2's 30 seconds hold through any one fault, and a separate second one restarts them | `requirement.md` and its Amendment 12/30/26; meanings from `scoping.md`, "How to read the rows" | observed |
+| Requirement rows and loads; NFR2's 30 seconds hold through any one fault, and a separate second one restarts them | `requirement.md` and its Amendments of 12/30/26 and 12/31/26, the second counting a lost internet side as a lost datacenter; meanings from `scoping.md`, "How to read the rows" | observed |
 | About 1M connections a server; one owner per record; 98% hit rate of the write-back cache | [High Scalability, 2014](https://highscalability.com/how-whatsapp-grew-to-nearly-500-million-users-11000-cores-an/), read 12/30/26 | observed |
 | 950 connection servers, 1,425 to lose a datacenter | NFR2: 950M ÷ 1M, then 475 × 3 | assumed |
 | 3.1 copies a message, 1.3 devices, 59 chats a person, 5% dead devices, 1 KB, 50 B an identity | `scoping.md`, Evidence | assumed |
@@ -459,10 +461,17 @@ total                                                    25.3
 | At 5.2 copies: 57.5 minutes | same model | assumed |
 | 99% of 317M devices back in 248 s with 1.5M logins/s in each survivor, 252 s with 1.4M, 295 s with 1.3M | `capacity.py`: noticed evenly over 15 s, delays even over 240 s, refused ones retry after 10 to 30 s, all apps on screen, all 1.5M changes counted as logins; not tested: networks, uneven servers | assumed |
 | Refusing the first wave is affordable: 317M ÷ 15 s ÷ 950 servers = 22,000 handshakes/s a server | `openssl speed` on a 2018 desktop: 22,320 X25519 operations and 27,376 P-256 signatures/s a core, so about 7,900 handshakes, 3 cores | inferred |
-| The protocol keeps every invariant when messages are lost, repeated and reordered, leaders restart, members change, devices are linked and unlinked, and phones are replaced | `protocol.py`, extended for checkpoint 2 with fan-out that runs ahead and with old chats copied to a new laptop: 10,000 random runs, 200,379 messages, 510,289 owed copies, 64,581 copies turned away because the one before was missing, no failure. Checked: shown once; owed copies arrive; typed order; nothing blocked for good; no copies for non-members; no false or lost ticks; no ticked message the service never stored; no deleted copy returns; a device there at acceptance is never declined; a changed phone never gets a message whose "saved" the service has. Not tested: Raft, disks, expiry, lying apps, and a lying service; the window is 6, not 256. Copies are excused when no device of the sender's holds the message any more (51,021) | observed |
-| Each rule is needed | same model with one rule changed back, 2,000 runs each, runs that fail. P13: a copy stored without the one before it, 1,097; each copy naming the place before it, not the member's previous one, 404 (a member who left and came back is stuck). P16: a laptop answers from a copied history, 5. P17: `received` turns `again` away, 1,971. P2: only `NOT_MEMBER` stored, 858; a refused number reused, 14. P4: any saved device makes a phone "new", 524; only the sending device asked, 82; no rule for changed phones, 209. P7: unmatched ticks dropped, 37. P10: no `received`, 1,473. Older rules: member check first, 227; no gap check, 1,313; no refusals stored, 562; today's member list, 1,214; copy deleted before the tick is stored, 68; "up to" ticks, 538; no `last_change`, 20; ticks taken in after encrypting again, 21. P8, an ask that overtakes a "saved", is too rare for random runs (0 of 14,000); played step by step in `directed_p8.py`, the old rule gives a changed phone a delivered message and this one declines it | observed |
+| The protocol keeps every invariant when messages are lost, repeated and reordered, leaders restart, members change, devices are linked and unlinked, phones are replaced, apps are restored from a backup (R1-1) and copies can't be decrypted (R1-4) | `protocol.py`, extended for round 1: 10,000 random runs, 185,533 messages, 504,622 owed copies, 7,154 restores, 3,683 undecryptable copies, no failure. Checked: shown once; owed copies arrive; typed order; nothing blocked for good; no copies for non-members; no false or lost ticks; no tick on a message the service never stored; no deleted copy returns; a device there at acceptance is never declined; a changed phone never gets a message whose "saved" the service has. Excused: 51,581 copies whose sender has no device left that may answer, 654 of them undecryptable ones that FR1 still owes; and a restored app's own lost history and ticks. A frame sent before a restore is taken as arrived or lost by its end. Not tested: Raft, disks, expiry, lying apps, a lying service, an app that doesn't know it was restored (it can lack a tick, as when a service withholds one); the window is 6, not 256 | observed |
+| Each rule is needed | same model with one rule changed back, 2,000 runs each, runs that fail. R1-1: numbered messages, 203, each a tick on a message never stored; random IDs with many on the way, 1,315, typed order. In the reviewer's trace, played step by step in `restored_id.py`, numbers tick a fifth message that isn't stored; IDs store it. A restored app answers asks for older messages, 19. R1-4: `unreadable` leaves the row as it was, 283; counts as saved, 336. Older rules: a copy stored without the one before it, 973; each copy naming the place before it, not the member's previous one, 355; a laptop answers from a copied history, 13; `received` turns `again` away, 1,980; any saved device makes a phone "new", 519; only the sending device asked, 190; no rule for changed phones, 243; unmatched ticks dropped, 31; no `received`, 1,377; member check first, 53; today's member list, 1,108; copy deleted before the tick is stored, 53; "up to" ticks, 609; no `last_change`, 12; ticks taken in after encrypting again, 12. With one message on the way, an unstored refusal rarely shows: 2, and 1 when only `NOT_MEMBER` is stored. An ask that overtakes a "saved" is played step by step in `directed_p8.py` | observed |
+| One message on the way costs a round trip each | 50 typed offline in one chat at 200 ms: 10 s, spent before the service has them, so outside NFR2's times | inferred |
+| A datacenter that loses only its internet side is known before its apps notice, and healthy logins don't wait (R1-2) | `capacity3.py`, fluid: a server normally gets 1M ÷ 10 s = 100,000 acknowledgements a second for its answers to checks; 2 s without one, up to 1 s to the next greeting and 0.25 s on the way = 3.25 s, before the first apps notice at 5 s: no moved app passes as another, healthy logins wait 0 s; never noticed, 151 s; known at 6 s, 15 s. Acknowledgements, not checks, so it also shows when only the way out is broken. A connect counts as one, so a server that recovers stops counting as lost. Not tested: a server with few devices, where silence means little; it then does no harm beyond a reconnect | assumed |
+| A fault that cuts off up to 45M devices, 14% of a datacenter's, stays within 30 s | same model: noticed over 5 to 15 s, 2M logins/s free after 0.5M/s of healthy ones: 45M takes 30 s, notice included; 60M, 37 s; 100M, 57 s; healthy logins share that line | assumed |
+| A move to the second path must last (R1-3) | `perframe.py`: 40 of the 81 placements of sender's server, chat leader, person leader and recipient's server cross one given link between datacenters; a rule per frame would add 3 s to each while it is down. `links.py` always kept the move | observed |
+| The timer on a slow link (R1-6) | `slow.py`, bytes acknowledged reported each second. 26 kbit/s, 256 copies of 1 KB: counting bytes handed to the socket, 5 sessions; starting over on acknowledged bytes, 1 session, 81 s. One copy of 64 KB at 10 kbit/s: never arrives, against 53 s. A link that dies ends the session 20 s after its last acknowledged byte, and a copy acknowledged by the network stack but never confirmed, 20 s after that. Not tested: loss on the link | observed |
+| A replica moves or is replaced by copying a snapshot, catching up without a vote, then joining (R1-5) | [Raft](https://raft.github.io/raft.pdf), sections 6 and 7, read 12/30/26 | observed |
+| 80 s to replace a dead server's replicas; no partition needs to split | (465 TB × 3 + 465 TB) ÷ (80,000 × 3) = 7.75 GB; 240,000 ÷ 2,400 = 100 a server, among the 799 others in its datacenter; 7.75 GB ÷ 100 MB/s = 78 s, a guess until Task 1 measures it. The busiest chat is a full group, 102 posts/s. Servers keep a copy of the map, so losing its group only stops moves. After a lost datacenter nothing is rebuilt elsewhere | assumed |
 | One place at a time leaves a far member minutes behind; 256 past the last stored keeps up (P13) | `fanout_rate.py`, 1,024 posts in 10 s to one member, 10 ms a commit, last copy late by: one at a time, 205 s when answers take 200 ms, 82 s at 80 ms, 2.3 s at 2 ms; 256 ahead, 0.1 s, with at most 22 on the way. One in 1,000 lost: resent only after 1 s, the 99th percentile is 1.3 s late, past NFR2's 500 ms; resent as soon as the member's leader reports the gap, 0.35 s or less in 297 of 300 runs. The member's leader gone for 10 s: last 10.2 s late. By hand: 102.4 posts/s × 0.21 s = 21.5; 256 ÷ 0.21 = 1,219 places/s. Not tested: many members at once | observed |
-| One fault that never heals stays within 30 s (P14, P18) | `links.py`: one awake device, one leader, six connection servers in three datacenters, 1,000 runs a fault, worst delay: a lost copy 22.6 s; the link between leader and server, both ways or one, 4.2 s, with the connection kept; a server that hears no other server, or not this leader, 12.9 s; a dead server 15.4 s; a move 15.3 s; a leader replaced in 4 to 14 s, 0.2 s and no connection closed; an app restored with a lower attempt number, 1.4 s. The rules of checkpoint 1: a dead link or a cut-off server leaves the device silent to the end in every run. Without the silence rule: the same for a cut-off server. Closing on silence without asking the replicas: 829 of 1,000 elections close the connection. Not tested: two faults, links that come and go, slow links and the timer's pause, and a second path that is itself down | observed |
+| One fault that never heals stays within 30 s (P14, P18) | `links.py`: one awake device, one leader, six connection servers in three datacenters, 1,000 runs a fault, worst delay (the same within 0.2 s in 300 runs with every reconnect going to another datacenter): a lost copy 22.6 s; the link between leader and server, both ways or one, 4.2 s, with the connection kept; a server that hears no other server, or not this leader, 12.9 s; a dead server 15.4 s; a move 15.3 s; a leader replaced in 4 to 14 s, 0.2 s and no connection closed; an app restored with a lower attempt number, 1.4 s. The rules of checkpoint 1: a dead link or a cut-off server leaves the device silent to the end in every run. Without the silence rule: the same for a cut-off server. Closing on silence without asking the replicas: 829 of 1,000 elections close the connection. Not tested: two faults, links that come and go, and a second path that is itself down. An app without an answer or `BUSY` for 10 s changes servers (P20): 10 s, then a login; not modelled | observed |
 | Closing connections on a dead link between datacenters, with no second path, misses NFR2 | P14's 2 in 9: 950M × 2/9 = 211M devices, ÷ (3 × 1.5M - 1.5M usual) = 3M logins/s = 70 s. Copies on the second path meanwhile: 9.3M × 2/9 × 1 KB × 8 = 17 Gbit/s | inferred |
 | Greetings are cheap | 1,425 connection servers × 2,400 partition servers × 2 paths = 6.8M/s, 2,850/s sent by each partition server; one names every partition its server leads | inferred |
 | A lost link doesn't make leaders bounce | Raft's traffic uses both paths too, and [Raft](https://raft.github.io/raft.pdf), section 6, has servers ignore vote requests while they hear a leader, read 12/30/26. Not modelled | inferred |
@@ -492,5 +501,13 @@ total                                                    25.3
 - R0: first draft. Deep dives: Chat Partition and Person Partition. Delivery capacity is 18M copies/s, above the 15.5M that scoping assumed, because NFR2's peak can follow EC5's spike.
 - C1: revised to D1. P1: a chat of two is named by its sorted person IDs. P2: every final refusal is stored and uses its number; `EXPIRED` is only for a number already answered. P3: one timer a copy, `close` repeated until the connection is dropped, numbered connection attempts. P4: an `ask` goes to all the sender's devices, and `phone_key` in a tick tells a device the person already had from a changed phone. P5: only a device whose session row was open on a lost server can get `BUSY` at login. Notes taken: P6 to P12; P10 and P11 by `received` and fan-out per member, which replace `fanned_to` and raise the rows a message from 22.9 to 25.3 (2,400 servers still hold). Preferences a, b, d, e and f as answered; c, g and h unchanged. The replaced options (app-picked IDs, one timer a connection, one login queue) are in the Appendix's minor rivals, for space. To hold the word budget, the schema and the accept steps became Mermaid diagrams, each with the rows and steps it had plus these changes. No conflict with a requirement. Sections edited: Background, Estimates, Overview, API, Data model and storage, Chat Partition, Person Partition, Datacenters and regions, Encrypting again, Open Questions 1 and 3, Appendix, Evidence. Body 1,453 words, above the 1,430 aimed for; Appendix 300.
 - C2: revised to D2 and the Amendment that D3 decided. P13: a chat's leader runs up to 256 places past the last one a member has stored; each copy names the member's previous place and is stored only after it. P14: servers have a second path through another datacenter, so a dead link closes nothing; a connection server that hears a leader on neither path for 10 s closes that leader's connections, unless two replicas say they're electing. Closing alone, as P14's rule reads at its simplest, would have met it for one device but made 211M reconnect at once, 70 s of logins, so a check keeps succeeding when the second path works and fails only when neither does. Notes taken: P15, servers count as lost after 3 s, the session row counts after the session has ended, and everyone can get `BUSY` once ordinary logins alone exceed the budget; P16, a copied history answers no ask; P17, `again` fills its `WANTED` row or is dropped, and every ask is confirmed; P18, `close` names its attempt, and a lower number is told the highest. The 51 s and its reading are in the Overview; reconnects go to another server; logins wait for an election. Also changed: the timer's pause covers a copy still queued at its connection server, since a window of 256 on a slow phone would otherwise end sessions for good. The replaced option (one place at a time) and a rival to the silence rule (leaders answer checks) are in the Appendix's minor rivals, for space; the Appendix lost its purging and releases lines and the confirmations figure. No conflict with a requirement. Sections edited: Background, Out of Scope, Overview, API, Data model and storage, Chat Partition, Person Partition, Datacenters and regions, Encrypting again, Alternatives Considered, Failure Modes and Observability, Appendix, Evidence. Body 1,449 words, above the 1,430 aimed for; Appendix 300.
+- R1: answered round 1; all six accepted. R1-1: a random ID replaces the send number, and an app has one message on the way per chat, so numbers, `GAP`, `EXPIRED` and the last `sent` row kept for good are gone; a retry after 31 days is a new message, as "How to read the rows" says. R1-2: a connection server says when no device acknowledges anything, and then counts as lost; pushes leave through the others. R1-3: the move to the second path lasts, and "lost" means silent on both. R1-4: `unreadable` turns the row `WANTED`. R1-5: a fixed 80,000 partitions, a map, replicas replaced by snapshot. R1-6: the timer starts over on acknowledged bytes. Checkpoint 3's notes: P19 to P22 all taken; P19 is R1-3, P21 is R1-2, P22 is R1-6, and P20 is the app that changes servers after 10 s. Found while testing: a restored app has lost ticks, so it answers no ask for older messages. Reconnects go to another datacenter. New limit, now Open Question 5 and in the Overview: a fault that cuts off more than 45M devices but not a whole datacenter misses NFR2's 30 seconds. To hold the budget, several sentences moved into the diagrams, and two minor rivals left the Appendix (app-picked IDs for chats of two, one timer a connection). Sections edited: Estimates, Overview, API, Data model and storage, Chat Partition, Person Partition, Datacenters and regions, Encrypting again, Alternatives Considered, Open Questions, Work Breakdown, Appendix, Evidence. Body 1,481 words, above the 1,430 aimed for; Appendix 297. changes confirmed: R1-1, R1-2, R1-4
 
 ## Objection responses
+
+- R1-1 | accepted | Messages carry a random ID instead of a count (API, `sent`, Step 1), so a restored app can't reuse one, and new text gets a new place. One message on the way per chat keeps the typed order that numbers kept. The reviewer's trace now ends with the message stored; 10,000 runs with 7,154 restores hold, and the old rule fails 203 of 2,000.
+- R1-2 | accepted | A server whose devices all stop acknowledging says so in its greeting after 2 s and counts as lost (Datacenters and regions), 3.25 s in and before the first apps notice at 5 s. Its devices then get `BUSY` when over budget, and healthy logins wait 0 s, not 151. Leaders in that datacenter stay, and push through the others.
+- R1-3 | accepted | The figure in Person Partition says both servers move all their traffic and stay until that path falls silent; the text says only the first seconds are slow. A server counts as lost when silent for 3 s on both paths.
+- R1-4 | accepted | Encrypting again, first box: the row turns `WANTED`, the window slot is freed, no tick is sent, and the message stays owed until an app of the sender's answers or the 30 days end. A second failure waits for a reconnect, so a broken app can't keep the sender's phone busy. If no app of the sender's comes back, FR1 isn't met, and no service that can't read messages can mend that (NFR4).
+- R1-5 | accepted | Data model and storage: 80,000 partitions that never split, a small Raft group for the map, replicas moved or replaced by snapshot, 80 s for a dead server's (Appendix). The Store alternative says we must build this, and Task 1 holds it.
+- R1-6 | accepted | The leader's timer for a copy starts over only when the device's network stack acknowledges more of the bytes queued up to that copy's end. 256 copies at 26 kbit/s take 81 s in one session; a dead link still ends it after 20 s.
