@@ -59,3 +59,15 @@ Made by the staff engineer, on the user's delegation, during the design loop and
 | NFR5 | **Fairness.** Only a team within its share, a percentage of the changes the engine can record, is promised NFR2, whatever the others do, and only for the first 20,000 steps and program turns a second in any one queue, a limit that adding machines doesn't raise; others may use what it leaves idle, except that NFR2 may fail it for up to 10 seconds while it takes that back (assumed). |
 
 Why: a queue has one home machine, so a team within its share that puts more than that in one queue is late until it splits the queue. Lifting the limit would mean passing workers' requests between machines, to help only a team that puts about a fifth of the engine's hand-outs in one queue.
+
+## Amendment 12/31/26
+
+Made by the staff engineer, on the user's delegation, during the design loop and before any approval; the user has not read it.
+
+**NFR4.** It now reads:
+
+| ID | Requirement |
+| --- | --- |
+| NFR4 | **Surviving a failure.** Losing any machine or zone loses nothing acknowledged, and at peak everything works again within 1 minute, until when calls may be refused and work may wait, except that starts may be refused, and planned ones wait, for up to 3 minutes, both as an exception to FR1 to FR5, NFR2 and NFR5, and no step's time limit runs out until a minute after its run is back, as an exception to FR3 (assumed). |
+
+Why: the starts refused while a lost zone recovers are all asked for again at once, and at peak the engine has too little spare room to take them within a minute without making running work late. Refusing starts for longer costs callers a retry; taking them within the minute would cost about a fifth more machines all year.
