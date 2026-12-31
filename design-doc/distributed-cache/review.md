@@ -123,3 +123,29 @@ Unaddressed:
 - R3-1
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+12/31/26 · design.md · Failure Modes and Observability, second `Metrics that track:` bullet
+
+Summary: The correction holds, and R3-1 is closed.
+
+- The metric now counts the yeses each machine gets from referees. A referee that its peers still hear, but that no longer answers cache machines, shows up as a missing third yes within a minute.
+- An operator can then drain that referee's machine, which moves its seat before a zone loss could leave copies with one yes.
+- The rule for moving a seat is unchanged, and so is the rest of the audited text.
+
+Closed: R3-1, resolved.
+
+Objections: none
+
+Spot-checks:
+
+- Only this bullet differs from the audited text above the loop-state marker | diff of the two files | held
+- Two yeses keep a copy answering, so a missing third is the warning | Copies and Failover, `renew` | held
+- Draining a referee's machine moves its seat | Copies and Failover, "A lost referee is replaced" | held
+- 1,494 of 1,500 words; the Appendix 299 of 300 | recounted | held
+- Neither script reports an error; the warnings are the two amended rows and the diagram brief | both scripts run | held
+
+Round 3's residual risks stand as written. Nothing is left unaddressed.
+
+Verdict: approve
