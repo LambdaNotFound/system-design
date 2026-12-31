@@ -12,7 +12,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 | [Ticketmaster](design-doc/ticketmaster/rfc.md) | Reviewed | 12/29/26 | — |
 | [News Feed](design-doc/news-feed/rfc.md) | Reviewed | 12/29/26 | — |
 | [WhatsApp](design-doc/whatsapp/rfc.md) | Reviewed | 12/29/26 | — |
-| [Distributed Cache](design-doc/distributed-cache/) | Drafting | 12/29/26 | — |
+| [Distributed Cache](design-doc/distributed-cache/rfc.md) | Reviewed | 12/29/26 | — |
 | [Rate Limiter](design-doc/rate-limiter/rfc.md) | Reviewed | 12/29/26 | — |
 | [Netflix](design-doc/netflix/rfc.md) | Reviewed | 12/30/26 | — |
 | [Uber](design-doc/uber/rfc.md) | Reviewed | 12/30/26 | — |
