@@ -12,7 +12,7 @@ Backend teams build programs from a jobs table, poller and queue.
 
 ## Problem Statement
 
-A crash between saving state and queueing the next step strands a run. The forcing question is how to record progress and the work it causes together while 50 million runs sleep.
+A crash between saving state and queueing the next step strands a run. The forcing question is how to record progress together with the work it causes while 50 million runs sleep.
 
 ## Requirements
 
@@ -58,7 +58,7 @@ A crash between saving state and queueing the next step strands a run. The forci
 On NFR1's assumed load:
 
 - **Changes.** (1 start + 4 × 10 steps + 2 to end) × 5,000/s = 215,000/s; a million sleeps × 3 ÷ 60 s add 50,000: 265,000/s.
-- **Partitions.** 1,024, fixed, take 260 changes/s each, 1,040 at four times: 10 a 10 ms commit (assumed).
+- **Partitions.** 1,024, fixed, take 260 changes/s each, 1,040 at four times: 10 per 10 ms commit (assumed).
 - **Store.** 108 rows a run × 5,000/s + 150,000 for sleeps = 690,000 rows/s: 52 nodes at a benchmark's 13,300, 78 to survive a zone.
 - **Machines.** 265,000/s × 1 ms (assumed) = 265 cores: 34 half-busy 16-core machines, 51 to survive a zone.
 
@@ -66,7 +66,7 @@ On NFR1's assumed load:
 
 ### Overview
 
-This RFC defines our engine (LLD2): one store transaction, through one machine at a time, records each change and the work it causes. Losing a machine or zone costs up to a minute, some starts and sleeps three, sometimes more, if the store recovers in 20 s. Steps may repeat; a queue past 20,000 hand-outs/s runs late (NFR5).
+This RFC defines our engine (LLD2): one store transaction, through one machine at a time, records each change and the work it causes. If the store recovers in 20 s, losing a machine or zone costs up to a minute, some sleeps two, starts three, sometimes more. Steps may repeat; a queue past 20,000 hand-outs/s runs late (NFR5).
 
 *Diagram: API servers, owners, queue homes, allocator, three-zone store, workers; commits, polls, claims.*
 
@@ -141,9 +141,9 @@ sequenceDiagram
     Note over A: drops the partition, tells nobody
 ```
 
-**One turn at a time.** A run has at most one `TURN` row (FR2). A result, ended sleep, message or cancel readies one; while it is out, others are only recorded; the commit that ends it readies one for all.
+**One turn at a time.** A run has at most one `TURN` row (FR2). A result, ended sleep, message or cancel readies one. While it's out, others are only recorded; the commit that ends it readies one for all.
 
-**Finishing.** A finish that missed something refuses messages and readies another turn; else the run ends (FR4). A restart carries messages and a cancel over; failure or `/end` marks them in history (EC2).
+**Finishing.** A finish that missed something refuses messages and readies another turn; otherwise the run ends (FR4). A restart carries over messages and a cancel; failure or `/end` marks them in history (EC2).
 
 **Nothing stranded.** Every open run has a `work` row or awaits a message that can still come; an answer breaking this gets `400`. Once messages are refused, a wait with none left closes.
 
@@ -185,7 +185,7 @@ sequenceDiagram
     end
 ```
 
-Owners keep a lane per team, at rates the allocator sets:
+Owners keep a lane per team:
 
 ```mermaid
 flowchart TD
@@ -206,27 +206,27 @@ flowchart TD
     Z --> L
 ```
 
-**Floods** delay a team within share about 2 s (NFR5): what they took is repaid from what others recorded over their shares.
+**Floods** delay a team within its share about 2 s (NFR5): what they took is repaid from what others recorded over their shares.
 
 **A start's charge** is the changes its team's runs make, on average, in their first minute. A team's starts, planned included, fit while their charges stay within its share, less what its older runs record and their sleeps going in.
 
 **Overload (EC4).** While commits are slow, work within shares waits 200 ms in its lane for 10 s, or demand in lanes passes the rate for 90 s, starts that don't fit are refused or wait. If work within shares still waits 10 s in, nothing starts.
 
-**After an outage.** Until none is refused, or 3 minutes after the loss, starts go in as lanes can carry their charges, split as lanes are (NFR4). Then only EC4 refuses.
+**After an outage.** Until none is refused, or 3 minutes after the loss, starts go in as lanes can carry their charges, split as lanes are (NFR4).
 
-**Sleeps.** Owners time 50 million in memory, 100 ms late for clock skew (LLD4). What fits a team's share goes in at once, the rest over a minute (NFR2). After a loss, any may be 2 late (NFR4).
+**Sleeps.** Owners time 50 million in memory, 100 ms late for clock skew (LLD4). What fits a team's share goes in at once, the rest over a minute (NFR2).
 
-**Pros:** queues can't disagree with histories. **Cons:** teams over share may pile up late work for 90 s, then lose scheduled runs (EC5).
+**Pros:** queues can't disagree with histories. **Cons:** teams over their share may accumulate late work for 90 s, then lose scheduled runs (EC5).
 
 ### Programs
 
-A history mismatch stops the run (LLD3), retried after 1 s, doubling to 10 minutes; `changed(name)` records the path taken (EC1).
+A history mismatch stops the run (LLD3), retried per EC1; `changed(name)` records the path taken.
 
-Turns have 10 s, and a warning past four fifths (EC2). After three unanswered, the queue's home tries stuck runs singly, longest untried first, gaps doubling to a minute until a success (EC3).
+Turns have 10 s, and a warning past four fifths (EC2). After three unanswered, the queue's home tries stuck runs singly (EC3).
 
 ### Schedules
 
-A scheduled run's ID is `schedule@time`; `p` hashes only what precedes `@`, barred from callers' IDs. One commit checks the last run and starts or records a skip. Of times missed in an outage, a team's pause or a wait, only the latest starts (EC5); a caller's pause never catches up.
+A scheduled run's ID is `schedule@time`; `p` hashes only what precedes `@`, barred from callers' IDs. One commit checks the last run and starts or records a skip. Of missed times, only the latest starts (EC5); a caller's pause never catches up.
 
 ## Alternatives Considered
 
@@ -240,7 +240,7 @@ A scheduled run's ID is `schedule@time`; `p` hashes only what precedes `@`, barr
 
 **Chosen:** Ready work stays with its run; lanes by share.
 
-- **A durable queue, like Kafka, fed by an outbox row.** Pro: spreads a hot queue past 20,000/s. Con: that row is our `work` row, and each hand-out is recorded first (FR3), so 105,000 copies/s save no commit.
+- **A durable queue, like Kafka, fed by an outbox row.** Pro: spreads a hot queue past 20,000/s. Con: that row is the `work` row, and each hand-out is recorded first (FR3), so 105,000 copies/s save no commit.
 
 ### Store
 
@@ -253,7 +253,7 @@ A scheduled run's ID is `schedule@time`; `p` hashes only what precedes `@`, barr
 Four failure modes matter:
 
 - **A machine dies or pauses.** Its partitions await takeover.
-- **The store slows or loses a zone.** EC4 begins, or calls get `503` until majorities re-form. The usual zone loss stops every partition for up to 20 s: each has leaders in all zones. Two known misses (NFR4, NFR5): with a million sleeps ending too, 88,000 starts may outlast 3 minutes, making work late; beside an endless flood, a team at 95% of its share is late for up to 6 minutes, its starts refused for up to 20, longer nearer its full share or, in waves, if its runs all sleep equally long.
+- **The store slows or loses a zone.** EC4 begins, or calls get `503` until majorities re-form. The usual zone loss stops every partition for up to 20 s. Two known misses (NFR4, NFR5): with a million sleeps ending too, 88,000 starts may outlast 3 minutes, making work up to 1.4 s late; beside an endless flood, a team at 95% of its share is late for up to 6 minutes, its starts refused for up to 20, longer nearer its full share or, in waves with no end seen in two hours, work up to 12 s late, if its runs all sleep equally long; one at 80% runs up to 2.3 s late. Way out: move part of the flooding team's share to the late team (one modelled run: over in 17 minutes).
 - **A bad deploy.** Runs get stuck, not failed.
 - **One queue outgrows its home.** Only its team is late (NFR5). New starts name a new queue; started runs finish on the old.
 
@@ -274,7 +274,7 @@ Metrics that track:
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
 | 1 | Run Owner | Commits, takeover (FR1 to FR4, NFR3, EC2). | none |
-| 2 | Store drill | Zone loss at peak, rates by machine (NFR1, NFR4). | Task 1, Task 3 |
+| 2 | Store drill | Zone loss at peak, its way out, rates by machine (NFR1, NFR4, NFR5). | Task 1, Task 3 |
 | 3 | Fair Dispatch | Lanes, overload, sleeps (NFR2, NFR5, EC4). | Task 1 |
 | 4 | Library | Replay (FR2, EC1, EC3). | Task 3 |
 | 5 | Schedules, reads | Firing, lists, expiry (FR1, FR5, EC5). | Task 3, **sign-in service** (external, teams) |
@@ -316,7 +316,7 @@ teams       0/team; share
 
 **Minor rivals.**
 
-- PostgreSQL, many primaries: familiar, but we'd build partition moves (NFR1).
+- PostgreSQL, many primaries: familiar, but needs partition moves built (NFR1).
 - Fixed team limits: no allocator, but idle capacity wasted (NFR5).
 - Several homes per queue: no limit, but forwarded polls.
 - No start refused past a minute, but 19% more machines (NFR4).
@@ -390,6 +390,7 @@ teams       0/team; share
 | The charge needs three details | (1) It is the average over the runs whose first minute was over, or that ended or fell asleep past it, in the last minute; owners report the sums. The simple ratio, changes that joined over starts let in, swung between 3 and 66 for a flooding team in the script. (2) A run's minute leaves out its waits in lanes. By steps: count them, and a flooding team's runs, held up, make few changes in their first minute, so the charge falls as the flood grows; young runs record y × x for x starts, the share less the older runs' part is y × x too, and any x satisfies the rule. Left out, the charge stays what the program asks for, and only x = what fits does. (3) A team with no run to average is charged one change a start, so a launch isn't refused before its first runs are counted. A team that changes to a cheaper program is overcharged until then, at most a minute: at 32% of its share with the old program, and 120 starts a second of the new, its 10 s of slack last 26,500 ÷ (140 × 43 - 2,650) = 7.9 s | inferred |
 | Held to their share instead of refused, a team's starts stop being refused while the flood goes on | By steps. Under the rule before, a team at 95% of its share whose refused starts came back was over its share, so all its starts were refused; when the mark lifted, all came back and set it again. Now what its share leaves beside its new starts goes to the ones that wait: b seconds' worth of its share, at use u, are gone in b ÷ (1 - u) seconds, or sooner if the first stage ends, when all go in at once. Same script as the lost-zone rows, a million sleeps, every partition stopped and an endless flood, a team at 95%. The four cases of checkpoint 11, 1,820 s each: its refusals ended 273 to 288 s after the loss, with retries after 1 to 10 s or within 20 ms alike, and didn't come back in the 1,500 s left. 30 more runs of 620 s: 288 s at the latest. Rerun for round 4 with the first-minute charge: the same four cases, 1,820 s each, to the same second, and 383 s at the latest in the runs with steps of 1 to 9 s. Before checkpoint 12, 316 s, about 820 s, and not in 1,820 s. With other floods the first stage stays on longer: a flood of ten times the flooding team's share, 502 and 508 s; a flooding team with half of all shares, 617 s, both in runs of 1,820 s, or 634 s with ordinary sleeps added. The worst tried, runs of 3,620 s with a flooding team holding 58% of all shares and asking for 20 times that: 1,139 s, and 2,933 s for a team at 99%, whose last hundredth has to carry it all. 58 seconds' worth waited at 3 minutes, and 58 ÷ 0.05 = 1,168 s, so the sum holds. Meanwhile a refused start that is retried waits about as long as those ahead of it, about a minute on average at 95%, not until the end. An owner can't see its team's sum, so the allocator, which hears of the callers' starts asked for, would send each owner the part to let in, as it does for sleeps. With that part a second old, two runs of 920 s: refusals stopped at about 290 s, came back when the first stage did, and ended at 505 and 512 s | assumed |
 | The same holds for runs that sleep for days, but not for a team whose runs all sleep for the same minute to 10 minutes | Same script, every partition stopped and an endless flood, runs that sleep once after 7 changes. For days, 5 runs of 1,800 s after the loss and 2 of 3,600 s: the team at 95% was refused until 197 s at the latest with a million sleeps or without, with a flood of ten times the flooding team's share, or with that team holding half of all shares; until 494 s in the worst tried before, a flooding team with 58% of all shares; and at 99%, until 614 s, or 2,451 s in the worst. Its steps, and those of a team at 80%, were late until 211 s, by up to 2,310 ms, since 10 s' worth of its share may go in at once when the 3 minutes end. If all of a team's runs sleep equally long, those let in together wake together, fill its share and hold its next starts back, and so on. At 95%, 90 s or 10 minutes: refused in waves, in about half of all seconds, still so when runs of 7,200 s stopped, and in 10-minute waves its work was late by up to 11.7 s, in 121 seconds in all. That is where the runs stopped, not where it ends. Nothing is lost: over the two hours it started 98% of what it asked for. Charged the whole run it is refused in 97% of all seconds, also until the runs stopped. With sleeps spread evenly over 1 to 10 minutes, or 1 to 60, the refusals ended at 196 s in three runs of 7,200 s; charged the whole run, they had not ended. Without a loss no such wave began, in 8 runs of 2,420 s. This is the second known miss; no rule was added for it | assumed |
+| Moving share to the late team ends the waves of the second known miss; cutting the flooding team's share alone does not | Round 5's reviewer ran the lost-zone script again, one seed, every partition stopped, an endless flood, no million sleeps, shares of 40, 40 and 19%, the second of them at 95% of its share, every run sleeping 10 minutes, 5,400 s after the loss; its outputs were read for this pass. Left alone, that team was still being refused when the run stopped. With the flooding team cut from 19 to 9% and the late team raised from 40 to 50%, 1,180 s after the loss, the refusals ended 1,008 s later, 17 minutes, and none of its work was late from then on. With the flooding team only cut, to 5% or to zero, they went on for 3,798 and 3,269 s, about an hour. Runs that sleep 90 s are easier: about 350 s with the move, about 600 s with a cut alone. Shares add up to 99% at most, so the cut is made first; each is one `PUT /teams/{team}/share`. It rests on one run of each kind, with the engine as one machine; Task 2's drill tests it | assumed |
 | A share's worth of starts is counted over 10 s, or chance would refuse small teams | A team at 0.1% has 265 ÷ 43 = 6 starts a second. Same script, no loss, an endless flood, teams of 0.1%, 1% and 10% at 80, 95 and 99% of their shares, 600 s: counted over 0.1 s, a 0.1% team at 80% had 0.4 refusals for each start let in, and a 1% team at 95% 0.1; over 1 s, still 0.01 and none; over 10 s, none for any of the nine, in four runs. Under the rule before, a team within its share had none either. The cost: a team can start 10 s' worth of its share at once, which waits in its own lane. A new allocator that doesn't know the last 10 s allows that once more | assumed |
 | With a store much slower than sized, the second stage decides, as it did before | Same script, no loss, the store at 90, 75 or 60% of the rate for 300 s, three floods, both retry gaps, one run each. At 90% nothing within shares was late and the second stage never began, under either rule. At 75 and 60% it did, under both, for 181 to 279 s with the new rule and 200 to 287 s with the old: shares are counted of 265,000 changes a second, which such a store doesn't record. Counting them of what it does record shortened that to between 10 and 111 s in the four runs with a mild flood, and changed little in the others. Not adopted: it would be one more rule | assumed |
 | Every open run has a `work` row or is waiting for a message that can still come | By cases, over this RFC's rules. A planned run has START. A run with a turn due or out, finishing or stuck, has TURN. A superseded step keeps STEP, or records "outcome unknown" and adds TURN. The commit that takes a turn's answer adds its STEP and SLEEP rows, or TURN if something was recorded meanwhile, or ends the run; an answer that leaves none of these and no wait for a message is refused, and its TURN stays, so after three tries the run is listed as stuck (EC3). A message can't come once the run finishes (FR4) or is past four fifths (EC2): any commit that would leave such a run waiting with no message kept for it records the wait as closed, with or without a limit, and adds TURN. A run crosses four fifths only by a change of its own, so that commit applies the rule. A program that waits again and again gets a closed wait each time, each of which counts towards EC2's limit, where the run fails, so the loop ends | inferred |
@@ -421,6 +422,7 @@ teams       0/team; share
 - C11: the third amendment of 12/31/26 and the two known misses; no rule added or changed. Amendment: the NFR4 row, verbatim; any sleep may be two minutes late for 3 minutes after a loss (Sleeps), so ordinary sleeps up to 25 s late when every partition stops are no longer a miss. Failure Modes names both misses in place of the sleeps line, the Overview says that a loss rarely costs more than three minutes, and After an outage gives the reason the pacing stays: planned starts catch up. One figure in D11 doesn't hold: starts refused for up to 10 minutes was where checkpoint 10's longest run stopped, not where the refusals ended. Runs of 30 minutes, beside an endless flood with every partition stopped and a million sleeps, end them after 316 to 820 s, or not at all while the flood lasts when callers retry at once; and in 18 more runs that team's ordinary sleeps are up to 90 s late, past the third minute. So Failure Modes says while the flood lasts. Work late for up to 6 minutes holds. Sections: Requirements, Overview, Run Owner, Fair Dispatch, Failure Modes, Appendix. Evidence: four rows reworked. To keep the budget, with no change of meaning: that no step expires until 60 s after its run is back is said only in the first sequence diagram, that 100,000 planned starts take 50 s, that a flood delays a team within share about 2 s and that sleeps that fit a share end on time only in the allocator's drawing, and wording was trimmed in Estimates.
 - C12: EC4's first stage changed, with no rule added. It no longer refuses every start of a team over its share: each team's starts, callers' and planned, go in up to what its share can carry of all the changes they will cause, beside its sleeps going in, and only the excess is refused or held (Fair Dispatch: Overload, the allocator's drawing). The 2,000 planned starts a second for teams within share are gone from the first stage, since the share now bounds planned starts too; the second stage is as it was. One detail the correction didn't give: the share's worth is counted over 10 s, because over a second or less chance refused teams of 0.1% that were within their shares. Rerun, and the refusals end while the flood goes on: for the team at 95% beside an endless flood, with every partition stopped and a million sleeps, 288 s after the loss at the latest, with retries every 20 ms too, in 34 runs, four of them 1,820 s long. With heavier floods they end later: 502 to 634 s, and 1,139 s in the worst tried, or 2,933 s for a team at 99%. 8,000 starts a second: no start of a team within its share refused, nothing within shares over 90 ms late, no second stage, but demand takes 147 to 169 s to fall back under the rate, not 55 to 109. What stays late is marked as the known miss, now for a team at 95% of its share: 5 minutes, 6 with both, some starts refused for up to 20 (Failure Modes). One figure got worse: with every partition stopped and the flood, but no million, that team's starts are refused until 189 s, 9 s past NFR4's 3 minutes, where before they were let in and its work was late. The option replaced is in the Appendix's minor rivals. Evidence: five rows reworked, one replaced, three added. To keep the budget, with no change of meaning: the credit for an outage is cut from the minor rivals (still in Evidence), and one rival's wording was trimmed.
 - R4: all four accepted; one conflict left, and named. R4-1, as D14 rules: a start is charged the changes its team's runs make on average in their first minute, set against the team's share less what its older runs record and their sleeps going in; one charge for overload, after an outage and the order of planned starts (Fair Dispatch: A start's charge, Overload, After an outage, the allocator's drawing). R4-2 and R4-3: Failure Modes calls it the usual zone loss that stops every partition, says longer for a team nearer its full share, and cites NFR4 and NFR5 for both misses; the Overview says sometimes more, not rarely. R4-4: the drawing went from about 440 words to about 170 of short labels, and the start limits, the repayment and the pacing of sleeps are in the text. Amendment: the EC5 row, verbatim (Requirements, Schedules). Reruns: runs that sleep for days, checkpoint 12's cases and 8,000 starts a second meet D14's condition. The script now has runs that sleep, and starts at its steady load when steps take 1 to 9 s. Conflict with NFR4 and NFR5, which D14 doesn't name: a team at 95% of its share whose runs all sleep equally long, for 1 to 10 minutes, beside an endless flood after a zone loss, has starts refused in waves that had not ended when runs of two hours stopped, so checkpoint 12's aim that refusals end while the flood goes on isn't met there. The charge it replaces does worse, and spread-out sleeps don't do it. Failure Modes says so within the second miss. The first miss grew, to 88,000 starts, for runs that sleep and have slow steps. Evidence: five rows added, eight reworked. To keep the budget, with no change of meaning: what a step's missing result does is said in the dispatch sequence, how planned starts are ordered and what makes a team over its share only in the drawing, Open Questions 1 and 2 are one, Tasks 5 and 6 are one, the rival "refusing floods every start" gives its place in the Appendix to the whole-run charge, and wording was trimmed in every section from Background to Work Breakdown. changes confirmed: R4-1
+- editorial: adopted with corrections: (1) R5-1, with D15 and D16, Failure Modes, the second bullet: work up to 1.4 s late in the first miss; waves with no end seen in two hours and work up to 12 s late in the second; a team at 80% up to 2.3 s late; the way out, moving share to the late team. (2) D16, Work Breakdown, Task 2: the drill tests the way out, and serves NFR5 too. (3) R5-2, Overview: sleeps two minutes, starts three. (4) Fair Dispatch, Overload: the approved sentence is restored, since the rewrite's "others are refused or wait" could be read as true outside overload. Cut to keep the budget, each said elsewhere: (5) Failure Modes: "each has leaders in all zones" (Evidence). (6) Fair Dispatch: "at rates the allocator sets" (the drawing under it); After an outage: "Then only EC4 refuses" (follows from the 3 minutes); Sleeps: "After a loss, any may be 2 minutes late" (NFR4, the Overview). (7) Programs: the gaps after a mismatch (EC1), except their first length of 1 s, which is now the implementer's; the order and gaps of stuck runs' tries (EC3). (8) Schedules: which times count as missed (EC5). Evidence: one row added
 
 ## Objection responses
 
@@ -450,3 +452,8 @@ teams       0/team; share
 - **R4-2: accepted.** It is the usual zone loss: each partition's rows have leaders in all zones, so for up to 20 s no owner can commit. Failure Modes says so, and the Overview no longer says rarely. Both misses stay, marked as misses. Failure Modes. Evidence: "The usual zone loss stops every partition".
 - **R4-3: accepted.** Both fixes are in: longer for a team nearer its full share, and NFR4 beside NFR5. Failure Modes.
 - **R4-4: accepted.** The drawing has short labels, about 170 words with its edges. What EC4 and NFR4 rest on is in the text under it: the charge, when overload begins and what it does, the rule after an outage and its end, the repayment of a flood, and the pacing of sleeps. Fair Dispatch.
+
+### Round 5
+
+- **R5-1: accepted.** Failure Modes now gives both misses' lateness, says that no end of the waves was seen in two hours, and that a team at 80% of its share is late too. The way out is the one your run supports, moving part of the flooding team's share to the late team, marked as one modelled run, and Task 2's drill tests it. Failure Modes, Work Breakdown. Evidence: "Moving share to the late team".
+- **R5-2: accepted.** The Overview says two minutes for sleeps and three for starts, as NFR4 does. Sleeps no longer repeats the figure. Overview, Fair Dispatch: Sleeps.
