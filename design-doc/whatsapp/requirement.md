@@ -59,3 +59,15 @@ No row's words change. This is how NFR5 reads:
 NFR5's "lost or cut off" also covers a datacenter whose devices can no longer reach it over the internet, while the other datacenters still can. The devices it held then have NFR5's 5 minutes; everyone else keeps the 30 seconds. NFR4's deadlines stay: that datacenter can still delete.
 
 Why: its devices lose the same thing as in a lost datacenter, and moving 317 million of them in 30 seconds needs about 10.6 million logins a second, when the two left can spare 1.5 million.
+
+## Amendment 12/31/26, third
+
+Made by the persona, at the user's request, during the design loop and before any approval. The user has not reviewed it.
+
+No row's words change. This is how NFR2 and EC3 read:
+
+NFR2: When one fault cuts off more than 45 million devices, but no whole datacenter, each further 2 million may add a second to NFR2's 30 seconds, up to 5 minutes in all. This covers those devices and anyone connecting meanwhile. FR3, EC2 and EC4 inherit it; working connections lose nothing.
+
+EC3: EC3 also covers a copy that the service delivered unchanged but a device can't decrypt, even one the sender's app knew: the app encrypts it again when next online or, once 30 days pass, never. Until that device can read it, no tick counts that device.
+
+Why: NFR2, because no login capacity covers every such fault, and twice as much would stand idle for this one. EC3, because a service that can't read messages (NFR4) can't encrypt one again; only an app of the sender's can.
