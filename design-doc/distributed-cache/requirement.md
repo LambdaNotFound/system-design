@@ -61,3 +61,15 @@ EC5 is new:
 | EC5 | One machine or zone answers badly: if a fifth of both other zones' reads or changes fail, it is failing (NFR4); if fewer, or only late, 99% of its keys' values arrive within 25 ms, as an exception to NFR1, until an operator acts (assumed). |
 
 Why: with "slow" in NFR4, the cache itself had to find and remove, within 10 seconds, a machine that is only just late. The rules for that broke at three design checkpoints in a row, and could empty healthy machines. Now a machine or zone that fails its calls is treated as dead, and one that is only late stays until an operator acts. Example: a machine turns 5% late at 03:00. Before, its callers' reads were quick again within 10 seconds. Now those 5% take about 22 ms until an operator takes the machine out, perhaps half an hour later (assumed); no old value is returned, and no origin gets extra reads.
+
+## Amendment 12/31/26, second
+
+Made by a persona, at the user's request, during the design loop and before any approval. The user has not reviewed it.
+
+EC5 now reads:
+
+| ID | Edge case |
+| --- | --- |
+| EC5 | One machine or zone answers badly: if a fifth of both other zones' reads or changes fail for 1.5 s, it is failing (NFR4); otherwise 99% of its keys' values arrive within 25 ms, as an exception to NFR1, until an operator acts (assumed). |
+
+Why: the first amendment left out how long the calls have to fail. Example: a machine stops for 1 second, runs for 0.3, and stops again, so about 70% of its calls fail. By the old row it had to go within 10 seconds; the design leaves it, because it is never bad for 1.5 seconds on end. Now its values arrive in about 22 ms during a pause, and a change to its keys fails about 2 times in 3 and gets through when repeated, until an operator takes it out.
