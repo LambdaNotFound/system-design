@@ -68,7 +68,37 @@ On NFR1's assumed load:
 
 This RFC defines our engine (LLD2): one store transaction, through one machine at a time, records each change and the work it causes. If the store recovers in 20 s, losing a machine or zone costs up to a minute, some sleeps two, starts three, sometimes more. Steps may repeat; a queue past 20,000 hand-outs/s runs late (NFR5).
 
-*Diagram: API servers, owners, queue homes, allocator, three-zone store, workers; commits, polls, claims.*
+Owners commit every change:
+
+```mermaid
+flowchart TB
+  callers(["Callers"]):::external
+  workers(["Teams' workers"]):::external
+
+  subgraph region [Region, three zones]
+    api("API servers")
+    homes("Queue homes<br/>hold waiting polls")
+    owners("Partition owners ×51<br/>one owns each run")
+    allocator("Allocator<br/>one of the owners")
+    db[("CockroachDB<br/>a copy in every zone")]:::store
+  end
+
+  callers -->|starts, messages| api
+  workers <-->|polls, results| api
+  api -->|polls| homes
+  api <==>|starts, work, results| owners
+  homes <-->|offers, claims| owners
+  owners <-.->|demand, rates| allocator
+  owners ==>|commits| db
+  api -->|reads| db
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** engine. **Green:** store. **Thick:** changes. **Dashed:** shares.
 
 Deep dives: Run Owner (one history through pauses), Fair Dispatch (speed through floods).
 

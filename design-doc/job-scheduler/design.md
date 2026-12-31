@@ -68,7 +68,37 @@ On NFR1's assumed load:
 
 This RFC defines our engine (LLD2): one store transaction, through one machine at a time, records each change and the work it causes. If the store recovers in 20 s, losing a machine or zone costs up to a minute, some sleeps two, starts three, sometimes more. Steps may repeat; a queue past 20,000 hand-outs/s runs late (NFR5).
 
-*Diagram: API servers, owners, queue homes, allocator, three-zone store, workers; commits, polls, claims.*
+Owners commit every change:
+
+```mermaid
+flowchart TB
+  callers(["Callers"]):::external
+  workers(["Teams' workers"]):::external
+
+  subgraph region [Region, three zones]
+    api("API servers")
+    homes("Queue homes<br/>hold waiting polls")
+    owners("Partition owners ×51<br/>one owns each run")
+    allocator("Allocator<br/>one of the owners")
+    db[("CockroachDB<br/>a copy in every zone")]:::store
+  end
+
+  callers -->|starts, messages| api
+  workers <-->|polls, results| api
+  api -->|polls| homes
+  api <==>|starts, work, results| owners
+  homes <-->|offers, claims| owners
+  owners <-.->|demand, rates| allocator
+  owners ==>|commits| db
+  api -->|reads| db
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** engine. **Green:** store. **Thick:** changes. **Dashed:** shares.
 
 Deep dives: Run Owner (one history through pauses), Fair Dispatch (speed through floods).
 
@@ -423,6 +453,7 @@ teams       0/team; share
 - C12: EC4's first stage changed, with no rule added. It no longer refuses every start of a team over its share: each team's starts, callers' and planned, go in up to what its share can carry of all the changes they will cause, beside its sleeps going in, and only the excess is refused or held (Fair Dispatch: Overload, the allocator's drawing). The 2,000 planned starts a second for teams within share are gone from the first stage, since the share now bounds planned starts too; the second stage is as it was. One detail the correction didn't give: the share's worth is counted over 10 s, because over a second or less chance refused teams of 0.1% that were within their shares. Rerun, and the refusals end while the flood goes on: for the team at 95% beside an endless flood, with every partition stopped and a million sleeps, 288 s after the loss at the latest, with retries every 20 ms too, in 34 runs, four of them 1,820 s long. With heavier floods they end later: 502 to 634 s, and 1,139 s in the worst tried, or 2,933 s for a team at 99%. 8,000 starts a second: no start of a team within its share refused, nothing within shares over 90 ms late, no second stage, but demand takes 147 to 169 s to fall back under the rate, not 55 to 109. What stays late is marked as the known miss, now for a team at 95% of its share: 5 minutes, 6 with both, some starts refused for up to 20 (Failure Modes). One figure got worse: with every partition stopped and the flood, but no million, that team's starts are refused until 189 s, 9 s past NFR4's 3 minutes, where before they were let in and its work was late. The option replaced is in the Appendix's minor rivals. Evidence: five rows reworked, one replaced, three added. To keep the budget, with no change of meaning: the credit for an outage is cut from the minor rivals (still in Evidence), and one rival's wording was trimmed.
 - R4: all four accepted; one conflict left, and named. R4-1, as D14 rules: a start is charged the changes its team's runs make on average in their first minute, set against the team's share less what its older runs record and their sleeps going in; one charge for overload, after an outage and the order of planned starts (Fair Dispatch: A start's charge, Overload, After an outage, the allocator's drawing). R4-2 and R4-3: Failure Modes calls it the usual zone loss that stops every partition, says longer for a team nearer its full share, and cites NFR4 and NFR5 for both misses; the Overview says sometimes more, not rarely. R4-4: the drawing went from about 440 words to about 170 of short labels, and the start limits, the repayment and the pacing of sleeps are in the text. Amendment: the EC5 row, verbatim (Requirements, Schedules). Reruns: runs that sleep for days, checkpoint 12's cases and 8,000 starts a second meet D14's condition. The script now has runs that sleep, and starts at its steady load when steps take 1 to 9 s. Conflict with NFR4 and NFR5, which D14 doesn't name: a team at 95% of its share whose runs all sleep equally long, for 1 to 10 minutes, beside an endless flood after a zone loss, has starts refused in waves that had not ended when runs of two hours stopped, so checkpoint 12's aim that refusals end while the flood goes on isn't met there. The charge it replaces does worse, and spread-out sleeps don't do it. Failure Modes says so within the second miss. The first miss grew, to 88,000 starts, for runs that sleep and have slow steps. Evidence: five rows added, eight reworked. To keep the budget, with no change of meaning: what a step's missing result does is said in the dispatch sequence, how planned starts are ordered and what makes a team over its share only in the drawing, Open Questions 1 and 2 are one, Tasks 5 and 6 are one, the rival "refusing floods every start" gives its place in the Appendix to the whole-run charge, and wording was trimmed in every section from Background to Work Breakdown. changes confirmed: R4-1
 - editorial: adopted with corrections: (1) R5-1, with D15 and D16, Failure Modes, the second bullet: work up to 1.4 s late in the first miss; waves with no end seen in two hours and work up to 12 s late in the second; a team at 80% up to 2.3 s late; the way out, moving share to the late team. (2) D16, Work Breakdown, Task 2: the drill tests the way out, and serves NFR5 too. (3) R5-2, Overview: sleeps two minutes, starts three. (4) Fair Dispatch, Overload: the approved sentence is restored, since the rewrite's "others are refused or wait" could be read as true outside overload. Cut to keep the budget, each said elsewhere: (5) Failure Modes: "each has leaders in all zones" (Evidence). (6) Fair Dispatch: "at rates the allocator sets" (the drawing under it); After an outage: "Then only EC4 refuses" (follows from the 3 minutes); Sleeps: "After a loss, any may be 2 minutes late" (NFR4, the Overview). (7) Programs: the gaps after a mismatch (EC1), except their first length of 1 s, which is now the implementer's; the order and gaps of stuck runs' tries (EC3). (8) Schedules: which times count as missed (EC5). Evidence: one row added
+- diagram: embedded (Mermaid, from diagrams/architecture.md); 1,500 of 1,500 words. Edited: Overview, the `*Diagram:` line only.
 
 ## Objection responses
 
