@@ -13,31 +13,31 @@ People and the teams that build YouTube's pages want to know which videos were v
 
 | ID | Requirement |
 | --- | --- |
-| FR1 | A caller can ask for the K most viewed public videos, K up to 1,000, of the last 60 full minutes, the last 1,440 full minutes, the last 720 full hours or ever, and gets their IDs in order with exact counts of the views and rulings accepted here by the list's cutoff, ties by lower video ID, and the window's start and end. |
-| FR2 | Every view that the judge accepted counts once however often it is sent, in the minute its play started: it is in every list whose window covers that minute and whose cutoff came after it was accepted here, published lists are not rewritten, and a view that reaches us more than 24 hours after its start is dropped and its number reported. |
-| FR3 | The judge can take back a number of views of one video in each of some minutes, up to 30 days after they started, in one ruling that applies whole, and once however often it is sent, to every list with a later cutoff that covers those minutes (assumed). |
+| FR1 | A caller can ask for the K most viewed public videos, K up to 1,000, in the latest list of the last 60 full minutes, the last 1,440 full minutes or ever, each made every minute, or of the last 720 full hours, made every hour, and gets their IDs in order with exact counts of the views and rulings accepted here by the list's cutoff, ties by lower video ID, and the window's start and end. |
+| FR2 | Every view that the judge accepted, except those EC3 and LLD4 refuse, counts once however often it is sent, in the minute its play started: it is in every list whose window covers that minute and whose cutoff came after it was accepted here, published lists are not rewritten, and a view or repeat that reaches us more than 24 hours after its start is dropped and its number reported (assumed). |
+| FR3 | The judge can take back a number of views of one video in each of some minutes, in one ruling that applies whole, and once however often it is sent, to every list with a later cutoff that covers those minutes, and is refused whole if any of them is more than 30 days old (assumed). |
 | FR4 | A video that becomes private, blocked or deleted leaves every list, published ones included, as an exception to FR2, and the next one moves up; made public again, it returns with the next list at the rank of its count, which went on growing, while a deleted one never returns and everything held about it is erased within 40 days (assumed). |
-| FR5 | An operator can have one video's count in a list of the last 5 days worked out again from stored views and rulings, and once a day one list per window is worked out again over all videos, with an alarm on any difference; "ever" starts from the given or a saved total, and a recount changes nothing (assumed). |
+| FR5 | An operator can have one video's count in a list of the last 5 days worked out again from stored views and rulings up to that list's cutoff, "ever" starting from the given or a saved total, and can correct a wrong count from the next list on, and once a day one list per window is worked out again over all videos, with an alarm on any difference (assumed). |
 
 ## Non-functional Requirements
 
 | ID | Requirement |
 | --- | --- |
 | NFR1 | **Scale.** All rows hold with 280,000 views a second at peak and 12 billion a day, 150 million different videos in an hour, up to 30% of all views on one, 1,000 rulings a minute with 1 million minutes in all, 100,000 reads a second, a catalog growing from 20 to 57 billion videos, and twice the views by adding machines without stopping, while lists stay exact but may be 15 minutes late, as an exception to NFR2 (assumed). |
-| NFR2 | **Freshness.** In a month, 99% of the hour's, day's and "ever" lists are out within 1 minute of their window's end and of the 30 days' within 5, a skipped list counting as a miss, each with everything accepted up to 10 seconds after that end (assumed). |
-| NFR3 | **Never silently incomplete.** A list is skipped, not published, while any part of the counting has not handled everything accepted before its cutoff, or while senders of more than 1% of views, leaving out those silent for 2 minutes while views could be saved, have not said that they sent everything up to its end (assumed). |
-| NFR4 | **Surviving a failure.** Losing a machine or a zone loses no accepted view, ruling or total and counts none twice, new lists are out within 5 minutes and on time within 15, and after an hour without counting or saving views they are on time within another hour, as an exception to NFR2 (assumed). |
+| NFR2 | **Freshness.** In a month, 99% of the hour's, day's and "ever" lists are out within 1 minute of their window's end, with a cutoff 10 seconds after it, and of the 30 days' within 5, with the first minute's cutoff after it that passes NFR3, where a skipped list is a miss, but misses under a row that is an exception to this one don't count (assumed). |
+| NFR3 | **Never silently incomplete.** A list is skipped for good if, at its cutoff, senders of more than 1% of recent views had not said that they sent everything up to the minute that had just ended, leaving out those silent for 2 minutes while views could be saved, or if those left out carry more than 40%, and otherwise comes out once everything accepted before its cutoff is counted, unless a newer one is out, and says what share the late and silent senders carry (assumed). |
+| NFR4 | **Surviving a failure.** Losing a machine or a zone loses no accepted view, ruling or total and counts none twice, new lists are out within 5 minutes and on time within 15, and after up to an hour without counting or saving views they are on time within another hour, as an exception to NFR2 (assumed). |
 | NFR5 | **Reading.** 99.99% of reads in a month are answered, 99% within 100 ms at our servers, from the last complete list with its age when there is no newer one, and a hidden video is gone from all of them within 1 minute of the other service saying so, and that service's last word holds while it is down (assumed). |
 
 ## Edge Cases
 
 | ID | Edge case |
 | --- | --- |
-| EC1 | Views come at three times the peak for 10 minutes: all are accepted, lists may be late, and are on time again within 30 minutes, as an exception to NFR2 (assumed). |
+| EC1 | Views come at three times the peak for 10 minutes: all are accepted, lists may be late, and are on time again within 30 minutes of its end, as an exception to NFR2 (assumed). |
 | EC2 | The place where views are saved is down: they are not accepted, and their senders keep them and send them again for up to FR2's 24 hours, and lists are skipped until NFR3 allows one, as an exception to NFR2. |
 | EC3 | A view comes from a server whose clock is more than a minute ahead: it is refused for good and counted as dropped, with an alarm (assumed). |
 | EC4 | More than 1,000 listed videos are hidden before the next list is made: a list may be shorter than K, and says so, as an exception to FR1 (assumed). |
-| EC5 | A ruling comes before the views it takes back: it applies at once, a count may be below zero until they come, and one still below zero 24 hours later is reported and left as it is (assumed). |
+| EC5 | A ruling comes before the views it takes back: it applies at once, one video's count in a minute or hour may be below zero until they come, a video whose count in a window is zero or less isn't listed there, and a count still below zero 24 hours later is reported and left as it is (assumed). |
 
 ## Low-level Design Preferences
 

@@ -437,3 +437,40 @@ Answer: "Two things." (12/31/26)
 > - **The senders' duty in LLD2** is an assumption about someone else's service. It belongs in the RFC's open questions, with what breaks without it.
 >
 > With these edits I confirm the doc. I'll sign once I've read the final text.
+
+## Sweep
+
+### C8 to C13
+Question: Six clashes and gaps from the reader test, each with options or a recommendation: silent senders against NFR3's title (C8), FR2 against EC3 and LLD4 (C9), who repairs a wrong count (C10), what the cutoff is and whether a list may come out late (C11), which misses count (C12), which list FR1 gives and how often (C13); then eight wordings, and the full wording of every changed row.
+Asked: 12/31/26
+Answer: in the staff engineer's words, below. (12/31/26)
+
+> **C8** (a), for late and silent senders alike: one number on every list. I also found a worse hole. If the network between senders and us breaks, all of them look silent, and after 2 minutes we'd publish nearly empty lists. So silent senders may carry at most 40% (guess): losing a zone is a third and passes. Cost: a larger loss stops the lists.
+>
+> **C9** Yes, both.
+>
+> **C10** (a), reversing "a recount changes nothing". The correction shows from the next list on. Until then readers see the wrong count, unmarked, for a day or more.
+>
+> **C11** The cutoff is fixed, and the senders are checked **at** the cutoff. If they fail, that list is skipped for good. If only our counting is behind, the list comes out late, but never after a newer one. The 30 days' list can't work that way, since one bad minute would cost it an hour: it takes the first minute's cutoff after its hour that passes.
+>
+> **C12** Misses under a row that names itself an exception don't use up the 1%. Cost: the 99% describes ordinary days only.
+>
+> **C13** Yes.
+>
+> **Wordings.** All eight confirmed, with one correction: under EC5 it may also be an hour's count, since a day-old view is only kept by the hour. NFR1 already says its reading ("while"), so it stays.
+>
+> | ID | Requirement |
+> | --- | --- |
+> | FR1 | A caller can ask for the K most viewed public videos, K up to 1,000, in the latest list of the last 60 full minutes, the last 1,440 full minutes or ever, each made every minute, or of the last 720 full hours, made every hour, and gets their IDs in order with exact counts of the views and rulings accepted here by the list's cutoff, ties by lower video ID, and the window's start and end. |
+> | FR2 | Every view that the judge accepted, except those EC3 and LLD4 refuse, counts once however often it is sent, in the minute its play started: it is in every list whose window covers that minute and whose cutoff came after it was accepted here, published lists are not rewritten, and a view or repeat that reaches us more than 24 hours after its start is dropped and its number reported (assumed). |
+> | FR3 | The judge can take back a number of views of one video in each of some minutes, in one ruling that applies whole, and once however often it is sent, to every list with a later cutoff that covers those minutes, and is refused whole if any of them is more than 30 days old (assumed). |
+> | FR5 | An operator can have one video's count in a list of the last 5 days worked out again from stored views and rulings up to that list's cutoff, "ever" starting from the given or a saved total, and can correct a wrong count from the next list on, and once a day one list per window is worked out again over all videos, with an alarm on any difference (assumed). |
+> | NFR2 | **Freshness.** In a month, 99% of the hour's, day's and "ever" lists are out within 1 minute of their window's end, with a cutoff 10 seconds after it, and of the 30 days' within 5, with the first minute's cutoff after it that passes NFR3, where a skipped list is a miss, but misses under a row that is an exception to this one don't count (assumed). |
+> | NFR3 | **Never silently incomplete.** A list is skipped for good if, at its cutoff, senders of more than 1% of recent views had not said that they sent everything up to the minute that had just ended, leaving out those silent for 2 minutes while views could be saved, or if those left out carry more than 40%, and otherwise comes out once everything accepted before its cutoff is counted, unless a newer one is out, and says what share the late and silent senders carry (assumed). |
+> | NFR4 | **Surviving a failure.** Losing a machine or a zone loses no accepted view, ruling or total and counts none twice, new lists are out within 5 minutes and on time within 15, and after up to an hour without counting or saving views they are on time within another hour, as an exception to NFR2 (assumed). |
+> | EC1 | Views come at three times the peak for 10 minutes: all are accepted, lists may be late, and are on time again within 30 minutes of its end, as an exception to NFR2 (assumed). |
+> | EC5 | A ruling comes before the views it takes back: it applies at once, one video's count in a minute or hour may be below zero until they come, a video whose count in a window is zero or less isn't listed there, and a count still below zero 24 hours later is reported and left as it is (assumed). |
+>
+> **Sign-off.** I read the doc again. With these rows pasted unchanged, I sign it, as the staff engineer deciding on the user's delegation; the user has not read it.
+>
+> What I'd still doubt: that the senders can say "everything up to this time" (LLD2, NFR3), 150 million different videos an hour, and the 40%.

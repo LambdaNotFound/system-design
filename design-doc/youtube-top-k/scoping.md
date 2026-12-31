@@ -8,6 +8,8 @@ Exit check: 12/31/26, not offered
 Covered: 12/31/26
 Decomposed: 12/31/26
 Reader test: 12/31/26
+Swept: 12/31/26
+Humanized: 12/31/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/31/26: "Use another subagent to design YouTube top K". The setup is that of 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -107,5 +109,13 @@ This environment's network blocks many hosts. The persona read [2], [3], [4] and
 | C5 | FR4, FR5 | A deleted video's counts go in 30 days, stored views in 35 | an exception; one number | everything within 40 days (3.3) | 12/31/26 |
 | C6 | FR1, NFR3, FR2 | "Exact" with 1% of senders behind and views dropped |  | exact over what was accepted by the cutoff (3.4) | 12/31/26 |
 | C7 | NFR2, NFR1, NFR4, EC1, EC2 | Growth, failures and bursts make lists late |  | named as exceptions, and a skipped list is a miss (3.5, 3.6) | 12/31/26 |
+| C8 | NFR3 | "Never silently incomplete" with late and silent senders | say it on the list; or promise less | one number on every list, and none at all once silent senders carry over 40% | 12/31/26 |
+| C9 | FR2, EC3, LLD4 | "Every view" against the ones refused |  | named in FR2 | 12/31/26 |
+| C10 | FR5, FR1 | A wrong "ever" is found and never repaired | an operator corrects it; or the design's | an operator can correct it from the next list on, which reverses "changes nothing" | 12/31/26 |
+| C11 | NFR3, NFR2 | A list held back over an outage passes later without its last minutes |  | the cutoff is fixed and senders are checked at it: skipped for good if they fail; late only if our counting is; the 30 days take the first minute's cutoff that passes | 12/31/26 |
+| C12 | NFR2, NFR4, EC1, EC2 | Does a miss in an outage use up the 1% |  | no | 12/31/26 |
+| C13 | FR1, NFR2 | "The last 60 full minutes" at the moment of asking |  | in the latest list, made every minute, or every hour for the 30 days | 12/31/26 |
 
 ## Humanizer
+
+12/31/26, by the lead, with no humanizer skill in the session. The rows are the staff engineer's final wording, pasted unchanged; the Problem Statement was read again and not changed.
