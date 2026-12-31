@@ -7,6 +7,7 @@ Grounded: 12/31/26
 Exit check: 12/31/26, not offered
 Covered: 12/31/26
 Decomposed: 12/31/26
+Reader test: 12/31/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/31/26: "Now use the same setup, let's use subagents to design Facebook live comments". The setup is that of 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -88,6 +89,8 @@ This environment's network blocks most hosts. The persona read [1], [2] and [7] 
 | facebook-live-comments | all | design | none | `/new-design facebook-live-comments` |
 
 ## Reader test
+
+12/31/26, a fresh reader with eight questions. It would build the right system, and found no two numbers that can't both be met. To the staff engineer as C8 to C15: the wait for a score against the broadcaster's and friends' comments, EC2 against FR1 to FR3, what "so far" counts from, blocks and what is already on screen, pages open while live, whose viewers NFR4 means, what the graph must also answer, and scores in a burst. Wording: a sliding 10 seconds, friends' 10 on top of the shared ones, a late score, signed-out viewers. Left to the design: how the shared 30 are paced, which friends' comments are picked, when the label clears, what a hidden list says, how long before another burst, lifting a bar.
 
 ## Conflicts
 
