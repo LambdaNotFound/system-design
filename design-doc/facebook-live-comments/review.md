@@ -36,3 +36,41 @@ Spot-checks:
 - Rows, length, both scripts | run | held
 
 Verdict: revise
+
+## Round 2
+
+12/31/26 · design-doc/facebook-live-comments/design.md
+
+Summary: All six round 1 objections are closed, and nothing blocking is open. Comments now reach the store in overlapping batches, so a flood confirms in about 1.1 seconds on assumed store speeds, and a new owner keeps what landed. The removal proof survives the new stuck-loop hand-over. Two questions remain: who removes a comment once the broadcast has ended, and what stops a flood's backlog from slowing everyone else.
+
+Derivation (carried forward, unchanged):
+
+- Confirmed means a two-zone write; a flood must spread over partitions, yet keep FR4's order.
+- One picker per broadcast records its picks, so failover changes nothing.
+- Fan-out is one stream per gateway; friends route by the author's list.
+- A phone's freshness must prove the whole chain to the store (EC2).
+- A lost zone's viewers must bring their block lists with them.
+
+Closed: R1-1, R1-2, R1-3, R1-4, R1-5, R1-6, all resolved.
+
+Objections:
+
+R2-1 | should-fix | Missed in round 1: nothing says who records a removal after the end (FR5). If ended broadcasts keep an owner, they pile up daily, and takeover's 2 s covers only 6,700 a server. | Say who owns an ended broadcast and who marks its removals.
+R2-2 | should-fix | After a 7 s stall, a flood's 560,000 waiting comments go 256 batches at once, up to 1.28 million rows/s against the store's 576,000. Every other broadcast slows for about 6 s (NFR1). | Bound the catch-up, or rank it below other broadcasts' rounds, without a new component.
+R2-3 | nit | "EC1 holds while none takes over 1.6 s (Appendix)": the Appendix never mentions 1.6 s. | Put the figure there, or drop the pointer.
+R2-4 | nit | LLD1 and LLD3 are honored but cited only under Out of Scope. | Cite both in Proposed Solution.
+
+Spot-checks:
+
+- 72 machines, 26 for small broadcasts | recomputed | held
+- 0.46 s at 10,000/s | own simulation: 0.44 to 0.46 | held, on assumed store times
+- 1.1 s in a burst | own simulation: 1.11 | held, same assumption
+- Busiest machine 3,750 index rows/s | own draws | held
+- Separate column families don't conflict | CockroachDB docs | held
+- 5,807 hand-overs, none broken; 51 without the notice | author's model rerun | held
+- One open transaction a producer | `KafkaProducer.java` | held
+- 250 and 625 a vCPU | `news-feed/design.md`; vendor page not opened | held
+- Three key reads a page | author's guess, Task 6 | unchecked
+- Rows verbatim, 1,500 words, both scripts | run | held
+
+Verdict: revise
