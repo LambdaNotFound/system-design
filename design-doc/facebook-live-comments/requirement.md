@@ -46,3 +46,15 @@ People comment while they watch a live video, and everyone watching sees the com
 | LLD1 | One region with several zones. |
 | LLD2 | Video delivery, sign-in, the friend and block graph and the abuse classifier are existing services: each second the graph answers 100,000 block lists, both directions, and 40,000 friend lists, and it reports a new block within 5 seconds, while the classifier keeps up with NFR1, scores comments and can call this system's removal (assumed). |
 | LLD3 | Comments are text only, and ranking is a simple given score. |
+
+## Amendment 12/31/26
+
+Made by the staff engineer, on the user's delegation, during the design loop and before any approval; the user has not read it.
+
+**EC1.** It now reads:
+
+| ID | Edge case |
+| --- | --- |
+| EC1 | Comments on any one broadcast at a time jump to 80,000 a second for 30 seconds: all are confirmed, 99% within 2 seconds, and friends' may be left out, as exceptions to NFR2 and FR2, while only the excess over that load, or over NFR1's for that broadcast once the 30 seconds end, may be refused, at once, and losing a machine or a zone during the burst may hold up its shared comments and confirmations for up to 15 seconds, or 30 for a zone, as an exception to NFR4 and to those 2 seconds (assumed). |
+
+Why: by the design's own sum, on store speeds nobody has measured, a flood's shared comments are back 10.3 to 10.8 seconds after a store machine is lost at the longest stall, past NFR4's 10, and confirmations stall with them, past this row's 2; 15 seconds leaves room for the measurement. The cost: a rare outage in a burst may hold that broadcast's comments 5 seconds longer.
