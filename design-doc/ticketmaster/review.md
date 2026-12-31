@@ -274,3 +274,35 @@ Unaddressed:
 - E2-1
 
 Verdict: approve-with-risks
+
+## Editorial check 3
+
+12/30/26
+
+Summary: Open Question 2 now says what to do past a 47 s failover, make it faster or renegotiate NFR5, and no longer says nothing else could fit. The Evidence row says why 47 s is the line. Nothing else in the RFC or the Evidence changed. The line is one second cautious, which needs no edit.
+
+Objections:
+
+- none
+
+Closed:
+
+- E2-1: resolved.
+
+Spot-checks:
+
+- Only the entry's last clause changed above the marker, and one Evidence row below it | diff against the text check 2 read | held
+- 47 s fits the minute: 59.3 s | sum recomputed, model rerun, at most 58.4 s | held
+- 47 s is as far as 4 s polls and 3 s retries reach | same model at 48 s, limit 51: sum 59.3 s, at most 58.6 s, no healthy zone left | failed by 1 s, on the safe side
+- Shorter waits cost more servers and retries | 3 s polls need 17 servers for place checks, not 13 | held
+- RFC and diagram checks; 1,492 words | rerun, no errors | held
+
+Residual risks: those of round 5 and checks 1 and 2 stand, with one added.
+
+- NFR5 is renegotiated a second too early | Task 1's drill measures a failover between 47 and 48 s
+
+Unaddressed:
+
+- none
+
+Verdict: approve-with-risks
