@@ -67,10 +67,10 @@ On NFR1's assumed load:
 
 - **Intake.** A burst is 840,000 views/s. One video's 30%, 252,000/s, swamps a partition: split by view ID.
 - **Counting.** Clearing an hour's backlog in an hour (NFR4) takes twice the peak, 560,000/s. Each is 4 writes (ID, minute, hour, "ever") on 2 copies: 4.5 million/s, 52 machines at a RocksDB benchmark's 87,000. 72 leave room.
-- **Day.** At most 12 billion minute cells × 16 B = 192 GB: two copies take 5.3 GB of a machine's memory. One core summed a slice in 0.23 s, so lists sum anew.
+- **Day.** At most 12 billion minute cells × 16 B = 192 GB: two copies take 5.3 GB of a machine's memory. One core summed a slice in 0.23 s, so lists are summed anew.
 - **30 days.** 150 million × 720 hours × 12 B = 1.3 TB: 36 GB a machine, 36 s at 1 GB/s (unmeasured): anew too.
 - **Ever.** 57 billion × 16 B = 912 GB: too much to read each minute.
-- **Step files.** 72 machines × 256 whole files ÷ 10 s = 1,840 reads/s, twice when catching up.
+- **Step files.** 72 machines × 256 whole files ÷ 10 s = 1,840 reads/s, doubled when catching up.
 - **Reads.** 100,000/s × 25 KB = 2.5 GB/s: 12 servers' memory.
 
 ## Proposed Solution
@@ -209,7 +209,7 @@ erDiagram
 
 - **Kafka**, a replicated log, answers once two zones hold a record (NFR4).
 - **RocksDB**, a store inside the process, commits a step's changes with its number.
-- Object storage and the control database must survive a zone.
+- Object storage and the control database must survive zone loss.
 
 ### Intake
 
@@ -264,9 +264,9 @@ sequenceDiagram
     Note over S,P: due by 12:01:00, at peak out by about 12:00:25 (assumed):<br/>checkers 5 s, slices 5 s, lists and publishing 5 s
 ```
 
-**Once (FR2).** A repeat reaches the partition that remembers its ID. A step's input is fixed and its work deterministic, so a crashed copy redoes it and either copy's files do. IDs expire by a step's first cut, not the clock, so a stall forgets none.
+**Once (FR2).** A repeat reaches the partition that remembers its ID. A step's input is fixed and its work deterministic, so a crashed copy redoes it and either copy's files serve. IDs expire by a step's first cut, not the clock, so a stall forgets none.
 
-**Nothing missing unnoticed (NFR3).** Reports are read before the marks go in, so views they vouch for lie before the cut. A list needs all 256 slices and a passing cut: at most 1% late, 40% silent.
+**Nothing missing unnoticed (NFR3).** Reports are read before partitions are marked, so views they vouch for lie before the cut. A list needs all 256 slices and a passing cut: at most 1% late, 40% silent.
 
 ```mermaid
 stateDiagram-v2
@@ -312,7 +312,7 @@ A video lives in one slice, so merging every slice's best 2,000 is exact.
 
 **Ever.** Only rulings and corrections lower it, so videos above a floor stay in memory. With under 2,000 public ones left, a full scan lowers the floor.
 
-**Pros:** correcting a cell corrects its lists. **Cons:** 5.3 GB a machine, and half a minute's reload on restart (assumed, Appendix).
+**Pros:** correcting a cell corrects its lists. **Cons:** 5.3 GB a machine, and a half-minute reload on restart (assumed, Appendix).
 
 ### Lists and hiding
 
@@ -347,16 +347,16 @@ sequenceDiagram
 
 ### Recount and correction
 
-An hourly job archives views and rulings by video for 36 days, except deleted videos' (FR4). A recount works out a video's count from it, and checks its slice's cells and "ever", copied at one step; a correction adds the differences, unless another came since. Daily, separate code recounts a list per window, saves new "ever" totals, and reports minutes and hours below zero a day after a ruling (EC5).
+An hourly job archives views and rulings by video for 36 days, except deleted videos' (FR4). A recount works out a video's count from the archive, and checks its slice's cells and "ever", copied at one step; a correction adds the differences, unless another came since. Daily, separate code recounts a list per window, saves new "ever" totals, and reports minutes and hours below zero a day after a ruling (EC5).
 
 ## Alternatives Considered
 
 ### Cuts and Steps
 
-**Chosen:** Saved cuts, IDs checked before adding up, two copies.
+**Chosen:** Saved cuts, IDs checked before summing, two copies.
 
-- **One log, split by video, one commit.** Pro: one stage, no files. Con: a hot video swamps a partition, and splitting it parts repeats (FR2).
-- **Flink, a checkpointing stream processor.** Pro: proven code saves state and log positions together. Con: every task waits 6 minutes for a lost machine's 36 GB at 100 MB/s (Appendix), past NFR4's 5; it needs 250, unmeasured.
+- **One log, split by video, one commit.** Pro: one stage, no files. Con: a hot video swamps a partition, and splitting it separates repeats (FR2).
+- **Flink, a stream processor.** Pro: proven code checkpoints state with log positions. Con: lists await a lost machine's restore, which our second copy avoids: 6 minutes at 100 MB/s (Appendix); NFR4's 5 needs about 250, unmeasured.
 - **A log topic instead of step files.** Pro: a slice reads one partition in order. Con: two copies can triple the log's records, and a crashed one's open transaction blocks every slice until timeout.
 
 ### Slices
@@ -377,7 +377,7 @@ An hourly job archives views and rulings by video for 36 days, except deleted vi
 Three failure modes matter:
 
 - **A step sticks.** A record crashes both copies, or storage or the database is slow: lists freeze, someone is paged.
-- **Both copies of a slice or ID checker are lost.** Daily copies and later steps rebuild a slice in under 40 minutes, 25 hours of log the IDs in 9 (assumed, Appendix): no lists meanwhile.
+- **Both copies of a slice or ID checker are lost.** Daily copies and later steps rebuild a slice in under an hour, and 25 hours of log the IDs in 9 minutes (assumed, Appendix): no lists meanwhile.
 - **A count is wrong.** The daily recount alarms, but readers see it.
 
 Metrics that track:
@@ -416,7 +416,7 @@ Arithmetic behind a reload, a rebuild and a lost zone (assumed):
 | Day's list from flash instead | 5.3 GB a minute beside the writes, at 1 GB/s (unmeasured) or a benchmark's 0.3 | 5 to 18 s |
 | Rebuild: fetch | 9.4 GB at 100 MB/s | 2 min |
 | Rebuild: read a day's steps | 8,640 × 256 file parts, at 5,000/s | 7 min |
-| Rebuild: apply them | 47 million changes, each to a minute, an hour and "ever", at 87,000/s | 27 min |
+| Rebuild: apply them | 47 million changes × 3 writes, at 87,000/s on an idle machine | 27 min |
 | Rebuild from the archive instead | 1.4 billion views, at 87,000/s | 4.5 h |
 | Rebuild: an ID checker | 25 hours of log, 49 million IDs, at 87,000/s | 9 min |
 | Flink: a lost machine | 200 GB of IDs + 200 of minutes + 1,300 of hours + 912 of totals, ÷ 72 = 36 GB, at 100 MB/s | 6 min |
@@ -453,7 +453,7 @@ Arithmetic behind a reload, a rebuild and a lost zone (assumed):
 | 0.23 s is what the design runs | the program starts from an array in memory, as the design now does; a machine's 8 slices at once are not tried, only four | inferred |
 | A restarted machine reloads in 31 s: 5.3 GB of minute cells and 25 GB of totals, for the "ever" floor | 192 GB × 2 ÷ 72 and 912 GB × 2 ÷ 72, at 1 GB/s of flash. None yet for that rate: measure in Task 2. RocksDB's own range scans reach 281 to 316 MB/s in total on 8 cores with 400 B rows (Performance Benchmarks, test 4); at 300 MB/s a reload is 1.7 minutes, with the other copy still counting | assumed |
 | A slice copy is 9.4 GB, 2.4 TB a day, 28 MB/s over all machines | NFR1: 192 GB + 1.3 TB + 912 GB, ÷ 256; ruling IDs add under 1% | assumed |
-| Rebuilding a slice whose copies are both lost takes under 40 minutes | 9.4 GB at 100 MB/s (a guess) = 94 s; 8,640 steps × 256 files = 2.2 million part reads at 5,000/s (a guess) = 442 s; 47 million changes × 3 writes ÷ 86,617/s = 1,624 s; one after another 36 min, and a minute for the steps that came meanwhile. It is the worst case: a whole day since the copy, every view its own cell. It holds on a machine that does nothing else, such as the lost ones' replacement, with copies spread so that two machines share at most one slice; beside a full share at peak, 31,000 writes/s, it is 51 minutes | assumed |
+| Rebuilding a slice whose copies are both lost takes under an hour | 9.4 GB at 100 MB/s (a guess) = 94 s; 8,640 steps × 256 files = 2.2 million part reads at 5,000/s (a guess) = 442 s; 47 million changes × 3 writes ÷ 86,617/s = 1,624 s; one after another 36 min, and a minute for the steps that came meanwhile. It is the worst case: a whole day since the copy, every view its own cell. The 36 minutes, the Appendix's rows added up, hold on a machine that does nothing else, such as the lost ones' replacement, with copies spread so that two machines share at most one slice; beside a full share at peak, 31,000 writes/s, it is 51 minutes, and about 3 more for the steps that came meanwhile: 51 × 66,000 × 3 ÷ 55,600 = 182 s, and 306 × 256 ÷ 5,000 = 16 s | assumed |
 | Rebuilding an ID checker whose copies are both lost takes 9 minutes | 12 billion × 25 ÷ 24 ÷ 256 = 49 million IDs at 86,617/s = 564 s; the 4.9 GB of log at 100 MB/s takes 49 s beside it. The log keeps 3 days. An ID that started within 25 hours of a cut was saved after that, so 25 hours of log hold them all | assumed |
 | RocksDB overwrites 86,617 random 400 B rows a second on one 8-core machine, in a store of 900 million | RocksDB wiki, Performance Benchmarks, test 5, version 7.2.2, https://raw.githubusercontent.com/wiki/facebook/rocksdb/Performance-Benchmarks.md, read 12/31/26. Our rows are about 24 B | observed |
 | Rebuilding from the archive takes hours | 12 billion × 30 days ÷ 256 = 1.4 billion views a slice, to deduplicate again; at the same 86,617/s, 4.5 hours | assumed |
@@ -476,7 +476,7 @@ Arithmetic behind a reload, a rebuild and a lost zone (assumed):
 | Ruling IDs are kept long enough at 32 days | FR3: a repeat is refused once its oldest minute is 31 days old, at most 31 days after the first copy | inferred |
 | A deleted video's data is gone within 40 days | FR4: archived views and rulings arrived before deletion and go after 36 days; log, step files and slice copies 3 days, lists 5, saved totals 7. A slice rebuilt from a copy replays the deletion with the later events | inferred |
 | The hour's ranks 1,000 and 1,001 are 26 views apart, and a sketch needs 1.2 GB to tell them apart | the scoping record's Zipf arithmetic: 3.5 × 500 million ÷ 26 = 67 million counters × 18 B; error of at most 3.5/M of the stream and 18 B a counter from https://raw.githubusercontent.com/apache/datasketches-website/master/docs/Frequency/FrequentItemsErrorTable.md and FrequentItemsOverview.md, read 12/31/26 | assumed |
-| A lost machine's Flink state takes 6 minutes to restore, past NFR4's 5 | one copy of all state, 200 GB of IDs + 200 of minutes + 1,300 of hours + 912 of totals = 2.6 TB, ÷ 72 machines = 36 GB, at the 100 MB/s assumed for our own rebuild. It would fit at 250 MB/s: 145 s, after 50 s to notice, and before a 30 s reload and 75 s to catch up and publish, all guesses. No rate is measured | assumed |
+| With Flink, lists wait until a lost machine's state is restored: 6 minutes at 100 MB/s, inside NFR4's 5 only at about 250. Here they don't: a second copy is already counting | one copy of all state, 200 GB of IDs + 200 of minutes + 1,300 of hours + 912 of totals = 2.6 TB, ÷ 72 machines = 36 GB, at the 100 MB/s assumed for our own rebuild. It would fit at 250 MB/s: 145 s, after 50 s to notice, and before a 30 s reload and 75 s to catch up and publish, all guesses. No rate is measured, so the 6 minutes size the risk and prove no miss. That every task waits is the next row's; that ours don't is the zone-loss row's. The price is counting everything twice. If Task 1 measures 250 or more, Flink is a fair choice | assumed |
 | A keyed streaming Flink job restarts whole: tasks joined by pipelined exchanges are one region, and exchanges are pipelined in streaming mode; recovery rewinds to the last checkpoint, which holds state and log positions | https://raw.githubusercontent.com/apache/flink/master/docs/content/docs/ops/state/task_failure_recovery.md and learn-flink/fault_tolerance.md, read 12/31/26 | observed |
 | ClickHouse commits one block of one partition at a time; transactions across tables are experimental and only for tables without replication | ClickHouse docs, commit 89036285, sql-reference/transactions.md, read 12/31/26 in the Russian copy, the only one the repository holds; that our in-memory floor can't commit with them follows | observed |
 | The status feed's rows carry versions | `design-doc/youtube/rfc.md:177`: a decision row has a `row_version`, raised by every change, and arrives by changefeed | observed |
@@ -490,6 +490,7 @@ Arithmetic behind a reload, a rebuild and a lost zone (assumed):
 - R0: first draft.
 - C1: revised to the correction. (a) The day's minute cells sit in memory, sorted, 8 GB a machine; RocksDB is the committed copy and a restart reloads from it. (b) Open question 5: versions exist, replay is assumed, the events log is the fallback. (c) Two copies, a daily frozen copy of each slice in object storage, and a replay of the step files and events; the archive no longer rebuilds slices. (e) The control database is described by what it must do. The recount and correction diagram became three sentences. Reads from flash and the rebuild from the archive moved to Alternatives. Zone loss is unchanged at 3 min 45 s. No conflict with a requirement. Edited: Background, Problem Statement, Estimates, Overview, Data model and storage, Intake, Cuts and Steps, Slices, Recount and correction, Alternatives Considered, Failure Modes and Observability, Open Questions, Work Breakdown, Appendix (new), References, Evidence.
 - R1: answered round 1, all six accepted, and D2's three small edits. R1-1: each cut and list carries a status feed position, read before the marks, and a restarted reader replays from its oldest list's; Open Question 5's fallback waits for our log to reach where the reader joined. R1-2: 72 machines, sized by writes, not 48, so 5.3 GB of memory each. R1-3: the step files' load, now read whole once a machine, and the log topic as a rival. R1-4: an ID checker's rebuild, and expiry by a step's first cut. R1-5: the daily recount checks for counts below zero, not the slices. R1-6: Flink's restore time. D2: the Overview's sentence on cuts and two copies is back for the words it named; (d); the ID checker's rebuild. For the words, reading the day from flash and rebuilding from the archive moved to the Appendix, one row each, and the 30 days' list into the Slices flowchart. Edited: Estimates, Overview, Data model and storage, Intake, Cuts and Steps, Slices, Lists and hiding, Recount and correction, Alternatives Considered, Failure Modes and Observability, Open Questions, Appendix, References, Evidence. changes confirmed: R1-1, R1-3, R1-5
+- editorial: adopted with corrections: R1-6, Alternatives Considered, Cuts and Steps, the Flink bullet: the con rests on lists waiting for a restore, which a second copy avoids, with 6 minutes at 100 MB/s and the 250 flip point kept; "checkpointing" moved from the name into the Pro, and the 36 GB left to the Appendix, for the words. R2-1, Failure Modes and Observability, the lost copies bullet: "under 40 minutes" is "under an hour", and "9" is "9 minutes"; Appendix, the row "Rebuild: apply them": "each to a minute, an hour and "ever"" is "× 3 writes", and the rate is "on an idle machine". Below the marker, Evidence: the slice rebuild and Flink restore rows say the same. The rewrite itself changed no meaning. 1,500 words, Appendix 299.
 
 ## Objection responses
 
@@ -499,3 +500,5 @@ Arithmetic behind a reload, a rebuild and a lost zone (assumed):
 - R1-4: accepted. Failure Modes has the rebuild: 25 hours of log, 9 minutes. IDs expire by the cut a step starts at. A model showed that expiry by the cut a step ends at would also count repeats again, after a long step.
 - R1-5: accepted. Minute cells stay at 25 hours. The daily recount, which reads the archive anyway, adds up the minutes and hours each ruling touched, 24 to 48 hours after it, for rulings as old as FR3 allows. By then no view for them can still come (FR2). It reads 33 days, not 30.
 - R1-6: accepted. A lost machine's state is 36 GB, 6 minutes at the 100 MB/s this design assumes for its own rebuild, past NFR4's 5. The rate is a guess, so the RFC also says what would flip it: about 250 MB/s, unmeasured. This design's second copy waits for no restore.
+- R1-6, open after round 2: accepted, as D3 (f) words it. The con now rests on Flink's lists waiting for a lost machine's restore while a second copy here is already counting, which needs no guessed rate. The 6 minutes at 100 MB/s stay as the size of the risk, with the flip point: about 250 MB/s, unmeasured. The price, counting everything twice, is the "double work" under Cons in Cuts and Steps.
+- R2-1: accepted, as D3 (g) words it. Failure Modes says "under an hour", which covers 36 minutes on an idle machine and about 54 beside a full share at peak. The Appendix's row that applies the changes says its rate is an idle machine's.
