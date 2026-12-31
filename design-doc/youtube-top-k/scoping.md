@@ -7,6 +7,7 @@ Grounded: 12/31/26
 Exit check: 12/31/26, not offered
 Covered: 12/31/26
 Decomposed: 12/31/26
+Reader test: 12/31/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/31/26: "Use another subagent to design YouTube top K". The setup is that of 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -92,6 +93,8 @@ This environment's network blocks many hosts. The persona read [2], [3], [4] and
 | youtube-top-k | all | design | none | `/new-design youtube-top-k` |
 
 ## Reader test
+
+12/31/26, a fresh reader with eight questions. It would build the right system. To the staff engineer as C8 to C13: silent senders against "never silently incomplete", FR2's unnamed exceptions, a wrong "ever" that nothing repairs, whether a list may come out late with a later cutoff, which misses count, and which list FR1 gives. Wording: how often lists come out, an outage under an hour, how the 1% is counted, what may be below zero, a ruling with some old minutes, a repeat after 24 hours. Left to the design: when a list looks at what is public, how a list is named for a recount, a video nobody has said is public, who may call what, how long rulings' IDs are kept.
 
 ## Conflicts
 
