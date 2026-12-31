@@ -72,15 +72,15 @@ This RFC defines live comments: one server per live broadcast, its owner, number
 
 *Diagram: phones, gateways, comment servers, CockroachDB, page servers, classifier, graph; posts up, choices and removals down, echoes dashed.*
 
-Deep dives: Broadcast Loop, order under floods and crashes, and Taking Back, NFR3 with machines cut off.
+Deep dives: Broadcast Loop (order under floods and crashes) and Taking Back (NFR3 with machines cut off).
 
 ### API
 
 Signed-in viewers hold one WebSocket, `GET /v1/broadcasts/{id}/live`, live or replay:
 
 - `join`: sealed block list, last `version` seen. Answers the last 100 shared comments, removals since, `more_before` (FR3).
-- `post`: `request_id`, `text` (LLD3), `resend`. Answers `CONFIRMED` with `seq`, the same for a repeated `request_id`, or `REFUSED`: `INVALID`, `TOO_SOON` (per broadcast), `BARRED`, `ENDED`, `BUSY`. A resend sent too fast gets no answer, so phones repeat it (EC1).
-- `page`: a number or a time (FR4). Page n: positions 50n to 50n + 49, less removed and blocked.
+- `post`: `request_id`, `text` (LLD3), `resend`. Answers `CONFIRMED` with `seq`, the same for a repeated `request_id`, or `REFUSED`: `INVALID`, `TOO_SOON` (per broadcast), `BARRED`, `ENDED`, `BUSY`. A resend sent too fast, or any post past 30 in a minute, gets no answer, so phones repeat it (EC1).
+- `page`: a number or a time (FR4). Page n: 50 positions from 50n, less removed and blocked.
 - `remove`: a `seq`, or a person with `comments`, `bar` or both (FR5); repeatable; `FORBIDDEN`.
 - Pushed: comments, removals, `some_left_out`, `barred`, last `ended`, after which phones stop checking (FR5).
 
@@ -144,13 +144,13 @@ erDiagram
     }
 ```
 
-A round commits whole, in two of three zones (LLD1, NFR4), so the store is CockroachDB, a SQL database split into ranges over machines, slots and pieces in advance: a flood starts spread.
+A round commits whole, in two of three zones (LLD1, NFR4), so the store is CockroachDB, a SQL database split into ranges over machines, with slots and pieces pre-split: a flood starts spread.
 
 ### Gateways
 
 Gateways keep each broadcast's last 100 shared comments and last minute of removals, so joins read no store (NFR2).
 
-**Blocks.** Gateways withhold by block lists and new blocks (FR2, Appendix). Phones keep their list, sealed, so a lost zone's viewers reload none (NFR4).
+**Blocks.** Gateways filter by block lists and new blocks (FR2, Appendix). Phones keep their list, sealed, so a lost zone's viewers reload none (NFR4).
 
 ```mermaid
 sequenceDiagram
@@ -193,7 +193,7 @@ flowchart TB
     A{"Admit"}
     A -->|"request_id known: from the last minute's memory,<br/>or for a resend the index"| R["Its first confirmation"]
     A -->|"invalid, barred, ended,<br/>a new one under 2 s after its author's last new one, or past 80,000/s,<br/>any past NFR1's rate once 30 s at 80,000/s are spent, counted afresh by a new owner (EC1)<br/>End queues behind posts received (EC5)"| X["REFUSED"]
-    A -->|"a resend, past 30 posts in<br/>its author's last minute"| W["No answer: its phone<br/>sends it again"]
+    A -->|"any post, past 30 in<br/>its author's last minute"| W["No answer: its phone<br/>sends it again"]
     A -->|yes| N["Number it: seq + 1, the one order (FR4)"]
     N --> Q{"At the next round, 250 ms after the last:<br/>did at most 30 arrive in the last 10 s?"}
     N -->|"a flood: once 1,000 wait"| B["Insert them ahead of the round, in batches of up to 1,000,<br/>cut every 50 ms or sooner, up to 256 at once,<br/>each only if epoch is mine;<br/>past my NFR1 rate, they rank below everyone's rounds"]
@@ -207,9 +207,9 @@ flowchart TB
     S -.->|"only now the next round,<br/>at once while batches are out"| Q
 ```
 
-Batches overlap: EC1 holds while none takes over 1.6 s (Appendix). The store serves rounds, beats and batches within NFR1's rate first, excess batches next, pages last, so a flood slows no other broadcast (NFR1, NFR5).
+EC1 holds while no batch exceeds 1.6 s (Appendix). The store serves rounds, beats and batches within NFR1's rate first, excess batches next, pages last, so a flood slows no other broadcast (NFR1, NFR5).
 
-**Scores (LLD3) and friends.** Classifier and graph are asked within NFR1's rate, so bursts delay no other broadcast's (LLD2).
+**Scores (LLD3) and friends.** Owners ask classifier and graph within NFR1's rate, so bursts delay no other broadcast's answers (LLD2).
 
 ```mermaid
 sequenceDiagram
@@ -249,7 +249,7 @@ sequenceDiagram
     Note over O,S: no answer: the owner repeats<br/>the same round, and version lands it once
 ```
 
-**Takeover.** Each second a server raises three beats. It's marked dead once two stay still through 3 s of another's own; both rows then refuse it.
+**Takeover.** Each second a server raises three beats. It's marked dead once two stay still through 3 s of another's beats; both rows then refuse it.
 
 ```mermaid
 sequenceDiagram
@@ -326,7 +326,7 @@ sequenceDiagram
 
 ### Page servers
 
-Twelve serve pages and, for ended broadcasts, joins, resends (EC5) and removals, marked on the rows pages read (FR5). Takeovers skip ended ones.
+Twelve serve pages and, for ended broadcasts, joins, resends (EC5) and removals, marked on the rows pages read (FR5).
 
 ## Alternatives Considered
 
@@ -353,17 +353,17 @@ Twelve serve pages and, for ended broadcasts, joins, resends (EC5) and removals,
 
 ## Failure Modes and Observability
 
-Five modes matter:
+Five modes:
 
 - **A comment server dies.** Its 6,700 broadcasts are back in 7 s, a zone's in 11 (NFR4), a flood's confirmations within about 17, or 40 for a zone (EC1, Appendix). Few screens blank.
-- **A gateway or zone dies.** Phones move after 4 s of silence, over 2 s, or 12 for a zone, whose broadcasts blank for seconds (EC2).
+- **A gateway or zone dies.** Phones move after 4 s of silence, spread over 2 s, or 12 for a zone, whose broadcasts blank for seconds (EC2).
 - **A store machine dies.** Ranges it led stall up to 7 s, and a flood's picks about 12 (EC1, Appendix). If all stop, screens blank after 8 s.
 - **Scores stop.** Unchecked comments fill the selection (EC4).
 - **The graph stops.** No friends' comments, no new blocks (EC3).
 
 Metrics that track:
 
-- Age of comments shown and of phones' proof; blank screens.
+- Age of comments shown and phones' proof; blank screens.
 - Removal, batch and round times; loops given away; unscored picks; `BUSY`.
 
 ## Open Questions
@@ -498,8 +498,8 @@ The network here blocks most hosts, so pages outside `raw.githubusercontent.com`
 | A flood's catch-up slows no other broadcast, the biggest included, with a zone gone too (R2-2, R3-1) | 80,000/s × 7 s = 560,000 comments wait; 256 batches of 1,000 landing in 400 ms would be 1.28 million rows/s against 72 × 32 × 250 = 576,000. Python queue model of 72 machines at that rate, three copies of each row, 27,500 other commits/s of five rows, the biggest broadcast's 10,000/s in batches, the flood going on. All ranked alike, 6.7 s of stall, three seeds: others' commits take 1.42 to 1.60 s at the 99th percentile. All batches below rounds, five seeds: others' rounds 0.06 s, the model's bare commit, but the biggest's batches up to 2.8 s, for about 4 s, when the flood's own server dies and 560,000 posts come back at up to 300,000/s (600 gateways × 500), each with one index read, and up to 2.1 s, for about 5, when a store machine is lost: R3-1 confirmed. As designed now, the same two cases and seeds: the biggest's batches take at most 0.17 s and others' rounds at most 0.20 at the 99th percentile; after a lost store machine, which stops the biggest's batches too, its own 67,000 waiting comments land within 0.65 s. With a zone gone, 48 machines at 384,000 rows/s, two seeds: the biggest's batches at most 0.25 s, others' rounds 0.19 at the 99th percentile, and 0.26 in the first half second. No work outside the queues is modelled, and on CockroachDB itself none yet: Task 1 measures other broadcasts' rounds and the biggest's batches during a catch-up | observed (the model), assumed (its inputs) |
 | A flood's picks are back about 12 s after a store machine's loss, inside EC1's 20 (R3-3) | the model of the next row, at the longest stall, 6.7 s, five seeds, on the 71 machines left: a comment under 4 s old, which a round may still pick, has landed, + 0.1 for the round + 0.3 to deliver = 11.2 to 11.7 s after the loss; 11.6 to 12.1 if a score takes 0.5 s after the comment lands (a guess). Round 3's figure, 10.3 to 10.8, spread the lost machine's work perfectly. The broadcaster's have no age limit, and the first confirmations and friends' comments are back earlier. Capping the catch-up at 100,000 comments/s instead, the most that leaves room for NFR1 with a zone lost, takes 13 s after the stall, 19.7 in all, which leaves nothing of EC1's 20. Task 3 measures it: a store machine lost in a flood | observed (the model), assumed (its inputs) |
 | In a flood, any machine's loss holds up confirmations for at most 16.6 s and a zone's for at most 39.6, inside EC1's 20 and 45 (R4-1, R4-2) | Python model of 12/31/26, five seeds a case: phones, gateways, owner, batches and store queues in one, 80,000 comments/s for 30 s from random people among 2 million, a loss 1 s in, since the store then has the longest to catch up against the full rate, everything unanswered at the loss sent again, NFR1's other load beside it. Counted from the loss to the confirmation of the last comment that took over 2 s. **The flood's comment server**, back in 7 s, all zones up, 576,000 rows/s: 16.0 to 16.6, and posts typed from 13.5 to 14.5 s on meet the 2 s; the last draft's 14.6 let posts return at the full 300,000/s from the first moment, where phones really come back over 2 s and some are turned away more than once. **A store machine:** 12.5 to 13.6. **A zone with that server**, back in 11 s, 48 store machines at 384,000 rows/s, 400 gateways, a third of the phones reconnecting over 12 s: 38.2 to 39.6; at 576,000, the last draft's slip, 25.1. **A zone without it:** 31.5 to 34.0. The longest wait of one comment is 17.4 s for a machine, 40.5 for a zone. Picks: within 1 s of a new comment server when a machine is lost, since returning posts are stamped again; with a zone gone they stop again, because landing falls more than 4 s behind stamping, and are back for good at 38.5 to 39.8, or 26.2 to 34.3 when the comment server lives. With 200,000 or 8 million people instead of 2: 16.0 and 16.3 for a machine, 37.8 and 37.6 for a zone. The margins in store speed: a machine's 20 s holds down to about 500,000 rows/s, a zone's 45 to about 340,000, 220 a vCPU: at 338,000, 12% slower, two seeds give 45.1 for confirmations and 45.4 for picks, past EC1's 45, while a machine's loss at 507,000, also 12%, stays at 18.1 to 18.5. Nobody has measured either, so Task 3 loses a comment server in a flood and measures the store's rate with a zone gone | observed (the model), assumed (its inputs) |
-| No post within EC1's load is refused or shown as failed because a server died (R4-2) | A gateway passes on 500 posts/s a broadcast, new ones first. New ones within EC1's load are 80,000 / 600 = 133/s a gateway, 200 with a zone lost, so none meets `BUSY` unless a gateway has 2.5 times its share of the authors (viewers spread evenly: assumed; in the model's five-seed runs, none did). Returning posts, 640,000 / 600 = 1,070 a gateway or 960,000 / 400 = 2,400, take the 300 to 370/s left, and those past it get no answer, so their phones send them again, as they already did. The owner doesn't refuse them either: what returns was posted within the 30 s at 80,000/s, and a new owner counts that allowance from zero; only new posts are held to 80,000/s by the second, with a fifth to spare (a guess) so chance peaks pass. Two posts typed 2 s apart come back in the same second, so `TOO_SOON` looks only at new posts, and resends count toward 30 posts in the author's last minute, FR1's rate on average; past that they too get no answer. In the model 0 came near it, even with 200,000 people posting every 2.5 s | inferred, observed (the model) |
-| The resend rule can't be used to flood (R4-2) | A changed phone that marks every post `resend` gains silence in place of `BUSY`, ranks below new posts at its gateway, and can send 30 at once but no more than FR1's rate over a minute; its index reads and rows rank below other broadcasts' work past the NFR1 rate. The gateway's 500/s covers new and resent together, so an owner still gets at most 300,000/s. Repeating every 2 s costs a gateway little: at worst 500/s of admitted new posts for 11 s, 5,500 waiting, 2,750 messages/s, 0.02 core. Only in a load past EC1's can new posts fill the 500 and make resends wait until it eases | inferred |
+| No post within EC1's load is refused or shown as failed because a server died (R4-2) | A gateway passes on 500 posts/s a broadcast, new ones first. New ones within EC1's load are 80,000 / 600 = 133/s a gateway, 200 with a zone lost, so none meets `BUSY` unless a gateway has 2.5 times its share of the authors (viewers spread evenly: assumed; in the model's five-seed runs, none did). Returning posts, 640,000 / 600 = 1,070 a gateway or 960,000 / 400 = 2,400, take the 300 to 370/s left, and those past it get no answer, so their phones send them again, as they already did. The owner doesn't refuse them either: what returns was posted within the 30 s at 80,000/s, and a new owner counts that allowance from zero; only new posts are held to 80,000/s by the second, with a fifth to spare (a guess) so chance peaks pass. Two posts typed 2 s apart come back in the same second, so `TOO_SOON` looks only at new posts, and every admitted post, new or resent, counts toward 30 in the author's last minute, FR1's rate on average; past that a post gets no answer, never `TOO_SOON` (R5-1). In the model, whose owner already counts both kinds, 0 were held by it, even with 200,000 people posting every 2.5 s. Replaying the rule for one person (Python, 12/31/26): posting every 2.5 s through an 11 s outage, none waits; every 2.2 s, about 3 posts wait, at most 6 s; at FR1's limit without a pause, 17 wait, at most 10 s; none is refused | inferred, observed (the model) |
+| The resend rule can't be used to flood (R4-2) | A changed phone that marks every post `resend` gains silence in place of `BUSY`, ranks below new posts at its gateway, and can send 30 at once but no more than FR1's rate over a minute, since new posts share the count (R5-1: replayed with every post it can send of both kinds, one owner admits at most 30 in any 60 s, against 58 while only resends were held to it); its index reads and rows rank below other broadcasts' work past the NFR1 rate. The gateway's 500/s covers new and resent together, so an owner still gets at most 300,000/s. Repeating every 2 s costs a gateway little: at worst 500/s of admitted new posts for 11 s, 5,500 waiting, 2,750 messages/s, 0.02 core. Only in a load past EC1's can new posts fill the 500 and make resends wait until it eases | inferred, observed (the replay) |
 | An ended broadcast has no owner, and needs none (R2-1) | The End round goes once the posts and removals received before End are committed and every batch is answered; it sets `ENDED`, clears `owner` and raises `epoch`, so nothing the old owner still sends can land, and a takeover, which reads by `owner`, never meets it. Before it sends that round, the owner tells its gateways that it gives the broadcast away, as it does for a stuck loop, so no answer after that proves anything for it (R3-2). If the round's answer is lost, the row says whether it landed; if the owner dies first, the broadcast is still live, is taken over, and the video service repeats its End. From then on pushes stop by FR5, so only the rows matter: a page server marks `removed_at` in one transaction that also checks that the state is `ENDED` and who asks, at the rounds' priority, and only then confirms; a person's comments are found in their one piece of the index, up to the final `last_seq`. Reads begun later miss them (NFR3). Sent to the wrong side of End, a removal is refused and the gateway sends it to the other; the state changes once, so it can't circle. A bar is written with it and told in that person's next join, though nobody can post. A resend is looked up in the index: found, confirmed; not found, `ENDED` (EC5) | inferred |
 | No removal is lost at the moment of the end | `ended` follows every removal on each ordered connection, to gateways and to phones, and a phone that hasn't received it goes on checking, so it hides after 10 s (EC2). A gateway that missed it asks as after a takeover: any comment server reads the row, sends the rounds since the gateway's version, without comments the rows show removed, then `ended`. The gateway then drops its last 100, so no later join is answered from memory | inferred |
 | A join answered from memory around the end keeps no removed comment (R3-2) | until `ended` arrives, a gateway can answer a join from memory after a page server has confirmed a removal the gateway never hears of. So on `ended`, phones that joined since the gateway's last proof join again, through a page server, and are told `ended` only with that answer; until then they go on checking, so they hide by 10 s like any other. Proof: such a removal is confirmed after End's commit; the gateway's last proof is to an echo sent before the owner sent End's round, because the notice goes ahead of it on the same connection; so a phone that joined before that proof loaded before the removal, and may keep the comment by FR5. A phone's own comments are covered, since the join reads them too. Python model, 20,000 runs, three gateways, cuts, slow messages, lost answers, an owner dying around End, a removal a second after it: with the old rule a removed comment stayed in 13,259 runs; joining again without the notice, 2,982; with both, 0, and none was shown past 10 s. If End's round waits for a lost store machine, proofs age meanwhile, so that broadcast's screens can hide for under a second (EC2) | observed (the model), inferred (the proof) |
@@ -523,6 +523,7 @@ The network here blocks most hosts, so pages outside `raw.githubusercontent.com`
 - C5: carried EC1 from Amendment 12/31/26 verbatim and made the one line D5 asks for; no conflict with a requirement, no component, mechanism, stored data or flow changed. Failure Modes says a flood's picks take "about 11 (EC1, Appendix)" after a store machine's loss. Checked against the amended row by running round 3's queue model on for confirmations and for a zone: at worst 14.6 s for a machine, the flood's own comment server, and 23.1 for a zone. The Appendix's catch-up line now gives the picks' and the confirmations' worst, and Task 3 measures a flood's recovery against 15 s. Edited: Edge Cases (EC1), Failure Modes and Observability, Work Breakdown (Task 3), Appendix (Simulated), Evidence.
 - R4: answered both objections, both accepted; no component or mechanism added, no stored data changed; EC1 carried from the second Amendment 12/31/26 verbatim, within `loop.md` D6's limits. (1) One capacity everywhere: 576,000 rows/s, 384,000 with a zone gone. A flood that loses a zone is whole again after at most 39.8 s, inside EC1's 45, and Failure Modes says 40. (2) A returning post past a rate gets no answer instead of `BUSY`, so its phone sends it again, as it already does every time it gets none; the gateway's 500/s stands, new posts first; `TOO_SOON` and the 80,000/s now apply to new posts only, and resends count by the minute. Computed again with the slower return, a machine's loss holds up confirmations for at most 16.6 s, not 14.6, inside 20, and Failure Modes says 17. A flood's picks after a store machine's loss are 12 s, not 11, now that the 71 machines left are modelled. To stay at 1,500 words, the pages' shared read moved to the Appendix (D2 (d)), whose line on rereading the feed went, since Evidence holds it, and Gateways lost a sentence its diagram repeats. Edited: Edge Cases (EC1), API, Data model and storage (one word), Gateways, Broadcast Loop (two diagrams' rules, the takeover diagram, wording), Page servers, Failure Modes and Observability, Open Questions (4), Work Breakdown (Task 3), Appendix, Evidence. changes confirmed: R4-2
 - C6: put in the two wordings D7 asks for; no conflict with a requirement, no component, mechanism, stored data or flow changed. Broadcast Loop's Cons say that a changed phone can land 30 posts at once, and Open Question 4 that a store 12% slower than assumed breaks EC1. The model run again at 12% agrees: a zone's loss passes 45 s, a machine's stays inside 20. Trimmed to stay at 1,500 words: Question 4's wording ("unmeasured speeds", "Remedies"); in Broadcast Loop, that beats are led from three zones, which the data model says, and the word "first" before "then"; in Page servers, that the last round clears the owner, which the loop's diagram and the data model say. Edited: Broadcast Loop (Cons, wording), Page servers (wording), Open Questions (4), Evidence.
+- editorial: adopted with corrections: R5-1, in `loop.md` D8's words: the edge to "No answer" now reads "any post, past 30 in its author's last minute" (Broadcast Loop, first diagram), and `post` says "A resend sent too fast, or any post past 30 in a minute, gets no answer" (API). For the eight words that adds, to stay at 1,500: "positions 50n to 50n + 49" is "50 positions from 50n" (API, `page`); "Batches overlap: EC1 holds while none exceeds 1.6 s" is "EC1 holds while no batch exceeds 1.6 s", the overlap being in the diagram above it (Broadcast Loop); "Takeovers skip ended ones." is cut, since the data model says an ended broadcast has no owner (Page servers); "Five modes matter:" is "Five modes:" (Failure Modes and Observability). The rewrite's own eight changes kept the meaning. Also edited: Evidence, the rows on refusing and on flooding.
 
 ## Objection responses
 
@@ -552,3 +553,7 @@ The network here blocks most hosts, so pages outside `raw.githubusercontent.com`
 
 - **R4-1: accepted.** The model did give 48 machines the rate of 72. Every figure now uses 384,000 rows/s with a zone gone, the sizing's own. The size stays and the miss is stated: EC1, amended (`loop.md` D6), allows 45 s for a zone, the model rerun at that rate gives at most 39.8, picks included, and Failure Modes says 40, beside 17 for a machine. The margin is about 11% of the store's speed, so Task 3 measures its rate with a zone gone. Evidence: the rows on the 72 machines and on confirmations after a loss.
 - **R4-2: accepted.** `BUSY` is now only for new posts. A returning post past the gateway's 500/s gets no answer, and its phone, which already resends whatever goes unanswered, sends it again 2 s later, never shown as failed. New posts go first, so those within EC1's load, 133 to 200/s a gateway, never meet the limit. Two refusals behind it would have caught the same posts and are closed too: the owner's 80,000/s, and `TOO_SOON` for one person's posts that come back together. With the return modelled phone by phone, the last held comment is confirmed 16.0 to 16.6 s after the loss, inside EC1's 20. Evidence: the rows on confirmations after a loss, on refusing and on flooding.
+
+### Round 5
+
+- **R5-1: accepted.** One count holds both kinds, as `loop.md` D8 words it: any post past 30 in its author's last minute goes unanswered and is sent again, never `TOO_SOON`. Replayed, a changed phone that sends every post it can lands at most 30 in any 60 s, where the old rule let 58 through, so the Con's "30 posts at once" and Evidence's "no more than FR1's rate over a minute" are now true together. The wait falls only on someone who posts about every 2 s for a minute through an outage: up to 10 s at FR1's limit, none at one post every 2.5 s. Two edges stay. A new owner's count starts with it, so a takeover can let a changed phone land up to 30 more. And a post still waiting when the broadcast ends is refused as `ENDED`, as a resend past the count already was. Evidence: the rows on refusing and on flooding.
