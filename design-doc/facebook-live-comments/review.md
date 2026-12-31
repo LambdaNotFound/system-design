@@ -74,3 +74,39 @@ Spot-checks:
 - Rows verbatim, 1,500 words, both scripts | run | held
 
 Verdict: revise
+
+## Round 3
+
+12/31/26 · design-doc/facebook-live-comments/design.md
+
+Summary: All round 2 objections are closed, and nothing blocking is open. Clearing an ended broadcast's owner stops the pile-up, and ranking the store's work protects the small broadcasts. It doesn't protect the biggest one, whose comments travel in the same class as a flood's backlog, so the design's "slows nobody else" is too strong. One narrow gap at the end of a broadcast, and one known near-miss missing from the RFC, also remain.
+
+Derivation (carried forward, unchanged):
+
+- Confirmed means a two-zone write; a flood must spread over partitions, yet keep FR4's order.
+- One picker per broadcast records its picks, so failover changes nothing.
+- Fan-out is one stream per gateway; friends route by the author's list.
+- A phone's freshness must prove the whole chain to the store (EC2).
+- A lost zone's viewers must bring their block lists with them.
+
+Closed: R2-1, R2-2, R2-3, R2-4, all resolved; R3-1 is what R2-2's fix leaves.
+
+Objections:
+
+R3-1 | should-fix | At 10,000/s the biggest broadcast always uses batches, ranked equal to a flood's. When the flood's own server dies and 560,000 posts return, the biggest's batches take 1.3 s for 4 s (NFR1, NFR2). | Rank only comments above a broadcast's NFR1 rate below others, or narrow the claim.
+R3-2 | should-fix | If the owner dies before sending `ended`, gateways still answer joins from memory. A comment already removed through a page server then shows, and `ended` stops the checking, so it stays (FR5, NFR3). | Reload what was joined from memory when `ended` arrives late.
+R3-3 | should-fix | A store machine lost in a flood stops its picks for 9.7 + 0.1 + 0.3 = 10.1 s, past NFR4's 10. Only Evidence says so, though `loop.md` D4 asked for it in Failure Modes. | State it in Failure Modes.
+
+Spot-checks:
+
+- Priorities, earliest transaction first within one | CockroachDB docs | held
+- First class can take everything | CockroachDB docs | held
+- 1.28 million against 576,000 rows/s | recomputed | held
+- Equal ranking costs others 1.6 s | own queue model: 1.3 | held
+- "Slows nobody else" | own queue model, biggest's batches added | failed, R3-1
+- Young comments land 2.5 to 3.0 s after a stall | own model: 1.8, ideal spread | held
+- 160 vCPUs of own-comment reads, 1,670 in all | recomputed | held
+- No removal lost at the end | walked through | failed, R3-2
+- Rows verbatim, 1,497 words, both scripts | run | held
+
+Verdict: revise
