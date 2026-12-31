@@ -39,3 +39,13 @@ People who message friends and family from phones on bad networks need to trust 
 | EC3 | A member replaced their phone before any of their devices got the message, or the sender's app didn't know one they already had: the app encrypts it again when next online or, once 30 days pass, never, as an exception to FR1 and NFR1. |
 | EC4 | A member leaves or is removed while others send: the change joins the chat's order, confirmed as fast as NFR2's first tick, and no later message reaches them. |
 | EC5 | At 30 million messages a second for one minute, 3 copies each (assumed), 99% get one tick within 5 seconds, no ticked message is lost, and no backlog remains 10 minutes later, as an exception to the speeds in FR3, FR5, NFR2, EC2 and EC4. |
+
+## Amendment 12/30/26
+
+Made by the persona, at the user's request, during the design loop and before any approval. The user has not reviewed it.
+
+No row's words change. This is how NFR2 reads:
+
+NFR2's "all within 30 seconds" holds through any one fault, whether a connection dies or something fails inside the service, however long that lasts. A separate, later fault on the same copy, tick or push restarts the 30 seconds. FR3, EC2 and EC4 inherit this. Only the 30 seconds loosen; a lost datacenter stays under NFR5.
+
+Why: a copy lost, handed over again after a reconnect and lost once more takes up to about 51 s. No timer meets "all within 30 seconds" through any number of losses in a row, and a shorter one would cut off phones on slow networks.
