@@ -69,3 +69,36 @@ Spot-checks:
 - Requirement rows verbatim; both scripts, no errors; 1,479 words | run | held
 
 Verdict: revise
+
+## Round 3
+
+12/30/26 · design-doc/news-feed/design.md
+
+Summary: All three round 2 objections are resolved. An unfinished delete now costs the database about 12 reads a second even for the most popular post, and deletes work while a cache is down. Nothing blocks. One gap remains, which rounds 1 and 2 missed: someone who deletes a post for a Page they run can still see it in their own feed for up to 7 seconds, and the requirements say at once.
+
+Derivation (standing, unchanged from round 1):
+
+- Posts and author lists are the truth, committed across zones (NFR4); feeds are rebuildable.
+- Removals and EC4 need a current check every page, however the feed is gathered.
+- Copying the largest Pages' posts fails EC1; gathering 11,000 authors is the opposite cost.
+- Paging needs a fixed bound and total order (EC2); request IDs commit with their effect (EC5).
+
+Objections:
+
+- R3-1 | should-fix | Missed in rounds 1 and 2. Whoever deletes a Page's post can load a page still showing it for 7 seconds: step 4 rereads only the person's own posts, and page servers keep texts 5. NFR3 says at once. | Cover the person who deletes for a Page, on any device, or put that reading to the user.
+- R3-2 | nit | "About 8" for an unmarked delete leaves out a page server's one-second-old knowledge and half a second of clock difference: up to 9.5. NFR3 still holds. | Say under 10, and correct the Evidence row's sum.
+
+Closed: R2-1, R2-2, R2-3, all resolved. Round 1's stay closed.
+
+Spot-checks:
+
+- Unfinished deletes, held answers, skipped caches: no leak, repeat, miss or late delete | fifth model rerun, 40 new seeds each: polls working, polls stuck, a tenth of marks skipped, text reads unanswered; 1,172,604 pages | held
+- R3-1 | same rerun, counting pages opened after a Page's post was deleted that still show it: 214 with polls working, 396 with polls stuck | failed
+- 62,000 pages/s, 3.1 nodes, 12 reads/s, 1.3 s of 259 s | recomputed | held
+- 150 nodes, 246%, 79%, 60%, 3.1 million copies/s | recomputed | held
+- `add` can't replace a mark; an expired entry can't be read | memcached protocol | held
+- 500,000 requests/s, "most workloads fit comfortably" | memcached blog | held; 600,000 stays an assumption
+- A delete never outlives its one-minute mark | Evidence, no source | unchecked; the index covers it
+- Requirement rows verbatim; both scripts, no errors; 1,486 words, Appendix 299 | run | held
+
+Verdict: revise
