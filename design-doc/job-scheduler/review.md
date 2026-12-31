@@ -118,3 +118,44 @@ Spot-checks:
 - Contract | both scripts, counts (1,500 and 300), row diff, drawings | held
 
 Verdict: revise
+
+## Round 4
+
+12/31/26 · design-doc/job-scheduler/design.md
+
+Summary: Round 3's objections are closed, and one fenced commit per change still holds.
+The reworked overload rule has a flaw: it charges a start for work its run may do months later.
+So a team well within its share loses starts while another team floods.
+Recovery holds in the author's runs, but Failure Modes makes two accepted misses look rarer and shorter than they are.
+
+Derivation, as before but for NFR4's amendment:
+
+- One atomic write holds history, state, timers, message names and new work (FR2).
+- One owner per partition, epoch checked at commit (NFR3).
+- Hundreds of movable partitions, group commit (NFR1).
+- Ready work queues by team; shares count changes recorded (NFR5).
+- Hand-outs are recorded first (FR3).
+- Starts refused in an outage return in a rush, so they are paced (amendment).
+
+Objections:
+
+- R4-1 | blocking | Overload charges a start its whole run's changes, months of sleep included. A 1% team launching 120 a second gets 62 in while recording 16% of its share, breaking EC4's order. | Teams within share, by changes recorded, lose starts only after teams over it; shown with runs that sleep for days.
+- R4-2 | should-fix | "If every partition stops" reads as rare. Each partition's rows have leaders in all three zones, so an ordinary zone loss does it. | Call it the usual zone loss, or say what keeps other zones' owners committing.
+- R4-3 | should-fix | "Up to 20" minutes holds only at 95% of a share; Evidence has 49 at 99%. Starts refused past three minutes also break NFR4, uncited. | The two fixes checkpoint 13 asked for.
+- R4-4 | should-fix | The allocator's drawing nearly doubled since round 3, to over 400 words. Its boxes are paragraphs, and the start limits EC4 and NFR4 rest on are spelled out only there. | Short labels; load-bearing rules in the text, within budget.
+
+R4-1 cites checkpoint 12's rule, whose model has no run that sleeps.
+
+Closed: R3-1, R3-2, both resolved.
+
+Spot-checks:
+
+- A flooded team is late about 2 s, never marked | my model, 51 machines | held
+- No start within share refused in the first stage | recomputed: 2,650 ÷ 43 = 62; 62 × 7 changes before the sleep = 434 | failed (R4-1)
+- Refusals end after 288, 1,139 and 2,933 s | author's outputs | held
+- All partitions stopped, no flood | author's outputs | held
+- Partitions heal in under 20 s | Replication Layer | held
+- NFR4, NFR5 rows | amendments | held, verbatim
+- Contract | both scripts, counts, drawings | held
+
+Verdict: revise
