@@ -36,3 +36,43 @@ Spot-checks:
 - `copy`, `fleet` | not in the repository | unchecked
 
 Verdict: revise
+
+## Round 2
+
+12/31/26 · design.md
+
+Summary: All six round 1 objections are closed, and nothing blocking is open.
+
+- The new seat rule holds: in my own search, a removed copy never kept two matching yeses through three seat moves.
+- Two sentences about referees need a fix. One doesn't say who must find a referee silent; read one way, a cut between two zones takes a whole zone down. The other omits a known FR4 exception.
+
+Derivation, carried from round 1; the brief is unchanged since:
+
+- A change is confirmed once every copy that may answer has it or has lost that right (NFR3).
+- The right is a lease under 1 s from a majority no zone holds alone, during any repair of that majority too (EC3).
+- Values live in two zones (NFR2).
+- One owner per key orders changes and issues fetch permits that any change voids (FR3, EC4).
+- Hot values spread under the same lease (EC1).
+
+Closed: R1-1 to R1-6, all resolved.
+
+Objections:
+
+- R2-1 | should-fix | "When one falls silent" doesn't say to whom. If leader B alone judges, an A-B cut moves A's seat: A and C name different threes, silencing zone A's copies, against Open Question 5. | Both other referees must find it silent, as Evidence assumes.
+- R2-2 | should-fix | Losing a machine in the milliseconds of a planned seat move can silence every copy for up to 0.6 s, breaking FR4 and NFR4's 2%. Checkpoint 7 accepted this; the body omits it. | State the exception under "A referee is lost".
+- R2-3 | nit | An overwrite passes an older refill, then is dropped or expires before that refill arrives: the backup has no number to compare and stores the old value (NFR3). | Keep the number for dropped and expired entries too.
+
+Spot-checks:
+
+- No two matching yeses after a commit | own random search, 300,000 runs, up to three moves | held; both weaker rules failed, as Evidence says
+- Hot key table and crossover; 600 machines; 1.93 times normal reads; 4% of calls | recomputed | held
+- etcd's 1,000 ms election; Redis Cluster's lost writes; 64 GB machines, 15 Gbit/s | pages read | held
+- NFR4 and EC5 match the amendments | compared by script | held
+- `copy`, `fleet`, `hot` | not in the repository | unchecked
+
+Risks that will remain:
+
+- Committing and spreading a map takes over 1.2 s: a lost zone then passes twice normal reads (NFR2).
+- Over 1% of cross-zone reads take 2 ms or more: 600 machines, so measure before buying any. Over 30%, misses alone break NFR1.
+
+Verdict: revise
