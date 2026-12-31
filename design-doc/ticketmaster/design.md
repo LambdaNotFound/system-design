@@ -64,7 +64,48 @@ Inputs are assumed.
 
 This RFC sells each big event from its own cell, one PostgreSQL database and its servers, given Open Questions 1-3's assumptions.
 
-*Diagram: fans, operators, CDN, DNS, sign-in, provider, callback servers, control database; one cell over three zones.*
+One big event's cell:
+
+```mermaid
+flowchart TB
+  arrive["CDN, DNS,<br/>sign-in"]:::external
+  fans(["Fans' pages"]):::external
+  operators(["Operators"]):::external
+  callbacks("Callback servers"):::shared
+  provider["Payment provider"]:::external
+
+  subgraph cell [One event's cell]
+    locks("Lock servers<br/>one per zone")
+    lb{{"Load balancers<br/>one per zone"}}
+    servers("Servers ×12, three zones<br/>line and map in memory")
+    primary[("PostgreSQL primary<br/>in one zone")]:::leader
+    standbys[("Standbys<br/>in the other two")]:::store
+  end
+
+  control[("Control database")]:::shared
+
+  arrive -->|"page files, addresses,<br/>token to join"| fans
+  fans ==>|"line, map,<br/>holds, payments"| lb
+  operators -->|cap, pause| lb
+  provider -->|callbacks| callbacks
+  callbacks -->|to the event's cell| lb
+  provider <-->|"open, authorize,<br/>capture, cancel"| servers
+  lb ==>|requests| servers
+  servers ==>|"ticks, holds,<br/>payments"| primary
+  servers <-.->|"counts out,<br/>pauses, shares in"| control
+  locks -..->|20 s lease| primary
+  primary -->|log| standbys
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef leader fill:#dcfce7,stroke:#16a34a,stroke-width:3px,color:#1e293b
+  classDef shared fill:#ede9fe,stroke:#7c3aed,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style cell fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** servers; **green:** databases; **purple:** shared by all events; **gray:** external.
+- **Thick:** sale traffic; **dotted:** background work.
 
 Only the **tick**, one database call a second per event, starts turns; `last_tick` stops duplicates. Whatever else changes a hold, turn or attempt shares a per-event lock, the **gate**; ticks and pauses, which alone end anything by time, take it exclusively, so counts are exact (FR2) and nothing slips past a pause (FR5).
 
@@ -406,6 +447,7 @@ Unanswered attempts are looked up after 10 s and again 5 s before their deadline
 - editorial: adopted with corrections, 1,489 words, Appendix 299. The audited text's meaning held; every correction is ours. **Overview:** ticks and pauses alone end anything by time, not the tick alone, since Pauses says that a pause first ends what has run out. **Data model and storage:** the database's clock times "these rows", not "everything", since servers time the 40 s limit themselves. **Line, Places and maps (R5-1):** pages, even reloaded, ignore answers with an older `last_tick`. **Open Question 2 (R5-2):** a fallback for a slow failover. **Evidence:** a new row for each of R5-1 and R5-2, the row on 40 s now points to the second, and the alert on line age from D6's P29 is in the row on other failures. **Cut to make room, each said elsewhere:** Overview, "the assumptions in Open Questions 1-3" shortened; Line, Joining, "without clocks" (the row lock's numbers show it); Line, Places and maps, "Maps show free seats" (flow 2) and "their zone may be cut off" (Failure Modes); Failure Modes, "cached addresses and passes work (LLD2)", now "only newcomers wait" (the API has the pass, Evidence the addresses). No endpoint, key, index or signed row changes; the answers to pages carry one more field, `last_tick`.
 - E1: revised to editorial check 1, 1,492 words, Appendix 299. E1-1 accepted (below). **Section edited:** Open Questions, entry 2 only: it now gives the 47 s past which only a faster failover keeps NFR5, and its question and first fallback are worded more tightly to make room. No threshold or fallback that was there is dropped, and no signed row changes.
 - E2: revised to editorial check 2, 1,492 words, Appendix 299. E2-1 accepted (below). **Sections edited:** Open Questions, entry 2, its last clause only; Evidence, the row on a failover longer than 34 s, which now says why 47 s is the line. No threshold, fallback or signed row changes.
+- diagram: embedded (Mermaid, from diagrams/architecture.md), 1,499 of 1,500 words, Appendix 299. The `*Diagram:` line replaced by a one-sentence lead-in, the block verbatim and a two-item legend (colors, arrows). Nothing else changes.
 
 ## Objection responses
 
