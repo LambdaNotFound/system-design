@@ -20,7 +20,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 | [Whatnot](design-doc/whatnot/rfc.md) | Reviewed | 12/30/26 | — |
 | [YouTube](design-doc/youtube/rfc.md) | Reviewed | 12/30/26 | — |
 | [Job Scheduler](design-doc/job-scheduler/rfc.md) | Reviewed | 12/30/26 | — |
-| [Facebook Live Comments](design-doc/facebook-live-comments/) | Drafting | 12/31/26 | — |
+| [Facebook Live Comments](design-doc/facebook-live-comments/rfc.md) | Reviewed | 12/31/26 | — |
 | [YouTube Top K](design-doc/youtube-top-k/rfc.md) | Reviewed | 12/31/26 | — |
 
 **Status:** Scoping → Scoped (requirements settled) → Drafting (the design loop is running) → Reviewed (the bar-raiser approved, or you accepted what it left open) → Implemented (core mechanism built and tested)
