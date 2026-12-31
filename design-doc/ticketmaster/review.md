@@ -242,3 +242,35 @@ Unaddressed:
 - E1-1
 
 Verdict: approve-with-risks
+
+## Editorial check 2
+
+12/30/26
+
+Summary: Open Question 2 now gives the 47 s limit that check 1 asked for, and keeps every earlier threshold and fallback. Nothing else in the RFC changed. One nit: "only" is too strong. 47 s follows from the waits the design chose, and check 1's own wording made the same mistake.
+
+Objections:
+
+- E2-1 | nit | "Past 47, only faster failover" is overstated: 3 s polls, 2 s retries and a 53 s limit fit a 49 s failover, for more servers and retries. | Drop "only", or tie 47 s to the chosen waits.
+
+Closed:
+
+- E1-1: resolved.
+
+Spot-checks:
+
+- A 47 s failover fits the minute: 59.3 s | sum recomputed, `e_failover2.py` rerun, at most 58.4 s | held
+- Nothing fits past 47 s | same model at 49 s: sum 59.3 s, at most 58.4 s seen | failed, E2-1
+- 37 s and 43 s thresholds | Evidence sums recomputed | held
+- Only entry 2 changed above the marker | diff against the text check 1 read | held
+- RFC and diagram checks; 1,492 words, Appendix 299 | rerun, no errors | held
+
+Residual risks: those of round 5 and check 1 stand, with one reworded.
+
+- Recovery passes a minute | Task 1's drill measures a failover over 47 s and the waits stay at 4 s and 3 s
+
+Unaddressed:
+
+- E2-1
+
+Verdict: approve-with-risks
