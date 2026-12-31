@@ -257,3 +257,96 @@ Asked: 12/31/26
 Answer: "(a). Cost: every bucket is kept until it expires, and subtracted exactly. (b) needs one running count per window but is empty just after midnight." (12/31/26)
 
 > **Least sure:** 1.6. If the real judge can only send view IDs, we need those 5.8 TB or someone in between to total them up.
+
+## Round 2 of 3: Scale, failure and correctness
+
+> **Objections to the draft**
+> - **FR2:** "published after it arrived" should be "whose cutoff came after it arrived". Judge the 24-hour limit when we accept the view, not when we count it, or an outage of ours drops views.
+> - **FR3:** the 30 days run from the view's start, not "after they were counted".
+> - **FR4:** hiding changes a published list, so add "as an exception to FR2".
+> - **Lost from 1.10, for an LLD row:** "ever" starts from given totals at a start moment, older views are refused, and a window not yet full says since when it counts.
+
+### 2.1
+Question: Scale, one row: which numbers are requirements?
+Default: 280,000 views a second at peak, 12 billion a day, 20 billion videos, 150 million of them viewed in an hour, up to 30% of all views on one video. What growth must hold, and how many reads?
+Asked: 12/31/26
+Answer: "Requirements: 280,000 views/s at peak, 12 billion a day, 150 million different videos an hour, 30% of views on one video, a catalog growing from 20 to 57 billion videos, and twice the views by adding machines without stopping (guess). Reads: 100,000/s (guess). If all 83 million streaming viewers opened a chart every 15 minutes, that would be 92,000." (12/31/26)
+
+### 2.2
+Question: Freshness: from what to what, for which lists?
+Default: 99% of the hour's, day's and "ever" lists are out within 1 minute of the minute they end with, and the 30 days' within 5 minutes of its hour. Until when does a view have to arrive to be in the list of its own minute?
+Asked: 12/31/26
+Answer: "Take it. The cutoff is 10 seconds after the minute ends (guess): anything accepted by then is in. Each stored view and ruling shows which side of the cutoff it fell on, or FR5 can't reproduce a list." (12/31/26)
+
+### 2.3
+Question: Reading.
+Default: 99% of reads within 100 ms, 99.99% answered, also when no new list can be made: the last complete one, with its age.
+Asked: 12/31/26
+Answer: "Take it, 99.99% a month, measured at our servers. With no new list, the last complete one is served, with its age, for as long as it takes." (12/31/26)
+
+### 2.4
+Question: Losing a machine or a zone.
+Default: no accepted view, ruling or total is lost or counted twice; new lists are out again within 5 minutes; reads go on. What must have happened before a view counts as accepted by us, and who sends again what we didn't answer?
+Asked: 12/31/26
+Answer: "Take it, but split the 5 minutes: new lists within 5, on time within 15." (12/31/26)
+
+> - **Accepted** means saved so that losing any machine or zone can't lose it, and only then do we answer. Until then the sender keeps the view and sends it again. Views lost inside a dead sender aren't our promise.
+> - Minutes missed are skipped: the next list is for the newest minute we can complete.
+
+### 2.5
+Question: A slice of the counters is behind.
+Default: no list is published without it; the last complete one stays up and shows its age. After how long is that an alert, and is there a point where a list without the slice is better than none?
+Asked: 12/31/26
+Answer: "No, never. A list without 1/64 of videos looks normal and gets quoted. A stuck slice pages someone. Cost: one bad slice freezes all four lists until it's fixed." (12/31/26)
+
+### 2.6
+Question: Catching up after an outage.
+Default: after an hour without counting, lists are on time again within an hour, and no view is lost meanwhile.
+Asked: 12/31/26
+Answer: "Take it." (12/31/26)
+
+### 2.7
+Question: A burst: the whole load at three times the peak for 10 minutes.
+Default: nothing is lost, lists may be late, and are on time again within 30 minutes.
+Asked: 12/31/26
+Answer: "Take it. In multiples of the peak, with C the counting capacity:" (12/31/26)
+
+> - 2.6: an hour's backlog cleared in an hour needs C − 1 ≥ 1, so **C = 2**.
+> - 2.7: (3 − C) × 10 min ≤ (C − 1) × 30 min gives C = 1.5.
+> - 2.4: C = 2 leaves 1.33 without a zone. A 2-minute stall clears in 2 ÷ 0.33 = 6 minutes, so about 8 in all, inside 15.
+>
+> So 2.6 sets counting at twice the peak. The burst sets **intake**, which must save 840,000 views/s, or 84 MB/s. We don't promise two of these at once.
+
+### 2.8
+Question: Rulings: how many, how big, and how soon do they show?
+Default: 1,000 a minute, up to 43,200 minutes each; in the next list made after they arrive.
+Asked: 12/31/26
+Answer: "Your default multiplies out to 1,000 × 43,200 = 43 million changes a minute, or 720,000/s, more than the views. Instead: 1,000 rulings and 1 million minute entries in all per minute (guess). Beyond that we refuse, and the judge sends again. A ruling accepted before a list's cutoff is in that list." (12/31/26)
+
+### 2.9
+Question: Hiding a video: how soon?
+Default: gone within 1 minute of the public-or-not service saying so, also when no new list can be made. How many may leave at once before a list may have fewer than 1,000?
+Asked: 12/31/26
+Answer: "Take it. Up to 1,000 videos may leave a list before the next one is made. Past that it may be shorter than K and says so. That means keeping 2,000. Videos made public again return with the next list, not within the minute. If the service that says what is public is down, we go on with its last word, since the player refuses hidden videos anyway." (12/31/26)
+
+### 2.10
+Question: How would someone prove "exact" in operation, not only in a test?
+Default: a daily recount of the published lists' top videos from the stored views, with an alert on any difference. A requirement, or the design's?
+Asked: 12/31/26
+Answer: "A requirement, since an exactness failure is otherwise invisible. But recounting only the *listed* videos misses the worst error: a video that should be listed and isn't. So once a day, one published list per window is worked out again over **all** videos, and any difference raises an alarm. "Ever" runs from a saved total. How is the design's choice." (12/31/26)
+
+### 2.11
+Question: The store or log that views wait in is down.
+Options: refuse views and let the senders keep them for up to 24 hours, asks them for room; take them unsaved, and lose them in a crash; a second place to write, two systems to reconcile.
+Asked: 12/31/26
+Answer: "(a). Cost: senders need disk, about 100 GB between them for an hour at peak, and a sender that dies takes its unsent views along." (12/31/26)
+
+> It also exposes a hole in my 1.13. While intake is down, lists would go out on time and nearly empty for those minutes, with nothing showing it. So each sender also says "you have everything of mine up to this time". If senders carrying more than 1% of views are behind at the cutoff, the list waits. A sender silent for 2 minutes while intake works is treated as gone (both guesses). This amends 1.13: a few slow senders still never hold up a list.
+
+### 2.12
+Question: Views by the server's clock: a server whose clock is an hour ahead sends views from the future.
+Options: refuse what is more than a minute ahead, loses its views until the clock is fixed; count them in the minute they arrived, against FR2's rule; hold them until their minute comes.
+Asked: 12/31/26
+Answer: "(a), refused for good and counted as dropped, with an alarm. Cost: that server's views are lost until its clock is fixed. (b) would make a view's minute depend on delivery. A clock that runs *behind* isn't caught: its views land in the wrong minute, unless they look over 24 hours old. I accept that, taking as given that clocks agree within 100 ms." (12/31/26)
+
+> **Least sure:** the senders' "up to this time" in 2.11, which I just invented as a duty on someone else's service. If they can't do it, we could only compare each minute's volume with a usual one. That is a guess: it would hold back real quiet minutes and pass moderate losses. "Never silently incomplete" would then cover our own counters, not what feeds them, and the doc would have to say so.

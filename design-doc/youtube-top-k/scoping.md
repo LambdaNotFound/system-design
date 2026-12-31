@@ -13,7 +13,7 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 | Round | Theme | State |
 | --- | --- | --- |
 | 1 | Problem and core behavior: the four lists, what a view is, late views and views taken back, videos that disappear, the boundary | done |
-| 2 | Scale, failure and correctness: the load, freshness, counting once, incomplete lists, losing a machine or a zone | |
+| 2 | Scale, failure and correctness: the load, freshness, counting once, incomplete lists, losing a machine or a zone | done |
 | 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
 
 ## Coverage
@@ -47,6 +47,12 @@ This environment's network blocks many hosts. The persona read [2], [3], [4] and
 | YouTube retired its Trending page in July 2025 and counts a view from the start of playback since August 2026 | [1], [5], search excerpts | assumed |
 | Remembering 30 days of view IDs to take single views back would be 5.8 TB; a ruling by video and minute has at most 43,200 entries | 12 billion × 16 bytes × 30; 30 × 1,440 (1.6) | assumed |
 | Views and rulings kept 35 days are 42 TB before copies | 1.2 TB a day (1.9) | assumed |
+| Counting must run at twice the peak to clear an hour's backlog in an hour; the burst alone needs 1.5 times | C − 1 ≥ 1; (3 − C) × 10 ≤ (C − 1) × 30 (2.7) | assumed |
+| With a zone lost, twice the peak is 1.33 times, so a 2-minute stall clears in 6 minutes | 2 ÷ 0.33 (2.7) | assumed |
+| Accepting views must run at 840,000 a second, 84 MB/s | 3 × 280,000 × 100 bytes (2.7) | assumed |
+| 1,000 rulings a minute of 43,200 minutes each would be 720,000 changes a second, more than the views | arithmetic (2.8) | assumed |
+| 100,000 reads a second | a guess: 83 million viewers opening a chart every 15 minutes make 92,000 (2.1) | assumed |
+| Senders need about 100 GB between them to keep an hour of views at peak | 28 MB/s × 3,600 s (2.11) | assumed |
 
 ## Open questions
 
