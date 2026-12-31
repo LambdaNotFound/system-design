@@ -49,3 +49,35 @@ No row's words change. This is how NFR2 reads:
 NFR2's "all within 30 seconds" holds through any one fault, whether a connection dies or something fails inside the service, however long that lasts. A separate, later fault on the same copy, tick or push restarts the 30 seconds. FR3, EC2 and EC4 inherit this. Only the 30 seconds loosen; a lost datacenter stays under NFR5.
 
 Why: a copy lost, handed over again after a reconnect and lost once more takes up to about 51 s. No timer meets "all within 30 seconds" through any number of losses in a row, and a shorter one would cut off phones on slow networks.
+
+## Amendment 12/31/26, second
+
+Made by the persona, at the user's request, during the design loop and before any approval. The user has not reviewed it.
+
+No row's words change. This is how NFR5 reads:
+
+NFR5's "lost or cut off" also covers a datacenter whose devices can no longer reach it over the internet, while the other datacenters still can. The devices it held then have NFR5's 5 minutes; everyone else keeps the 30 seconds. NFR4's deadlines stay: that datacenter can still delete.
+
+Why: its devices lose the same thing as in a lost datacenter, and moving 317 million of them in 30 seconds needs about 10.6 million logins a second, when the two left can spare 1.5 million.
+
+## Amendment 12/31/26, third
+
+Made by the persona, at the user's request, during the design loop and before any approval. The user has not reviewed it.
+
+No row's words change. This is how NFR2 and EC3 read:
+
+NFR2: When one fault cuts off more than 45 million devices, but no whole datacenter, each further 2 million may add a second to NFR2's 30 seconds, up to 5 minutes in all. This covers those devices and anyone connecting meanwhile. FR3, EC2 and EC4 inherit it; working connections lose nothing.
+
+EC3: EC3 also covers a copy that the service delivered unchanged but a device can't decrypt, even one the sender's app knew: the app encrypts it again when next online or, once 30 days pass, never. Until that device can read it, no tick counts that device.
+
+Why: NFR2, because no login capacity covers every such fault, and twice as much would stand idle for this one. EC3, because a service that can't read messages (NFR4) can't encrypt one again; only an app of the sender's can.
+
+## Amendment 12/31/26, fourth
+
+Made by the persona, at the user's request, during the design loop and before any approval. The user has not reviewed it.
+
+No row's words change. This is how EC3 reads:
+
+EC3: An app restored from a backup counts as never coming online for the messages in that backup, unless it can verify that the member still has the phone they had when the message was accepted. The sender's other devices still answer. Otherwise that member may never get it.
+
+Why: a restored app may have lost the tick that says the message was delivered. If it stays silent, a message is missing and the sender can send it again. If it answers wrongly, a delivered message goes to whoever holds the number now.

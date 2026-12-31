@@ -50,3 +50,15 @@ Made by the persona that signed this doc, at the user's request, during the desi
 | FR5 | A rejected client gets a 429 naming the limit it hit and a wait in whole seconds, at most the longest W of the rules the request matches, after which the same request passes unless the client got another through meanwhile or a rule changed. |
 
 Why: a request matches several rules, each with its own W, and the row was written with one in mind. A wait that covers all of them can be longer than the window of the limit that the 429 names. Example: a server that has a client's 1,000 a second closed can't know how full the client's 30 a minute is, so it tells 2 seconds, by when both rules have freed a request.
+
+## Amendment 12/31/26
+
+Made by the persona that signed this doc, at the user's request, during the design loop and before any approval. The user has not read or approved it.
+
+**EC2.** The row now reads:
+
+| ID | Edge case |
+| --- | --- |
+| EC2 | A machine or zone that holds counts fails, dead or too slow, or an operator restarts, replaces or adds such machines, one at a time and at most once an hour for any client: as an exception to FR1's maximum, FR5, NFR2's 5 ms and NFR3, NFR4 applies to its clients for at most 10 seconds (assumed), and then their counts restart from zero at most once. |
+
+Why: restarting, replacing or adding a count machine empties its counts just as a failure does, and no row allowed that. Example: a client on 100 an hour can get 200 in the hour in which its machine is restarted. No good client is refused, and planned work gives no client a second fresh allowance within the hour.
