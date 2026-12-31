@@ -60,15 +60,15 @@ Inputs are assumed.
 
 - **One choice, sent.** 8 million messages/s × 7.9 µs ([Whatnot](../whatnot/rfc.md)) = 63 cores: gateways do it.
 - **One order.** 80,000/s × 0.2 µs to judge (measured) = 2% of a core: one process suffices.
-- **Store.** A small broadcast gets a comment every 7 s, each its own commit of five rows: 27,500/s × 5 + a flood's 90,000 × 2 = 317,500 rows/s ÷ 250 = 1,270 vCPUs. Pages read 2.5 million comments/s: 50,000 × 3 key reads ÷ 625 = 240. Both × 1.5 for a lost zone: 72 machines of 32 vCPUs.
+- **Store.** Small broadcasts commit each comment alone, five rows: 27,500/s × 5 + a flood's 90,000 × 2 = 317,500 rows/s ÷ 250 = 1,270 vCPUs. Pages: 50,000 × 3 key reads ÷ 625 = 240. Both × 1.5 for a lost zone: 72 machines of 32 vCPUs.
 - **Friends.** By author, 10,000/s × 300 = 3 million lookups/s, 0.06 core (measured). By viewer, 100,000 joins/s exceed LLD2's 40,000 friend lists.
-- **Gateways.** 20 million / 50,000 × 1.5 for a lost zone = 600.
+- **Gateways.** 20 million / 50,000 × 1.5 = 600.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines live comments: one server per broadcast, its owner, numbers comments, chooses the shared ones and records both before others see them; a phone that can't prove it knows recent removals hides everything. It assumes fast commits in a flood and rare 10 s losses of contact.
+This RFC defines live comments: one server per live broadcast, its owner, numbers comments, chooses the shared ones and records both before others see them; a phone that can't prove it knows recent removals hides everything. It assumes fast commits in a flood and rare 10 s losses of contact.
 
 *Diagram: phones, gateways, comment servers, CockroachDB, page servers, classifier, graph; posts up, choices and removals down, echoes dashed.*
 
@@ -79,10 +79,10 @@ Deep dives: Broadcast Loop, order under floods and crashes, and Taking Back, NFR
 Signed-in viewers hold one WebSocket, `GET /v1/broadcasts/{id}/live`, live or replay:
 
 - `join`: sealed block list, last `version` seen. Answers the last 100 shared comments, removals since, `more_before` (FR3).
-- `post`: `request_id`, `text`, `resend`. Answers `CONFIRMED` with `seq`, the same for a repeated `request_id`, or `REFUSED`: `INVALID`, `TOO_SOON` (per broadcast), `BARRED`, `ENDED`, `BUSY`.
+- `post`: `request_id`, `text` (LLD3), `resend`. Answers `CONFIRMED` with `seq`, the same for a repeated `request_id`, or `REFUSED`: `INVALID`, `TOO_SOON` (per broadcast), `BARRED`, `ENDED`, `BUSY`.
 - `page`: a number or a time (FR4). Page n: positions 50n to 50n + 49, less removed and blocked.
 - `remove`: a `seq`, or a person with `comments`, `bar` or both (FR5); repeatable; `FORBIDDEN`.
-- Pushed: comments, removals, `some_left_out`, `barred`, and last `ended`, after which phones stop checking (FR5).
+- Pushed: comments, removals, `some_left_out`, `barred`, last `ended`, after which phones stop checking (FR5).
 
 Internal: `POST .../removals` (moderation, classifier), `GET .../removed` (moderation), `PUT /v1/broadcasts/{id}` (video: start, end, delete).
 
@@ -95,14 +95,14 @@ erDiagram
     broadcasts ||--o{ comments : "numbered 1, 2, 3"
     broadcasts ||--o{ rounds : "one commit each"
     broadcasts ||--o{ bars : ""
-    servers ||--o{ broadcasts : "owns"
+    servers |o--o{ broadcasts : "owns"
     new_blocks
     broadcasts {
         uuid broadcast_id PK
         id broadcaster
         enum state "LIVE, ENDED"
-        id owner FK "a server_id, indexed"
-        int epoch "raised by each new owner; stored apart from version and last_seq, so batches checking it don't wait for rounds"
+        id owner FK "a server_id, indexed; none once ENDED"
+        int epoch "raised by each new owner and at the end; stored apart from version and last_seq, so batches checking it don't wait for rounds"
         int version "the last round"
         int last_seq "no comment above it counts"
     }
@@ -144,11 +144,11 @@ erDiagram
     }
 ```
 
-A round commits whole, in two of three zones (NFR4), so the store is CockroachDB, a SQL database split into ranges over many machines, slots and pieces in advance, so a flood starts spread.
+A round commits whole, in two of three zones (LLD1, NFR4), so the store is CockroachDB, a SQL database split into ranges over many machines, slots and pieces in advance, so a flood starts spread.
 
 ### Gateways
 
-Gateways keep each broadcast's last 100 shared comments and last minute of removals, so joins read no store (NFR2), a lost zone's included. Phones gone longer ask a page server about their own comments: one read, at most 100,000/s.
+Gateways keep each broadcast's last 100 shared comments and last minute of removals, so joins read no store (NFR2). Phones gone longer ask a page server about their own comments: one read, at most 100,000/s.
 
 **Blocks.** Gateways withhold by block lists and new blocks (FR2, Appendix). Phones keep their list, sealed, so a lost zone's viewers reload none (NFR4).
 
@@ -172,6 +172,7 @@ sequenceDiagram
     opt first viewer of this broadcast here
         G->>O: subscribe: the owner is found by hashing<br/>over live servers, and a wrong one redirects
         O-->>G: last 100 shared, the last minute's removals, then every round
+        Note over G,O: ended: whoever is asked sends the rounds since the gateway's version,<br/>then ended, and page servers answer joins here from then on
     end
     G->>O: this person watches here
     Note over G: in one step: put the phone on the broadcast's list and copy the last 100,<br/>so the next round follows with no gap and no repeat (FR3)
@@ -191,7 +192,7 @@ flowchart TB
     I["Posts, scores, removals and End, stamped as they arrive"] --> A
     A{"Admit"}
     A -->|"request_id known: from the last minute's memory,<br/>or for a resend the index"| R["Its first confirmation"]
-    A -->|"invalid, too soon, barred, ended,<br/>or past NFR1's rate plus 30 s at 80,000/s (EC1)<br/>End queues behind posts received: after it only known resends pass (EC5)"| X["REFUSED"]
+    A -->|"invalid, too soon, barred, ended,<br/>or past NFR1's rate plus 30 s at 80,000/s (EC1)<br/>End queues behind posts received (EC5)"| X["REFUSED"]
     A -->|yes| N["Number it: seq + 1, the one order (FR4)"]
     N --> Q{"At the next round, 250 ms after the last:<br/>did at most 30 arrive in the last 10 s?"}
     N -->|"a flood: once 1,000 wait"| B["Insert them ahead of the round, in batches of up to 1,000,<br/>cut every 50 ms or sooner, up to 256 at once,<br/>each only if epoch is mine"]
@@ -199,15 +200,15 @@ flowchart TB
     Q -->|yes| ALL["Pick every waiting comment, by seq"]
     Q -->|"no: a crowd"| P["Once a second pick up to 3, at most 30 in 10 s:<br/>the broadcaster's, however old<br/>then scored ones, best first, up to 4 s old, which leaves 1 of NFR2's 5<br/>then unscored ones, 3 to 4 s old (EC4)"]
     ALL --> C
-    P --> C["Commit the round: comments, picks, bars, removals,<br/>if epoch is mine and version is my last.<br/>In a flood: raise last_seq over the batches landed,<br/>up to the first still missing"]
+    P --> C["Commit the round: comments, picks, bars, removals,<br/>if epoch is mine and version is my last.<br/>In a flood: raise last_seq over the batches landed,<br/>up to the first still missing.<br/>At End, the last round: state ENDED, owner none, epoch + 1"]
     C --> S["Release confirmations, picks, removals"]
     S -->|"a crowd comment<br/>its first round didn't pick"| F["Send at once to the author's friends watching;<br/>it can still be picked, and nobody sees it twice"]
     S -.->|"only now the next round,<br/>at once while batches are out"| Q
 ```
 
-Batches overlap, so commit time caps no flood: EC1 holds while none takes over 1.6 s (Appendix).
+Batches overlap: EC1 holds while none takes over 1.6 s (Appendix). The store serves rounds and beats first, batches next, pages last, so a flood catching up slows nobody else (NFR1, NFR5).
 
-**Scores and friends.** Classifier and graph are asked at most at NFR1's rate, so bursts delay no other broadcast's (LLD2).
+**Scores (LLD3) and friends.** Classifier and graph are asked at most at NFR1's rate, so bursts delay no other broadcast's (LLD2).
 
 ```mermaid
 sequenceDiagram
@@ -270,9 +271,9 @@ sequenceDiagram
     G->>B: unanswered posts, resent by their phones
 ```
 
-**Stuck loop.** Pings queue like posts. When a loop leaves its server's unanswered for 3 s, the server first tells gateways it no longer owns that broadcast, then gives it to another, epoch + 1: back in 6 s.
+**Stuck loop.** When a loop leaves its server's pings, queued like posts, unanswered for 3 s, the server first tells gateways, then gives that broadcast away: back in 6 s (NFR1).
 
-**Pros:** one commit settles order, choice and confirmation. **Cons:** any lost store machine stalls a flood; one commit for each small broadcast's comment takes 26 of the 72 machines; as crowds thin, ten seconds can show 42.
+**Pros:** one commit settles order, choice and confirmation. **Cons:** any lost store machine stalls a flood; small broadcasts' commits take 26 of 72 machines; as crowds thin, ten seconds can show 42.
 
 ### Taking Back
 
@@ -324,7 +325,7 @@ sequenceDiagram
 
 ### Page servers
 
-Twelve read at the store's lowest priority, so paging slows first (NFR5); everyone waiting for a page shares one read, begun after they asked (NFR3).
+Twelve serve pages and, for ended broadcasts, joins, resends (EC5) and removals, marked on the rows pages read (FR5). A broadcast's last round clears its owner, so takeovers move only live ones. Everyone waiting for a page shares one read, begun after they asked (NFR3).
 
 ## Alternatives Considered
 
@@ -346,16 +347,16 @@ Twelve read at the store's lowest priority, so paging slows first (NFR5); everyo
 
 **Chosen:** CockroachDB, one guarded commit a round.
 
-- **Kafka, a replicated log, feeding page rows, marked before a removal is confirmed.** Pro: a flood is one append, and rows are written in bulk. Con: in a shared partition a flood's backlog delays neighbours' pages and removals (NFR1); apart, each round needs a fenced transaction, so small commits stay.
+- **Kafka, a replicated log, feeding page rows, marked before a removal is confirmed.** Pro: cheap appends, bulk row writes. Con: in a shared partition a flood's backlog delays neighbours' pages and removals (NFR1); apart, each round needs a fenced transaction, so small commits stay.
 - **One commit for many small broadcasts.** Pro: fewer writes. Con: one stalled range holds up all (NFR1).
 
 ## Failure Modes and Observability
 
 Five modes matter:
 
-- **A comment server dies.** Its 6,700 broadcasts are back in 7 s, a zone's in 11 (NFR4); a few screens blank. A stuck or crashing loop stops one (NFR1).
+- **A comment server dies.** Its 6,700 broadcasts are back in 7 s, a zone's in 11 (NFR4); a few screens blank.
 - **A gateway or zone dies.** Phones move after 4 s of silence, over 2 s, or 12 for a zone, whose broadcasts blank for seconds (EC2).
-- **A store machine dies.** Ranges it led stall up to 7 s. If the whole store stops, screens blank after 8 s.
+- **A store machine dies.** Ranges it led stall up to 7 s. If all stop, screens blank after 8 s.
 - **Scores stop.** Unchecked comments fill the selection (EC4).
 - **The graph stops.** No friends' comments, no new blocks (EC3).
 
@@ -369,18 +370,18 @@ Metrics that track:
 1. **May unscored comments reach 8 million screens?** Current design: assumed. If not, only the broadcaster's show.
 2. **Will viewers accept blank lists after 10 s offline?** Current design: assumed. If not, FR5 covers connected screens only.
 3. **Does the graph report blocks within 5 s?** Current design: assumed. If slower, FR2's 10 s grow.
-4. **How fast is the store?** Current design: assumed, as in Estimates and the Appendix. If slower, floods pack rows; the rest takes machines.
+4. **How fast is the store?** Current design: assumed. 72 machines, 0.46 s and 1.1 s (Appendix) rest on speeds nobody has measured. If slower: smaller batches, more machines, then a looser NFR2.
 
 ## Work Breakdown
 
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
-| 1 | Broadcast Loop | Rounds, batches, choosing; floods on new broadcasts (FR1, FR2, NFR2, EC1, EC4, EC5). | none |
+| 1 | Broadcast Loop | Rounds, batches, choosing; measures Question 4 (FR1, FR2, NFR2, EC1, EC4, EC5). | none |
 | 2 | Taking Back | Removals, bars, echoes (FR5, NFR3, EC2). | Task 1 |
-| 3 | Takeover | Beats, claims, stuck loops; reports whole recovery times, screens included, against 10 s (NFR4). | Task 1 |
+| 3 | Takeover | Beats, claims, stuck loops; reports whole recovery against 10 s (NFR4). | Task 1 |
 | 4 | Gateways | Joins, blocks (FR3, NFR1, EC3). | Task 1, **graph** (external, feed) |
 | 5 | Friends and scores | Watchers, lists (FR2, EC1). | Task 4, **classifier** (external, scores) |
-| 6 | Page servers | Pages beside a flood, erasing (FR4, NFR5). | Task 1 |
+| 6 | Page servers | Pages beside a flood, ended broadcasts, erasing (FR4, FR5, NFR5). | Task 1 |
 
 ## Appendix
 
@@ -397,19 +398,19 @@ phones:  6.7 million / 400 gateways = 16,700 x 344 us a handshake = 5.7
 
 **Age of a phone's proof.** 1 s between gateway echoes + 2 s between phone echoes + two round trips, 0.6 s = 3.6 s.
 
-**New blocks.** Three comment servers, one a zone, each read the graph's feed, push every block to all gateways and save it, so losing one delays nothing. Rereading the feed instead would copy nothing, but another team must then keep it (LLD2).
+**New blocks.** Three comment servers, one a zone, each read the graph's feed, push every block to all gateways and save it, so losing one delays nothing. Rereading the feed instead would copy nothing, but another team must keep it (LLD2).
 
 **Simulated.**
 
-- Confirming 80,000/s, batches landing in 400 ms and rounds in 100 (assumed): 1.1 s at the 99th percentile.
+- Confirming, 99th percentile, rounds landing in 100 ms (assumed): 0.46 s at 10,000/s, batches in 100 ms; 1.1 s at 80,000/s, batches in 400; 1.9 if half take 1.6 s.
+- Catching up after 6.7 s: others' commits take 1.6 s if batches rank equal, 0.06 if below.
 - Choosing: 3,000 quiet runs showed every comment, in order; at 2,000/s, 30 per 10 s, none over 4.0 s old, scores or not.
 - Taking back: 20,000 runs of random cuts, crashes, pauses and stalls showed no removed comment past 10 s; trusting one beat of three, 20 did.
 - Stuck loops: 5,807 given away amid such faults, none did; without telling gateways first, 51 of 2,905.
 
 **Also rejected.**
 
-- Cassandra, a database spread by hash: cheaper writes and no leader to lose, but no conditional commit spans partitions, so replaced owners' late writes can land (NFR4).
-- Confirming a removal once every gateway has it: a simple promise, but one dead gateway delays them all.
+- Cassandra, a database spread by hash: cheaper writes, no leader, but no conditional commit spans partitions, so replaced owners' late writes can land (NFR4).
 
 ## References
 
@@ -420,7 +421,7 @@ phones:  6.7 million / 400 gateways = 16,700 x 344 us a handshake = 5.7
 - [CockroachDB: Transaction Layer](https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v26.3/architecture/transaction-layer.md), transactions across ranges, and reads that see every earlier commit.
 - [CockroachDB: Hash-sharded Indexes](https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v26.3/hash-sharded-indexes.md), why rising keys make one hot range.
 - [CockroachDB: Performance Best Practices](https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v26.3/performance-best-practices-overview.md), on splitting large inserts into batches, and on which columns contend.
-- [CockroachDB: Admission Control](https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v26.3/admission-control.md), background priority for a session's reads.
+- [CockroachDB: Admission Control](https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v26.3/admission-control.md), the three priorities a session's work can have.
 - [CockroachDB: `config.go`](https://github.com/cockroachdb/cockroach/blob/00273bd1ed9c4fbf59f1f6494a9b0d2158759959/pkg/base/config.go#L182-L190), the 2 to 7 seconds a range's leader takes to move.
 - [Kafka: Design](https://github.com/apache/kafka/blob/15f080391ad9962f9849a6cc2a693fe654b21dd4/docs/design/design.md), one order per partition.
 - [Kafka: `KafkaProducer.java`](https://github.com/apache/kafka/blob/15f080391ad9962f9849a6cc2a693fe654b21dd4/clients/src/main/java/org/apache/kafka/clients/producer/KafkaProducer.java), how a replaced producer is fenced.
@@ -450,7 +451,7 @@ The network here blocks most hosts, so pages outside `raw.githubusercontent.com`
 | As a crowd thins, ten seconds can show 42 | up to 4 seconds of earlier arrivals at 3 a second, 12, plus 30 that FR2 says are all shown; the simulation at 3.3/s showed 38. FR2 asks for both rules, and the arrival count decides; accepted at checkpoint 1, `loop.md` D1 (a) | inferred |
 | A budget by arrival would choose by arrival | the first 30 of 10,000/s take 3 ms (`scoping.md`, C1), so a crowd is picked once a second | inferred |
 | Quiet comments are on screens within 2 s of confirmation, a crowd's within 5 | quiet: confirmed and picked in one commit, so only delivery is left, about 0.3 s (none yet, Task 4 measures). Crowd: 4 s + the round before and its own, 0.2 s, + 0.3 s = 4.5 s | assumed |
-| 99% of comments are confirmed within 500 ms | up to 4,000/s: 250 ms of waiting + a round of 100 ms = 350 ms. At 10,000/s, batches: up to 50 ms to fill + 100 to land + up to 100 for the round in hand + 100 for its own = 350 ms; Python simulation with the tails added (batches 100 ms, 200 at the 99th percentile; rounds the same): 0.46 s at the 99th percentile. The times are none yet: Task 1 measures them, Open Question 4 | assumed |
+| 99% of comments are confirmed within 500 ms | up to 4,000/s: 250 ms of waiting + a round of 100 ms = 350 ms. At 10,000/s, batches: up to 50 ms to fill + 100 to land + up to 100 for the round in hand + 100 for its own = 350 ms; Python simulation with the tails added (batches 100 ms, 200 at the 99th percentile; rounds the same): 0.46 s at the 99th percentile. The times are none yet: Task 1 measures them at 10,000/s. If they miss, batches are cut sooner first, and then the staff engineer would rather loosen NFR2 to 1 s for the biggest broadcast than add a mechanism (`loop.md` D3), Open Question 4 | assumed |
 | 99% are confirmed within 2 s in a burst | the same simulation, 80,000/s for 30 s, batches of 400 ms (800 at the 99th percentile), rounds of 100 (200): 0.76 s at the median, 1.07 at the 99th percentile, 123 batches out at most. Batches count in order, so one slow batch holds back those after it: with half of all batches at the worst time, 1.6 s gives 1.90 at the 99th percentile and 1.7 gives 2.00. A long tail breaks it too: 400 ms at the median with 1.4 s at the 99th percentile gives 2.44. Batches of 1,000 at 400 ms are the old draft's assumption for 20,000 comments, now for a twentieth of them | observed (the simulation), assumed (its inputs) |
 | Confirming isn't capped at one commit's size any more | one round at a time took 20,000 comments per 400 ms = 50,000/s against 80,000 (R1-1). Up to 256 batches of 1,000 past `last_seq`, each 400 ms: 640,000/s, so the store's own rate is the limit. After a whole-store stall of 11 s, 880,000 comments wait; pages apart, 72 machines take (2,304 - 240) × 250 = 516,000 rows/s, 170,000 of them NFR1's own | inferred, assumed (the 400 ms) |
 | When batches start and stop | once 1,000 comments wait they go as a batch, cut at each slot's end, at 1,000, or after 50 ms; from then every comment goes in a batch, and rounds follow one another, until a round finds no batch out. A quiet broadcast, and any under 4,000/s, never leaves the one-commit path | inferred |
@@ -492,7 +493,12 @@ The network here blocks most hosts, so pages outside `raw.githubusercontent.com`
 | Our own copy of new blocks asks nothing more of the graph (LLD2) | three servers in three zones each read the feed as it comes, and saving a block twice changes nothing, so no block has to be offered again when one server or zone is lost. A new gateway listens for 10 s, then reads the table, then takes phones. A stall of the table's range delays only the saving, not the push. How many blocks come is a guess: at 1,000/s, 15 minutes are 900,000, about 22 MB of IDs and times in each gateway | inferred, assumed (the rate) |
 | A new block counts within 6 s, a lost server or zone included | LLD2's 5 s + under 1 s for the push (none yet, Task 4 measures); the other two readers push the same block | assumed |
 | Twelve page servers need at most 1,200 store reads a second for one hot page | one read in flight a page at each, 10 ms a read (none yet, Task 6 measures); at 600 gateways there would be nothing to share, 50,000 / 600 = 83 requests/s each. The sizing doesn't count on it: 50,000 different pages a second are 4,200 a page server, 6,300 with a zone lost | assumed |
-| Reads can run at a priority the store delays first | quality of service `background`, https://raw.githubusercontent.com/cockroachdb/docs/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v26.3/admission-control.md, read 12/31/26 | observed |
+| The store can serve rounds and beats first, batches next, pages last | a session's or a transaction's quality of service is `critical`, `regular` or `background`, and each machine serves higher ones first, for CPU and for disk writes, within one the earliest transaction first: https://raw.githubusercontent.com/cockroachdb/docs/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v26.3/admission-control.md, read 12/31/26. Its known limitation, .../_includes/v26.3/known-limitations/admission-control-limitations.md, read 12/31/26: the first class can take everything. Here it can't: all of NFR1's comments as rounds are 170,000 rows/s and beats 90, of 576,000. Claims and removals go with rounds | observed (the docs), inferred |
+| A flood's catch-up slows no other broadcast (R2-2) | 80,000/s × 7 s = 560,000 comments wait; 256 batches of 1,000 landing in 400 ms would be 1.28 million rows/s against 72 × 32 × 250 = 576,000. Python queue model of 72 machines at that rate, three copies of each row, 6.7 s of stall while the flood goes on, 27,500 other commits/s of five rows, three seeds: with one priority for all, others' commits take 1.42 to 1.60 s at the 99th percentile for as long as the backlog lasts; with batches ranked below, 0.06 s, which is the model's bare commit. No work outside the queues is modelled, and on CockroachDB itself none yet: Task 1 measures other broadcasts' rounds during a catch-up | observed (the model), assumed (its inputs) |
+| Ranking the catch-up beats capping its rate | the same model: ranked, comments under 4 s old, which a round may still pick, land again 2.5 to 3.0 s after the stall, 9.7 s after the loss at the longest stall, 6.7 s, so with the round and delivery about 10 s, the edge of NFR4; the broadcaster's have no age limit. Capped at 100,000 comments/s, the most that leaves room for NFR1 with a zone lost, it takes 13 s after the stall, and NFR4 is broken. Task 3 reports it: a store machine lost in a flood | observed (the model), assumed (its inputs) |
+| An ended broadcast has no owner, and needs none (R2-1) | The End round goes once the posts and removals received before End are committed and every batch is answered; it sets `ENDED`, clears `owner` and raises `epoch`, so nothing the old owner still sends can land, and a takeover, which reads by `owner`, never meets it. If the round's answer is lost, the row says whether it landed; if the owner dies first, the broadcast is still live, is taken over, and the video service repeats its End. From then on pushes stop by FR5, so only the rows matter: a page server marks `removed_at` in one transaction that also checks that the state is `ENDED` and who asks, at the rounds' priority, and only then confirms; a person's comments are found in their one piece of the index, up to the final `last_seq`. Reads begun later miss them (NFR3). Sent to the wrong side of End, a removal is refused and the gateway sends it to the other; the state changes once, so it can't circle. A bar is written with it and told in that person's next join, though nobody can post. A resend is looked up in the index: found, confirmed; not found, `ENDED` (EC5) | inferred |
+| No removal is lost at the moment of the end | `ended` follows every removal on each ordered connection, to gateways and to phones, and a phone that hasn't received it goes on checking, so it hides after 10 s (EC2). A gateway that missed it asks as after a takeover: any comment server reads the row, sends the rounds since the gateway's version, then `ended`. The gateway then drops its last 100, so no join is answered from memory that a later removal can't reach | inferred |
+| Joins of ended broadcasts fit what page servers do | the last 100 shared are one scan of the last `rounds` and their comments, shared by everyone waiting, two or three pages' worth, and the viewer's own come from one read of the index, as for a phone gone longer than a minute. They are taken to be within NFR5's 50,000 pages a second, since NFR1's viewers, and so NFR2's 100,000 joins, are on live broadcasts; more would slow paging, not anything live | inferred, assumed (the rate) |
 | A zone's phones come back within 30 s | 4 s of silence + up to 12 s + a dead address or two at 1 s each; 16,700 a gateway × 344 µs = 5.7 core-seconds. Broadcasts owned in the lost zone answer from 11 s | assumed |
 | A cut-off gateway sheds its phones without a store stall doing the same | in a stall servers still answer, as not current; only a gateway that hears no answer at all from most servers closes its connections | inferred |
 | Kafka keeps one order per partition and counts a message as committed once all in-sync replicas have it | https://raw.githubusercontent.com/apache/kafka/15f080391ad9962f9849a6cc2a693fe654b21dd4/docs/design/design.md, read 12/31/26; that one partition takes 24 MB/s is from memory | observed, assumed (the rate) |
@@ -506,6 +512,7 @@ The network here blocks most hosts, so pages outside `raw.githubusercontent.com`
 - R0: first draft.
 - C1: made the three corrections and the rulings; no conflict with a requirement. (1) Each server raises three beats, led from three zones; it is current on any two, and marked dead by two, so one lost store machine, or zone, stops no proof. In the model of one lost store machine no screen hid; with one beat the worst case is 10.4 s against 8.4, as the correction says. The same sum showed a second hole, a dead comment server's own viewers back at 10.6 s, past NFR4's 10: phones now echo at once when their gateway's proof is renewed, 7.6 s by the sum and 9.6 at worst in the model. A zone's broadcasts are back in 11 s, not 16, since marking no longer waits for the store. (2) Three comment servers, one a zone, read the graph's feed, push new blocks to every gateway and save them for 15 minutes in our own `new_blocks`; the graph keeps nothing for us. (3) 27,500 small commits a second of five rows each, plus a flood, come to 317,500 row writes a second and 60 machines of 32 vCPUs. (a), (c), (e): as they were. (f): stated in the API, Question 4 dropped. The stored data changes: `servers` has three rows a server (`copy`), and `new_blocks` is new; the takeover and join diagrams changed with them. The replaced options, one beat a server and rereading the feed, are in Alternatives. To stay at 1,500 words, Cassandra and confirming at every gateway moved to the Appendix, the echo arithmetic to Evidence, and how floods are inserted, how End queues and how gateways find owners into the diagrams. Edited: Problem Statement and Overview (wording), Estimates, API, Data model and storage, Gateways, Broadcast Loop, Taking Back, Page servers (wording), Alternatives Considered, Failure Modes and Observability, Open Questions, Work Breakdown, Appendix, References, Evidence.
 - R1: answered all six objections, all accepted. (1) A flood's comments go to the store in overlapping batches ahead of the round, which raises `last_seq` over those landed; `epoch` is stored apart from `version` and `last_seq` so the two don't wait for each other; a new owner keeps what landed instead of deleting it. (2) The unique index leads with `piece`, one of 256 cut in advance. (3) `join` sends the last `version` seen, not the phone's own comment numbers; gateways answer from a minute of removals, page servers for phones gone longer. (4) Paging is in the sizing: 72 store machines, not 60. (5) A loop silent for 3 s is given to another server, after its gateways are told. (6) Kafka's bullet answers the version that marks the row first. Also from `loop.md` D2: (a) Task 3 reports the whole recovery time against 10 s; (c) the Cons carry the 26 of 72 machines that small broadcasts' commits take. To stay at 1,500 words, the block copy and the rejected reread of the feed moved to the Appendix (D2 (d)), whose simulation table became a list. Edited: Problem Statement (wording), Estimates, API, Data model and storage, Gateways, Broadcast Loop, Taking Back, Page servers (wording), Alternatives Considered, Failure Modes and Observability, Open Questions, Work Breakdown, Appendix, References, Evidence. changes confirmed: R1-1, R1-2, R1-3, R1-5
+- R2: answered all four objections, all accepted; no component or mechanism added, and one duty removed: comment servers no longer own ended broadcasts. (1) The last round clears the owner; page servers then answer joins and resends and mark removals on the rows. (2) The store's priorities, until now used only for pages, also put rounds and beats ahead of batches. (3) The Appendix carries the 1.6 s case. (4) LLD1 and LLD3 are cited where they are honored. From `loop.md` D3: Open Question 4 names 72 machines, 0.46 s and 1.1 s as resting on speeds nobody has measured, Task 1 measures them, and the order of remedies is D3's. To stay at 1,500 words, some wording is shorter, the crashing loop's line left Failure Modes for the stuck loop's NFR1, and the Appendix lost the rejected option of confirming a removal once every gateway has it, whose cost one Pro of Taking Back still states. Edited: Estimates (wording), Overview (one word), API, Data model and storage, Gateways (diagram, wording), Broadcast Loop, Page servers, Alternatives Considered (wording), Failure Modes and Observability, Open Questions, Work Breakdown, Appendix, References, Evidence. changes confirmed: R2-1
 
 ## Objection responses
 
@@ -517,3 +524,10 @@ The network here blocks most hosts, so pages outside `raw.githubusercontent.com`
 - **R1-4: accepted.** Estimates now show 2.5 million comments/s read. At three key reads a page (assumed) and 625 a vCPU, that is 240 vCPUs, and the store grows from 60 to 72 machines. Task 6 measures a page beside a flood.
 - **R1-5: accepted.** Each loop answers a ping through its own queue. One silent for 3 s is given to another server in 6 s, only after the server has told the subscribed gateways, which keeps the removal proof: modelled 5,807 times among random faults with no removed comment shown, against 51 broken runs without the notice. Evidence: the two rows on stuck loops.
 - **R1-6: accepted.** The old con was wrong for a version that marks the row first. The bullet now takes that version and its real gain, bulk writes. It loses on fencing: broadcasts that share a partition share a flood's backlog (NFR1), and a producer for each broadcast needs a transaction for each round, so the 27,500 small commits a second stay. Evidence: the row on Kafka feeding page rows.
+
+### Round 2
+
+- **R2-1: accepted.** Nobody owns an ended broadcast. Its last round sets `ENDED` and clears `owner`, so nothing piles up and a takeover moves only the 6,700 live ones a server. From then on page servers, which already serve and erase those rows, mark removals on them; FR5 asks for no push after the end, and a page read after the confirmation misses the comment. They also answer joins and resends (EC5). Evidence: the three rows on ended broadcasts, on the moment of the end and on their joins.
+- **R2-2: accepted.** The catch-up is ranked, not capped. The store already served pages last; it now serves rounds and beats first and batches next, so the flood takes only what others leave. In a queue model others' commits stay at 0.06 s, against 1.6 s without the ranking. A cap low enough to be safe would keep the flood's own selection stopped for 13 s after the stall, past NFR4's 10. Evidence: the rows on the store's order, on the catch-up and on capping.
+- **R2-3: accepted.** The Appendix's first simulation line now gives the case: 1.9 s at the 99th percentile if half the batches take 1.6 s.
+- **R2-4: accepted.** LLD1 is cited at the store's two of three zones, LLD3 at `text` in the API and at the scores in Broadcast Loop.
