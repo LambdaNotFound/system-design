@@ -8,7 +8,7 @@
 
 ## Background
 
-Services read data far more often than it changes, straight from the databases that own it, the origins.
+Services read data far more often than it changes, straight from its databases, the origins.
 
 ## Problem Statement
 
@@ -55,18 +55,18 @@ The origins can carry 455,000 of the 9.1 million reads a second. The forcing que
 All assumed:
 
 - **Machines.** 10 TB × 2 copies × 1.12 overhead = 22.4 TB: 402 machines at 56 GB, plus a spare per zone.
-- **Calls.** 10 million ÷ 402 = 24,900 a second each. With a zone lost the busiest gets 71,000 in simulation, under an assumed 100,000: primaries can answer every read.
-- **Dark time.** A third of the keys dark for T seconds brings up to 1 + T/3 times normal reads afterwards: NFR2 needs T under 3 s.
+- **Calls.** 10 million ÷ 402 = 24,900 a second each. The busiest gets 0.5% of all (NFR4) and, with a zone lost, 71,000 in simulation, under an assumed 100,000: primaries can answer every read.
+- **Dark time.** A third of the keys dark for T seconds brings up to 1 + T/3 times normal reads: NFR2 needs T under 3 s.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines a cache of 405 machines in three zones that keeps each value in two, except while repairing a loss. Keys hash into 32,768 partitions. A numbered map, agreed by three referee machines, one per zone, gives each a primary and a backup. A library in each caller calls the primary.
+This RFC defines a cache of 405 machines in three zones that keeps each value on two, except while repairing a loss. Keys hash into 32,768 partitions. A numbered map, agreed by three referees, one per zone, gives each a primary and, in another zone, a backup. A library in each caller calls the primary.
 
-*Diagram: callers with library; three zones of machines, referee, spare; one partition's copies; calls, changes, renewals, map, reports, origin reads.*
+*Diagram: callers with library; three zones of machines, referee, spare; a partition's copies; calls, changes, renewals, map, reports, origin reads.*
 
-Two deep dives follow: Missing and Hot Keys, which can sink a machine, and Copies and Failover, where losses meet freshness.
+The deep dives: Missing and Hot Keys, which can sink a machine, and Copies and Failover, where losses meet freshness.
 
 ### API
 
@@ -78,15 +78,15 @@ delete(key)                         deleted | unavailable
 ```
 
 - Calls end within 100 ms (NFR5). Oversized keys, values and lifetimes are `invalid` (FR2).
-- On `unavailable`, readers do without, never reading the origin (FR1). A change may have happened: repeat it as a delete, after growing pauses.
-- Stores over 100 ms old on arrival are refused, or they could undo a later delete (NFR3).
+- On `unavailable`, readers never turn to the origin (FR1). A change may have happened: repeat it as a delete, with growing pauses.
+- Stores arriving over 100 ms old are refused: they could undo a later delete (NFR3).
 - Operators get `add`, `drain` and `status`, which says when the next step is safe.
 
 ### Data model and storage
 
 Access is only by exact key, so machines keep hash tables in memory (LLD1). One thread owns each partition and orders its changes.
 
-Values sit in small linked chunks, so freed room fits any store. The primary drops the least recently used of five random values, all recent only 8 times in 10 million (EC2). Backups copy its drops and use times. Each copy times lifetimes on its own clock, backups slightly early (FR2).
+Values sit in small linked chunks, so freed room fits any store. The primary drops the least recently used of five random values, all recent only 8 times in 10 million (EC2). Backups copy its drops and use times, and expire values slightly early (FR2).
 
 ### Missing and Hot Keys
 
@@ -128,7 +128,7 @@ sequenceDiagram
     P-)K: new x, nobody waits for this
 ```
 
-**Callers hold hot values (EC1).** 500,000 reads of 10 KB are 40 Gbit/s, four cards. Once a key takes a tenth of a primary's calls or bandwidth over 0.1 s, replies say `hot` and how long the copy's lease (below) has left. The library reuses the value that long, within its lifetime, so deletes needn't reach it (NFR3). It sends one read per key at a time, passes `not_found` to one reader, and renews after a random 0.3 to 0.5 s: 5,000 callers (assumed) send 12,500 reads a second.
+**Callers hold hot values (EC1).** Once a key takes a tenth of a primary's calls or bandwidth over 0.1 s, replies say `hot` and how long the copy's lease (below) has left. The library reuses the value that long, within its lifetime, so deletes needn't reach it (NFR3). It reads each key once at a time, passes `not_found` to one reader, and renews early, at random times.
 
 After 20 ms of silence the library asks the backup too, which answers only if it has the value.
 
@@ -142,24 +142,26 @@ Every value is copied: at 99% hits, losing 1% doubles an origin's reads (NFR2). 
 renew:  every 0.2 s, tell all referees your map's number. A yes covers your
         copies, except any a later map in its log takes away. Two yeses
         let a copy answer for 0.8 s from asking.
-change: confirmed once the map's backup has it. Refills don't wait, but
-        backups keep the primary's order.
-remove: after 1.5 s of silence at two referees, commit a map without the
-        machine. Its backups become primaries and refuse its messages.
-move:   the primary fills a copy that starts empty, and changes wait for it
-        too. Once full, it takes the old one's place in the map.
-return: machines join as new and empty; slow ones wait for an operator.
+change: sent ahead of values, confirmed once the map's backup has it.
+        Refills don't wait, but backups keep the primary's order.
+remove: after 1.5 s of silence at two referees, or if sick, commit a map
+        without the machine. Its backups become primaries and refuse it.
+move:   one at a time, the primary fills an empty copy in the old one's
+        zone, and changes wait for it too. Once full, it takes the old
+        one's place. A silent newcomer is given up.
+return: machines join as new and empty; sick ones wait for an operator.
 ```
 
-**No old value returns (NFR3, EC3).** A map commits once two of three referees log it (Raft). A copy it takes away then can't get two yeses, even if its machine never hears of it. It and callers' values from it end within 0.8 s.
+**No old value returns (NFR3, EC3).** A map commits once two of three referees log it (Raft). A copy it takes away then can't get two yeses, even if its machine never hears of it: it and callers' values from it end within 0.8 s.
 
-**Dark time.** A lost zone's keys are dark for 1.5 s, plus at most 1 s (assumed) to elect a leader and spread the map: 1.83 times normal reads. Past 3 s, Open Question 1's cap applies. One machine is at most 0.5% of calls (NFR4).
+**Dark time.** A lost zone's keys are dark for 1.5 s, or 1.7 s if only reports show it, plus at most 1 s (assumed) to elect a leader and spread the map: 1.9 times normal reads. Past 3 s, primaries must cap `not_found`.
 
-**A copy goes only when another is full,** unless referees stop hearing its machine. Repairs, planned work and replacing a backup late or silent to its primary for 1 s are moves, so a sick primary can't cost a healthy copy (NFR2). Primaries are then dealt evenly over the zones, or losing a zone could bring 2.25 times normal reads.
+**A copy goes only when another is full,** unless its machine is removed. Repairs, planned work and replacing a backup late or silent for 1.5 s are moves, so a sick primary costs no healthy copy (NFR2). Primaries are then dealt evenly over the zones, as Dark time assumes.
 
-**Slow machines.** Libraries report each machine's read times, marked waits aside, to their zone's referee. A machine slow (Appendix) to callers in two zones is tested: for 3 s its reads go to both copies, and the first answer counts. If only it is slow, it is removed, within 9 s (NFR4). If another answering them is too, the keys are to blame, and only operators are told.
+**Sick machines** renew, but fail others. Libraries report their reads, marked waits aside, and primaries their own unconfirmed changes. Referees, putting renewals first, judge from one zone at a time:
 
-**Referees.** Renewals go before reports and need no leader, so losing one silences nothing. A spare takes its seat, also before planned restarts, once majorities of old and new agree.
+- **A machine** is tested if slow (Appendix) to two zones' callers, or if a fifth of its reads from one zone, or changes to it, fail for 1.5 s and its neighbors' don't. For 3 s both copies get its reads. Still sick, it is removed, within 9 s (NFR4), unless another machine is half as bad to the same callers: then the keys are to blame.
+- **A zone** is removed untested if most of its machines fail so with both other zones, and no other zone's do. Hashed keys can't cause that, and a test takes too long (NFR2).
 
 ```mermaid
 sequenceDiagram
@@ -183,9 +185,9 @@ sequenceDiagram
     Note over P: empties itself, joins as new
 ```
 
-**Planned work (FR4).** `drain` moves copies within their zone. Old primaries stop, then hand over fetch records: calls wait milliseconds.
+**Planned work (FR4).** `drain` uses moves. An old primary stops, then hands over its fetch records, within milliseconds. A spare takes a referee's seat first, once majorities of old and new agree.
 
-**Pros:** one rule for every loss. **Cons:** twice the memory; a dark copy stops changes until replaced.
+**Pros:** any loss costs seconds. **Cons:** twice the memory; one dark copy stops changes.
 
 ## Alternatives Considered
 
@@ -203,10 +205,9 @@ sequenceDiagram
 
 ## Failure Modes and Observability
 
-Three modes matter:
+Two modes matter:
 
 - **A zone is lost.** A third of the keys go dark; two thirds keep one copy until it returns.
-- **An origin is slow.** It gets one fetch per key a second (FR3).
 - **Two referees are lost.** All fall silent: out of scope.
 
 Metrics that track:
@@ -226,7 +227,7 @@ Metrics that track:
 
 | # | Task | Description | Depends on |
 | --- | --- | --- | --- |
-| 1 | Failover | Leases, map, moves, slow machines (NFR2, NFR3, NFR4, EC3). | none |
+| 1 | Failover | Leases, map, moves, drills with sick machines and zones (NFR2, NFR3, NFR4, EC3). | none |
 | 2 | Store | Entries, drops, fetch records (FR1, FR2, FR3, EC2, EC4, LLD1). | none |
 | 3 | Library | Hot copies, reports, tests (NFR4, NFR5, EC1). | Tasks 1, 2 |
 | 4 | Planned work | Moves, referee seats (FR4). | Task 1 |
@@ -240,13 +241,13 @@ Metrics that track:
 
 **Limits.** Keys 250 bytes, values 1 MB, lifetimes 24 hours.
 
-**Slow** is over 1% of reads past 2 ms in each of 3 seconds, or half unanswered for 1 s, and twice the median machine's share. It fails a test if late in each second, with no other machine half as late. Tests are a minute apart.
+**Slow** is over 1% of reads past 2 ms in each of 3 seconds, and twice the median machine's share. In a test, both machines count as late only if late in each second, and any one zone's callers can clear the tested one. Tests that blame the keys aren't repeated for a minute; operators are told.
 
 **Callers also** put their service's name before each key, and store a short-lived "nothing there" when the origin has nothing. They delete keys that have several writers: overwrites can arrive out of order.
 
-**Hot key, 500,000 reads a second, 10 Gbit/s cards:**
+**Hot key,** 500,000 reads a second, 10 Gbit/s cards, renewed after a random 0.3 to 0.5 s:
 
-| Caller processes | Settled after | Load after |
+| Callers (assumed) | Settled after | Load after |
 | --- | --- | --- |
 | 5,000 | 0.1 s | 1.0 Gbit/s |
 | 25,000 | 0.3 s | 4.4 Gbit/s |
@@ -254,10 +255,8 @@ Metrics that track:
 
 **Minor rivals.**
 
-- Two huge machines: no map, but losing one silences half the calls (NFR4).
 - Leases in etcd, a ready-made coordination store: nothing to build, but only its leader renews, and an election takes about 1 s by default, so leases under 1 s all lapse (NFR4).
 - Redis Cluster, the sharded in-memory store: proven, but backups lag, so a crash can undo a confirmed delete (NFR3), and LLD1 forbids it.
-- Callers hashing keys to machines: no map, but they notice losses at different times, so reads can miss deletes (NFR3).
 
 ## References
 
