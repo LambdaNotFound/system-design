@@ -356,3 +356,88 @@ Answer: "(a), as in the frame. (c) is tempting, but it means a second store of e
 > **Least sure:** still 1.13, letting unscored comments reach 8 million screens when the classifier is down. If it's wrong, the fix is small: step 3 stops at scored ones, and the shared selection shows only the broadcaster until scores return.
 >
 > **Costliest if wrong:** 2.6. If blank comments after 10 seconds prove unacceptable on poor mobile networks, "gone from every screen" can't be promised. FR5 would then have to say "every connected screen", and the removal deep dive loses its strongest guarantee.
+
+## Round 3 of 3: Trade-offs and walk-back
+
+> I read the doc whole. I don't confirm it as it stands. With the rows below I would, once I've read the final text.
+
+### 3.1
+Question: 2.4 passes over for good what isn't picked in its second, so a score has under a second to come. If the classifier takes 1.5 seconds, nearly every comment on the big broadcast competes unscored. Which gives way?
+Options: the classifier must answer 99% within 500 ms, a promise we'd impose on another system; comments compete for a few seconds, and the 2 seconds count from the choice, so what is shown is older; accept unscored picks, and the shared selection is random and unchecked.
+Asked: 12/31/26
+Answer: "(b). When not everything fits, a comment competes for up to 3 seconds, and an unscored one may be picked only after waiting those 3. A 1.5-second classifier then does no harm. The cost: chosen comments may be 5 seconds old, 3 more than a quiet broadcast's. I'd rather see that than unchecked text on 8 million screens. This replaces 2.4's "passed over in its second"." (12/31/26)
+
+### 3.2
+Question: FR2 says never a blocked person's comment, but a new block takes up to 10 seconds, old comments stay until the next load, and in EC3 a new block isn't known at all. How should the rows say it?
+Default: FR2 gets 'within 10 seconds of the block', and EC3 is named as an exception to FR2.
+Asked: 12/31/26
+Answer: "Default." (12/31/26)
+
+### 3.3
+Question: FR5 says gone from every screen for good; NFR3 and EC2 give 10 seconds, and a page open after the end keeps it until its next load. Is a phone that's off, or a stopped app, a screen?
+Default: a screen that shows comments while disconnected hides them after 10 seconds, live or replay, so no exception is needed for the end.
+Asked: 12/31/26
+Answer: "Too much for a page nobody pushes to. The exception goes in FR5, only for removals made after the end; one confirmed while live keeps its 10 seconds." (12/31/26)
+
+### 3.4
+Question: FR2 against EC1 and NFR4: friends' comments left out in a burst, and comments missed in a gap that no longer fit in the last 100. Exceptions to name?
+Default: name EC1's; a gap is FR3's mark.
+Asked: 12/31/26
+Answer: "Default." (12/31/26)
+
+### 3.5
+Question: Removing everything a person wrote, without a bar: what of the comment they send a second later, and of one on its way?
+Default: removed: everything confirmed before the removal; later ones stand, unless barred.
+Asked: 12/31/26
+Answer: "Default. When both are asked for, the bar takes effect first, so nothing slips between them. The cost: removing without barring can miss a comment in flight." (12/31/26)
+
+### 3.6
+Question: On joining, the last 100 of the shared selection: does it hold friends' comments, or the viewer's own that wasn't chosen?
+Default: friends' no; their own yes, on the same phone (2.10).
+Asked: 12/31/26
+Answer: "FR1. It is behaviour people notice." (12/31/26)
+
+### 3.7
+Question: Edge cases. In now: the burst, a phone out of contact, the graph down, scores stopping, the end of the broadcast. Left out: a resend (FR1 has it), a removal that overtakes its comment (NFR3 has it), a comment confirmed just before a bar, a viewer with 50 friends watching (FR2 has it), millions joining at once (NFR2 has it). Does one deserve a row more than one that's in?
+Default: keep the five.
+Asked: 12/31/26
+Answer: "Keep the five. The others are held by the rows you name; a comment confirmed just before a bar stands, by 3.5. EC5 gains the resend that arrives after the end." (12/31/26)
+
+### 3.8
+Question: Every row: keep, reword or cut, with a shorter wording for anything longer than a breath.
+Asked: 12/31/26
+Answer: "Keep FR3, FR4, NFR1, NFR5, LLD1 and LLD3. Cut none. Reword:" (12/31/26)
+
+> | ID | Wording |
+> | --- | --- |
+> | FR1 | A signed-in viewer can post a comment of up to 500 characters on a live broadcast, at most one every 2 seconds; they see it at once and for as long as they watch on that device, marked failed if refused, and a resend stays one comment. |
+> | FR2 | A viewer sees every comment, in one order, while at most 30 arrive in any 10 seconds; beyond that, a label says some are left out, and they see 30 per 10 seconds that everyone shares (the broadcaster's first, then by a given score) plus up to 10 of their friends'; from 10 seconds after either blocks the other, no new comment passes between two people. |
+> | FR5 | A comment's author, the broadcaster or moderation can remove it, and the latter two can remove everything a person has written on the broadcast so far, bar them from commenting on it again, which they are told, or both; what is removed is gone from every screen for good, its author's included, except that a page open when something is removed after the broadcast keeps it until its next load. |
+> | NFR2 | **Speed.** 99% of comments are confirmed within 500 ms, 99% of those FR2 shows are on connected screens within 2 seconds of that, or 5 for the shared ones when some are left out, and 99% of first screens are answered within 1 second at 100,000 joins a second, measured at the server (assumed). |
+> | NFR3 | **Taking back.** A removal leaves 99% of connected screens within 2 seconds of being confirmed and every live screen within 10, through any failure; pages read after it never hold what it removed, whose text is kept 90 days for moderators only (assumed). |
+> | NFR4 | **Surviving a failure.** Losing a machine or a zone loses no confirmed comment, removal or bar, and 99% of its viewers see live comments, and can post and remove, within 10 seconds, or 30 for a zone, as an exception to the speeds in NFR2 and NFR5 and to NFR3's 2 seconds (assumed). |
+> | EC1 | Comments on one broadcast jump to 80,000 a second for 30 seconds: all are confirmed, 99% within 2 seconds, and friends' may be left out, as exceptions to NFR2 and FR2; past that load or time, comments are refused at once (assumed). |
+> | EC2 | A phone can't be sure it knows every removal confirmed over 10 seconds ago, because it or its server is cut off: it hides the comments until it can. |
+> | EC3 | The friend and block graph is down: people watching keep the block list they have and get no friends' comments beyond the shared ones, and people arriving or returning see no comments until their list loads, but can post, as an exception to FR2, FR3, FR4 and NFR4. |
+> | EC4 | Some must be left out and a comment has no score: it waits 3 seconds for one, then may be shown only if scored ones run out, so the selection goes on when scores stop (assumed). |
+> | EC5 | The broadcast ends with comments on their way: those received are kept, later ones are refused, and a resend of a kept one is still confirmed. |
+> | LLD2 | Add: "the graph answers 350,000 block lists a second and reports changes, and the classifier keeps up with NFR1 (assumed)". |
+
+### 3.9
+Question: The deciding trade-offs, stated back, at most five lines.
+Asked: 12/31/26
+Answer: "" (12/31/26)
+
+> 1. One shared choice plus a friends' lane: no personal taste, two paths.
+> 2. Chosen comments wait for a score: safer, up to 5 seconds old.
+> 3. A cut-off screen goes blank: removals hold, some viewers see nothing.
+> 4. A comment confirmed is kept: we buy 2.75 times the capacity.
+> 5. No block list, no comments: outages show newcomers an empty list.
+
+### 3.10
+Question: Is there anything else, that nobody asked?
+Asked: 12/31/26
+Answer: "Yes, two." (12/31/26)
+
+> - **A zone loss outruns the join rate.** 6.7 million viewers returning in the 20 seconds left after noticing is 333,000 a second, each needing a block list. At 100,000 a second it takes 67. Hence LLD2's 350,000, a real demand on another team. If they refuse, we must keep copies of connected viewers' lists in a second zone.
+> - **The 90 days** from 2.8 were in no row; now in NFR3.

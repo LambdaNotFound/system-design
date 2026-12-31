@@ -5,6 +5,8 @@ Origin: scope-problem 12/31/26
 Frame: 12/31/26
 Grounded: 12/31/26
 Exit check: 12/31/26, not offered
+Covered: 12/31/26
+Decomposed: 12/31/26
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/31/26: "Now use the same setup, let's use subagents to design Facebook live comments". The setup is that of 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -14,12 +16,33 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 | --- | --- | --- |
 | 1 | Problem and core behavior: posting, what a viewer sees when it's quiet and when it's busy, joining late, paging back, removing, the boundary | done |
 | 2 | Scale, failure and correctness: the big broadcast, the burst, removals, losing a machine or a zone, blocks | done |
-| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
+| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | done |
 
 ## Coverage
 
 | Row | State | Where it landed |
 | --- | --- | --- |
+| Why now | collapsed: a design exercise with no live system | |
+| Who it serves | settled: viewers, commenters, the broadcaster, moderators, people who blocked each other (F2) | FR1 to FR5 |
+| Done means | settled: a check for each function (1.11) | FR1 to FR5 |
+| Scale | settled: 20 million viewers, 8 million on one broadcast, 10,000 comments a second there (2.1) | NFR1, EC1 |
+| Failure behavior | settled: a machine, a zone, a cut-off phone or server, the graph, the classifier (2.6, 2.7, 2.12, 3.1) | NFR4, EC2, EC3, EC4 |
+| Correctness bar | settled: nothing confirmed is lost, nothing removed comes back, no blocked person's comment (1.5, 2.5, 2.10) | FR2, FR5, NFR3, NFR4 |
+| Existing state | collapsed: greenfield | |
+| Blast radius | collapsed: greenfield; the callers are the apps, moderators and the classifier | |
+| Operations | collapsed: left to the RFC: age of comments on screens, removals not yet confirmed, comments chosen and left out by broadcast | |
+| Imposed constraints | settled: one region, existing services, text only, a given score (F4) | LLD1 to LLD3 |
+| The boundary | settled (F1, 1.1) | `Out of scope:` line |
+| The null option | settled: sending everyone everything | Problem Statement |
+
+Left to the design, by the answer that says so:
+
+- the shared selection is made once a second, up to 3 comments, from those that arrived lately (2.4, 3.1)
+- sending every removal, bar and block to the live screens it concerns, and how a server knows it is up to date (2.5, 2.6)
+- new friendships count from the next join (2.10)
+- a phone that comes back asks whether its own unchosen comments were removed (2.10, 3.6)
+- joining and returning don't bring friends' comments beyond the shared 100 (3.6)
+- a bar takes effect before the removal asked for with it (3.5)
 
 ## Evidence
 
@@ -48,16 +71,21 @@ This environment's network blocks most hosts. The persona read [1], [2] and [7] 
 | Confirming 80,000 a second for 30 seconds with at most 2 seconds' wait needs 75,000 a second, so 110,000 in all against 40,000 | 80,000 × 30 ÷ 32; + 30,000 (2.11) | assumed |
 | Paging back at 50,000 pages a second reads 2.5 million comments a second, 750 MB/s | 50 a page × 300 bytes (2.9) | assumed |
 | 600 gateways, so that two zones carry everyone | 20 million ÷ 50,000 × 3 ÷ 2 (2.7) | assumed |
+| After a zone loss, 6.7 million viewers in the 20 seconds left after noticing are 333,000 joins a second; at 100,000 they take 67 seconds | a third of 20 million (3.10) | assumed |
 
 ## Open questions
 
 | Question | Owner | Default |
 | --- | --- | --- |
+| May unscored comments reach 8 million screens when the classifier is down (1.13, EC4)? | the staff engineer | yes, after 3 seconds and behind scored ones; if not, only the broadcaster's show until scores return |
+| Will viewers on poor networks accept comments that vanish after 10 seconds without contact (2.6, EC2)? | the staff engineer | yes, assumed; if not, FR5 can only promise connected screens |
+| Will the graph's team serve 350,000 block lists a second (3.10, LLD2)? | the staff engineer | yes, assumed; if not, connected viewers' lists are copied to a second zone |
 
 ## Decomposition
 
 | Piece slug | Serves (parent IDs, mapped to piece IDs) | Route | Depends on | Handoff |
 | --- | --- | --- | --- | --- |
+| facebook-live-comments | all | design | none | `/new-design facebook-live-comments` |
 
 ## Reader test
 
@@ -65,5 +93,12 @@ This environment's network blocks most hosts. The persona read [1], [2] and [7] 
 
 | # | Between | Clash | Options | Decision | Date |
 | --- | --- | --- | --- | --- | --- |
+| C1 | FR2, NFR2 | A budget spent in order of arrival picks by arrival, not by score |  | once a second, up to 3 of what arrived lately (2.4) | 12/31/26 |
+| C2 | FR2, EC4 | A comment passed over after a second competes before its score comes | a promise by the classifier; compete for longer; accept unscored picks | up to 3 seconds, and up to 5 on screen (3.1), which replaces part of 2.4 | 12/31/26 |
+| C3 | FR2, EC3 | "Never a blocked person's comment" against a block that takes seconds to arrive |  | 10 seconds in FR2, EC3 named as an exception (3.2) | 12/31/26 |
+| C4 | FR5, NFR3 | "Every screen for good" against a replay page nobody pushes to |  | an exception in FR5 for removals after the end (3.3) | 12/31/26 |
+| C5 | FR2, EC1, EC3 | Friends' comments left out in a burst or a graph outage |  | named in both (3.4) | 12/31/26 |
+| C6 | NFR4, NFR2, NFR5, NFR3 | A failure breaks the speeds and the 2 seconds |  | named in NFR4 (3.8) | 12/31/26 |
+| C7 | NFR4, NFR2 | A zone loss needs 333,000 joins a second, NFR2 has 100,000 |  | the graph must answer 350,000 lists a second, LLD2 (3.10) | 12/31/26 |
 
 ## Humanizer
