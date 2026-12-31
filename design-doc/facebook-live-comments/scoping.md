@@ -10,6 +10,7 @@ Decomposed: 12/31/26
 Reader test: 12/31/26
 Swept: 12/31/26
 Humanized: 12/31/26
+Final check: 12/31/26, capped after two runs
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/31/26: "Now use the same setup, let's use subagents to design Facebook live comments". The setup is that of 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -98,6 +99,8 @@ This environment's network blocks most hosts. The persona read [1], [2] and [7] 
 12/31/26, a fresh reader with eight questions. It would build the right system, and found no two numbers that can't both be met. To the staff engineer as C8 to C15: the wait for a score against the broadcaster's and friends' comments, EC2 against FR1 to FR3, what "so far" counts from, blocks and what is already on screen, pages open while live, whose viewers NFR4 means, what the graph must also answer, and scores in a burst. Wording: a sliding 10 seconds, friends' 10 on top of the shared ones, a late score, signed-out viewers. Left to the design: how the shared 30 are paced, which friends' comments are picked, when the label clears, what a hidden list says, how long before another burst, lifting a bar.
 
 12/31/26, first final check. It would build the right system. To the staff engineer as C16 to C22: FR1 against FR5, EC3 against NFR2, what is measured where, the order on a crowded screen, what is refused after a burst, how the other broadcasts' load is spread, what a load is. Wording: EC4's last second, the 10 friends' in 10 seconds, the one comment every 2 seconds. Left to the design: when the label clears, how a resend is remembered, how a removal is confirmed, whether friend lists are read by author or by viewer, bringing viewers back after a zone loss (C14), and scores in a burst (C15).
+
+12/31/26, second final check, the last the skill allows. It would build the right system and found no fatal contradiction. To the staff engineer as C23 to C27, with no reader after that: EC3 against FR1, moderating someone you have blocked, what "any failure" covers, a burst on a smaller broadcast, what "by a given score" compares. Wording: what the brackets in FR2 order, the Problem Statement's "couple of seconds". Left to the design: when the label clears, where earlier comments start on paging, which friends' comments are picked, what a post without an answer shows, how a phone knows it is up to date, keeping the shared selection through a failure, the joins after a zone loss (C14).
 
 ## Conflicts
 
