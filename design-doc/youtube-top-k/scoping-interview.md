@@ -151,3 +151,109 @@ The dump that came with it, in the persona's words:
 > **Least sure**
 > - Distinct videos per hour. At 400 million instead of 150 million, the 30-day state goes from 1.3 to 3.5 TB: more flash, same design.
 > - How late retractions come. If never, old buckets become read-only and half of the first deep dive goes away.
+
+## Round 1 of 3: Problem and core behavior
+
+> Your restatement is right, with one addition: "exact over the views **and rulings** received by the list's cutoff". The collapsed themes are fine.
+
+### 1.1
+Question: Boundary. What is out besides your frame's list?
+Default: your list (countries and categories, trending scores, personal lists, arbitrary windows, past charts, the counter on the watch page, unique viewers, watch time, judging fakes, losing the region), plus channels' and playlists' charts, live viewers now, and showing how a rank changed.
+Asked: 12/31/26
+Answer: "Agreed. Also out: titles and thumbnails (the page service adds them), and how the judge decides. Nothing to bring back." (12/31/26)
+
+### 1.2
+Question: Reading a list: what does a caller ask for and get?
+Default: a window and a K up to 1,000; the video IDs in order with their counts, and the time the list is complete up to. Whole lists only, or pages?
+Asked: 12/31/26
+Answer: "Whole lists, no pages. A thousand IDs and counts is tens of KB, and pages could straddle two lists. The answer also carries the window's start and end, so a late list shows its age." (12/31/26)
+
+### 1.3
+Question: The four windows exactly.
+Default: hour: the last 60 full minutes; day: the last 1,440 full minutes; 30 days: the last 720 full hours; ever: everything up to the last full minute.
+Asked: 12/31/26
+Answer: "Take it. A view or ruling reaches the 30-day list only at its next hourly list, so a fake hit can stay there up to an hour longer than in the others. I accept that." (12/31/26)
+
+### 1.4
+Question: What is one view, and when is a repeat the same view?
+Default: an accepted view with its own ID, counted once however often it is sent; the same person playing again is a new view.
+Asked: 12/31/26
+Answer: "Take it. Replays are new views, and the judge handles loops. A stored view holds its ID, video and start time, and nothing about the viewer." (12/31/26)
+
+### 1.5
+Question: Which minute does a view belong to, and what of one that comes after its list is out?
+Default: the minute its play started by the server's clock; a late one joins every later list whose window still covers that minute; published lists aren't rewritten. How late may it still come?
+Asked: 12/31/26
+Answer: "Take the default, with a limit: a view may arrive up to 24 hours after its start (guess). Later ones are dropped, and the number dropped is reported. The limit makes "once" provable: we remember IDs for the same 24 hours, 192 GB, and anything older is refused, so no late repeat slips in. Cost: a sender cut off for over a day loses those views." (12/31/26)
+
+### 1.6
+Question: Views taken back: what does the judge send?
+Default: a view ID each, or a video, a minute and a number? For how long after the view, and do they drop out of all four lists?
+Asked: 12/31/26
+Answer: "I'm changing my mind. The frame had the judge retracting single views; now it sends a **ruling**: its own ID, one video, and how many views to take back from each minute." (12/31/26)
+
+> - Why: checking single IDs means keeping 30 days of them, 12 billion × 16 bytes × 30 = 5.8 TB. A ruling on 50 million fakes has at most 43,200 minute entries.
+> - It comes up to 30 days after the view (guess), applies whole or not at all, and counts once however often it's sent.
+> - It leaves every list whose window covers those minutes, and "ever" always.
+> - A ruling that would take any count below zero is refused and reported.
+> - Cost: we trust the judge not to take the same view back in two rulings. We can't detect that unless the count goes negative.
+> - Rulings are final. Reinstating views is out.
+
+### 1.7
+Question: Videos that disappear.
+Default: a private or deleted video leaves every list and the next one moves up; its views go on counting while it's private, so it comes back at its true place. Is a deleted one's count forgotten?
+Asked: 12/31/26
+Answer: "Take it, blocked videos included. A video made public again returns at the rank its count gives it. A deleted one never returns: its counts are erased within 30 days (guess, matching the youtube design's FR5), and later views of it are ignored." (12/31/26)
+
+### 1.8
+Question: Ties.
+Default: the lower video ID first, always the same.
+Asked: 12/31/26
+Answer: "Take it. It's arbitrary but repeatable, which the recount needs." (12/31/26)
+
+### 1.9
+Question: Dispute: a creator says a rank is wrong. What can an operator do?
+Default: recount one video in one window from the stored views and compare. Is that a function of this system, and how long are views kept for it?
+Asked: 12/31/26
+Answer: "Yes, it's a function of this system, because an exact list nobody can check is only a claim. An operator picks a video and a published list up to 5 days old and gets the count recomputed from stored views and rulings, beside the published one." (12/31/26)
+
+> - Keep views and rulings 35 days: 30 for the window plus 5 to dispute. That's 42 TB at 1.2 TB a day, before copies. Keep published lists 5 days.
+> - "Ever" can't be recounted from birth, only from the given totals or a saved total onward, and the answer must say so.
+> - The recount reports a difference. It never changes a count by itself.
+
+### 1.10
+Question: Start-up: where does the first count of "ever" come from, and what do the windows show in their first hours?
+Default: given totals as of a cutoff; a window that isn't full yet says since when it counts.
+Asked: 12/31/26
+Answer: "Take it. Views that started before the cutoff are already in the given totals, so they're refused. A ruling on such views changes "ever" only." (12/31/26)
+
+### 1.11
+Question: For each function you'd keep (at most five), name the check that proves it. No loads, latencies or outages here, those are round 2.
+Asked: 12/31/26
+Answer: "Five functions:" (12/31/26)
+
+> 1. **Read a list.** Ask for each window with K = 10 and K = 1,000. The first is the head of the second when both name the same end time, and order and ties are right.
+> 2. **Count each view once.** Send a recorded day twice, shuffled, some of it hours late. Every list equals an offline recount as of its cutoff, and a view 25 hours late is dropped and reported.
+> 3. **Take views back.** Send one ruling twice, covering minutes inside and outside the last hour. Each window falls by exactly its own share, once.
+> 4. **Hide withdrawn videos.** Make rank 3 private: rank 4 moves up and the list still has 1,000. Make it public: it returns with the views it gained meanwhile. Delete it: it never returns.
+> 5. **Recount.** Corrupt one stored count on purpose. The recount shows the difference.
+
+### 1.12
+Question: Exact or approximate?
+Options: exact over the views received by the list's cutoff, costs state for every video seen in the window; approximate with a stated error, a fraction of the memory for a loose list, but near ties at the bottom are in the wrong order and creators dispute them; exact later, a quick approximate list corrected by a recount, two systems to run.
+Asked: 12/31/26
+Answer: "(a). Cost: roughly twice the sketch's memory for the hour (2.4 GB against 1.2), and 1.3 TB of flash for the 30 days. (b) gets ranks near 1,000 wrong, where creators will argue. (c) means two pipelines and two answers to explain." (12/31/26)
+
+### 1.13
+Question: What does a list promise when views are still on their way?
+Options: publish on time and let late ones join later lists; wait until everything has arrived, one slow machine holds up every list; publish on time and correct the published list, so a rank seen may change.
+Asked: 12/31/26
+Answer: "(a), with a condition: "on time" covers views that hadn't reached us, never a slice of counters that is behind. If a slice hasn't processed everything received by the cutoff, that list waits and the last complete one stays up. Cost: a published list can be slightly low, permanently, and one stuck slice does hold up the lists. I prefer late to wrong. (c) would change a rank after someone screenshotted it." (12/31/26)
+
+### 1.14
+Question: Sliding or fixed windows?
+Options: sliding by the minute, and by the hour for 30 days: costs buckets for the whole window and taking old ones off; since midnight or the first of the month: simple counters, but empty at 00:01.
+Asked: 12/31/26
+Answer: "(a). Cost: every bucket is kept until it expires, and subtracted exactly. (b) needs one running count per window but is empty just after midnight." (12/31/26)
+
+> **Least sure:** 1.6. If the real judge can only send view IDs, we need those 5.8 TB or someone in between to total them up.

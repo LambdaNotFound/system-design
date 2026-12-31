@@ -12,7 +12,7 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 
 | Round | Theme | State |
 | --- | --- | --- |
-| 1 | Problem and core behavior: the four lists, what a view is, late views and views taken back, videos that disappear, the boundary | |
+| 1 | Problem and core behavior: the four lists, what a view is, late views and views taken back, videos that disappear, the boundary | done |
 | 2 | Scale, failure and correctness: the load, freshness, counting once, incomplete lists, losing a machine or a zone | |
 | 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
 
@@ -45,6 +45,8 @@ This environment's network blocks many hosts. The persona read [2], [3], [4] and
 | A third of the traffic on one video is 84,000 views a second on one key | 30% × 280,000 | assumed |
 | A day of view IDs is 192 GB, an hour at peak 16 GB | 16 bytes each | assumed |
 | YouTube retired its Trending page in July 2025 and counts a view from the start of playback since August 2026 | [1], [5], search excerpts | assumed |
+| Remembering 30 days of view IDs to take single views back would be 5.8 TB; a ruling by video and minute has at most 43,200 entries | 12 billion × 16 bytes × 30; 30 × 1,440 (1.6) | assumed |
+| Views and rulings kept 35 days are 42 TB before copies | 1.2 TB a day (1.9) | assumed |
 
 ## Open questions
 
