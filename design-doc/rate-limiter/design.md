@@ -67,7 +67,43 @@ All assumed.
 
 This RFC adds a limiter to each gateway server. It asks one in-memory count per client and, after 20 ms, uses its own. A second failure can let a client over its limit (NFR5); a rule whose fault shows late can crash every server until undone; NFR2 and EC1 rest on unmeasured times.
 
-*Diagram: clients; gateway servers, limiter inside; 24 count machines, paired across zones, each with its partner's standby and watcher; rules service, Postgres; rules through count machines.*
+Each client has one count machine:
+
+```mermaid
+flowchart TB
+  clients([Clients]):::external
+  operators([Operators]):::external
+
+  subgraph region [Region, three zones]
+    gateway("Gateway servers ×100,<br/>limiter library inside")
+    rules("Rules service<br/>checks every edit,<br/>tries each set on<br/>a few servers first")
+    subgraph counts [24 count machines]
+      ma[("Machine A, zone 1<br/>A's primary, Valkey<br/>B's standby and watcher")]:::store
+      more[("11 more<br/>pairs")]:::store
+      mb[("Machine B, zone 2<br/>B's primary, Valkey<br/>A's standby and watcher")]:::store
+    end
+    pg[("Postgres<br/>rules, every edit")]:::store
+  end
+
+  clients ==>|requests| gateway
+  gateway ==>|asks for A's clients,<br/>rules? every 5 s| ma
+  gateway ~~~ more
+  gateway ==>|asks for B's clients,<br/>rules? every 5 s| mb
+  operators -->|rule edits| rules
+  rules -.->|rule sets,<br/>every 5 s| ma
+  rules -.->|rule sets,<br/>every 5 s| mb
+  rules -->|saves| pg
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+  style counts fill:#f8fafc,stroke:#94a3b8,color:#475569
+```
+
+- Blue: servers; green: stores; gray: outside.
+- Thick: request path; dashed: rule sets.
+- Shown: one pair of twelve.
 
 Deep dives: the Gateway Check, which floods could switch off; the Shared Count, which could refuse good clients.
 
@@ -455,6 +491,7 @@ Every answer says how long proof lasts: under a second, so no pause outlasts a w
 - R3: all four objections accepted. R3-1: the 20 µs an ask is stated as unmeasured, rebuilt from a script that was executed, with what a wrong figure costs in machines (Estimates, Open Questions, Appendix, References). R3-2: slowness moves the same counts at most once an hour, silence always (Count Takeover). R3-3: the effect and the length of the exposure after a lost zone, shortened by taking note P47, two moves home without the one-hour wait (Failure Modes, Count Takeover). R3-4: qualified (Count Takeover). For length, that the ten worst reports are ignored moved from the Appendix into Count Takeover's diagram, "save it again" into Rule Delivery's, and wording was tightened in Estimates, Count Takeover, Rule Delivery and Failure Modes. Evidence follows. Conflicts with a requirement: none. changes confirmed: R3-2
 - R4: both objections accepted. R4-1, with note P48: what clients get while a slow partner is held in place, the way out, and an alert that covers held moves (Failure Modes); the hold is stated beside the limit, and the tool for planned work excepts a move off a slow partner, since its one-hour rule would have forbidden the way out (Count Takeover). R4-2: marked assumed (Failure Modes). For length, wording only was tightened in Overview, Shared Count, Count Takeover, Rule Delivery and Alternatives Considered; that each machine hosts its partner's standby and watcher is now said by the Count Takeover diagram and the Overview alone. Evidence follows. Conflicts with a requirement: none.
 - editorial: adopted
+- diagram: embedded (Mermaid, from diagrams/architecture.md), 1,495 of 1,500 words
 
 ## Objection responses
 

@@ -67,7 +67,43 @@ All assumed.
 
 This RFC adds a limiter to each gateway server. It asks one in-memory count per client and, after 20 ms, uses its own. A second failure can let a client over its limit (NFR5); a rule whose fault shows late can crash every server until undone; NFR2 and EC1 rest on unmeasured times.
 
-*Diagram: clients; gateway servers, limiter inside; 24 count machines, paired across zones, each with its partner's standby and watcher; rules service, Postgres; rules through count machines.*
+Each client has one count machine:
+
+```mermaid
+flowchart TB
+  clients([Clients]):::external
+  operators([Operators]):::external
+
+  subgraph region [Region, three zones]
+    gateway("Gateway servers ×100,<br/>limiter library inside")
+    rules("Rules service<br/>checks every edit,<br/>tries each set on<br/>a few servers first")
+    subgraph counts [24 count machines]
+      ma[("Machine A, zone 1<br/>A's primary, Valkey<br/>B's standby and watcher")]:::store
+      more[("11 more<br/>pairs")]:::store
+      mb[("Machine B, zone 2<br/>B's primary, Valkey<br/>A's standby and watcher")]:::store
+    end
+    pg[("Postgres<br/>rules, every edit")]:::store
+  end
+
+  clients ==>|requests| gateway
+  gateway ==>|asks for A's clients,<br/>rules? every 5 s| ma
+  gateway ~~~ more
+  gateway ==>|asks for B's clients,<br/>rules? every 5 s| mb
+  operators -->|rule edits| rules
+  rules -.->|rule sets,<br/>every 5 s| ma
+  rules -.->|rule sets,<br/>every 5 s| mb
+  rules -->|saves| pg
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+  style counts fill:#f8fafc,stroke:#94a3b8,color:#475569
+```
+
+- Blue: servers; green: stores; gray: outside.
+- Thick: request path; dashed: rule sets.
+- Shown: one pair of twelve.
 
 Deep dives: the Gateway Check, which floods could switch off; the Shared Count, which could refuse good clients.
 
