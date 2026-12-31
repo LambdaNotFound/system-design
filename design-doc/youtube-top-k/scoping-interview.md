@@ -515,3 +515,32 @@ Answer: in the staff engineer's words, below. (12/31/26)
 > **Sign-off.** With these rows and the four replacements made unchanged, I sign, as the staff engineer deciding on the user's delegation; the user has not read it. If the last reader finds a clash that lets a wrong list out, bring it back. Wording alone shouldn't hold it.
 >
 > My doubts are the same: the senders' duty in LLD2, 150 million videos an hour, and the 40%.
+
+### Last points and sign-off, C20 to C23
+Question: Four points from the second and last final check, each with a recommendation: what "sent everything" means and how fast the judge is (C20), a silent sender's share that fades (C21), refused and dropped views on no list's figure (C22), 30 days against 720 full hours (C23); five known limits; then the sign-off, and the three assumptions that matter most if wrong.
+Asked: 12/31/26
+Answer: in the staff engineer's words, below. (12/31/26)
+
+> **C20** Yes. The judge decides within 5 seconds of the start. An undecided view passes as approved, since a ruling can take it back. Otherwise one slow verdict per sender makes every sender late.
+>
+> **C21** Yes, but not the 24 hours: a sender cut off yet still running holds fresh views after that. It stays silent until caught up or retired by an operator. Cost: someone must retire dead servers.
+>
+> **C22** (a), more simply: a sender with a fast clock counts as silent, since its "up to" is worthless too. An alarm alone would let a list lacking a zone say 0%.
+>
+> **C23** Yes, 31 days. The oldest disputable list reaches 35 days and about an hour back, so stored views, and rulings by the minutes they cover, are kept **36** days (43 TB). FR4's 40 still fits.
+>
+> **Known limits:** agreed, but a wrong list stays up until the next one after the *correction*, not the alarm. What you leave to the design is fine.
+>
+> | ID | Requirement |
+> | --- | --- |
+> | FR3 | The judge can take back a number of views of one video in each of some minutes, in one ruling that applies whole, and once however often it is sent, to every list with a later cutoff that covers those minutes, and is refused whole if any of them is more than 31 days old (assumed). |
+> | NFR3 | **Never silently incomplete.** As an exception to FR1, a list is skipped if, at its cutoff, silent senders carry more than 40% of all recent views, or late ones, who are not silent but had not said that all their views started up to the last full minute were saved here, more than 1%, though the 30 days' list tries again at each minute's cutoff until the next hour. A sender is silent once it has said nothing for 2 minutes while views could be saved, and stays so, at the share it had when last heard, until it has caught up or an operator has retired it. Any other list comes out once everything saved before its cutoff is counted, unless a newer one is out, and says what share the late and the silent carry (assumed). |
+> | EC3 | A view comes from a server whose clock is more than a minute ahead: it is refused for good and counted as dropped, with an alarm, and its sender counts as silent under NFR3 until the clock is right (assumed). |
+> | LLD2 | Views come from the YouTube design's play starts, each with its own ID, a video ID and the server's start time, and only once an existing judge has approved them, which it does within 5 seconds of the start or lets them pass; the senders are the servers that pass them on, each keeps a view until we answer, for up to 24 hours, and says every few seconds, also when it has nothing to send, up to what start time every view it will ever pass on has been saved here, and no zone's senders carry more than 40% of views; the judge may later take views back by video and minute, and another service says which videos are public (assumed). |
+>
+> **What matters most if wrong**
+> 1. **The senders' "all saved up to here" (LLD2).** Without it, a list missing views looks complete, and NFR3 covers only our own counting.
+> 2. **The judge's 5 seconds, or letting views pass.** If it's slower, senders are late at every cutoff and no list comes out until the cutoff moves, and NFR2 with it.
+> 3. **150 million videos an hour.** At 400 million, the 30 days' counts grow from 1.3 to 3.5 TB: more machines, same design.
+>
+> **Signed**, with these four rows pasted unchanged, as the staff engineer on the user's delegation; the user has not read it.

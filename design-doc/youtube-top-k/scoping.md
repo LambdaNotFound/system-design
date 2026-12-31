@@ -10,6 +10,7 @@ Decomposed: 12/31/26
 Reader test: 12/31/26
 Swept: 12/31/26
 Humanized: 12/31/26
+Final check: 12/31/26, capped after two runs
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 12/31/26: "Use another subagent to design YouTube top K". The setup is that of 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -46,6 +47,16 @@ Left to the design, by the answer that says so:
 - keeping about 2,000 videos behind each list, so that hidden ones leave no hole (2.9)
 - what happens to rulings beyond NFR1's rate (3.7)
 - a stuck part of the counting pages someone (2.5)
+- stored views, and rulings by the minutes they cover, are kept 36 days (C23)
+- ties are ordered by the ID as a number; a video nobody has said is public isn't listed; a list's age counts from its window's end; how long "recent" is; new and retired senders; a correction sets the recounted value (final check)
+
+Known limits, accepted by the staff engineer at the final check:
+
+- a ruling on views that were dropped takes real ones away instead
+- a wrong published list stays up until the next one after the correction
+- a server that dies takes its unsent views along
+- a clock that runs slow isn't caught
+- an error already in a given or saved total isn't found
 
 ## Evidence
 
@@ -122,6 +133,10 @@ This environment's network blocks many hosts. The persona read [2], [3], [4] and
 | C17 | NFR4, NFR3 | A lost zone's senders carry over 40% | NFR3 wins; or assume they don't | both | 12/31/26 |
 | C18 | EC4, FR1, EC5, LLD4 | Three things make a list short, one was named | for whatever reason; or named | the three named | 12/31/26 |
 | C19 | FR5 | A correction: a total, or the minutes that were wrong |  | the minutes or hours, and "ever" with them, or "ever" alone | 12/31/26 |
+| C20 | NFR3, LLD2 | "Sent everything" may leave views in flight, or not yet judged, out |  | everything started up to then is saved here; the judge takes 5 seconds or lets it pass | 12/31/26 |
+| C21 | NFR3 | A silent sender's share of recent views fades while its old views are missing | for 24 hours; until caught up | it keeps its last share until it has caught up or is retired | 12/31/26 |
+| C22 | NFR3, EC3 | Views refused for a fast clock are on no list's figure | on the figure; the alarm is enough | a sender with a fast clock counts as silent | 12/31/26 |
+| C23 | FR3, FR1 | A ruling is refused after 30 days, the list covers 720 full hours |  | 31 days; views and rulings kept 36 days, 43 TB | 12/31/26 |
 
 ## Humanizer
 
