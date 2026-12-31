@@ -58,3 +58,15 @@ Made by the staff engineer, on the user's delegation, during the design loop and
 | EC1 | Comments on any one broadcast at a time jump to 80,000 a second for 30 seconds: all are confirmed, 99% within 2 seconds, and friends' may be left out, as exceptions to NFR2 and FR2, while only the excess over that load, or over NFR1's for that broadcast once the 30 seconds end, may be refused, at once, and losing a machine or a zone during the burst may hold up its shared comments and confirmations for up to 15 seconds, or 30 for a zone, as an exception to NFR4 and to those 2 seconds (assumed). |
 
 Why: by the design's own sum, on store speeds nobody has measured, a flood's shared comments are back 10.3 to 10.8 seconds after a store machine is lost at the longest stall, past NFR4's 10, and confirmations stall with them, past this row's 2; 15 seconds leaves room for the measurement. The cost: a rare outage in a burst may hold that broadcast's comments 5 seconds longer.
+
+## Amendment 12/31/26, second
+
+Made by the staff engineer, on the user's delegation, during the design loop and before any approval; the user has not read it.
+
+**EC1.** It now reads, in place of the first amendment's row:
+
+| ID | Edge case |
+| --- | --- |
+| EC1 | Comments on any one broadcast at a time jump to 80,000 a second for 30 seconds: all are confirmed, 99% within 2 seconds, and friends' may be left out, as exceptions to NFR2 and FR2, while only the excess over that load, or over NFR1's for that broadcast once the 30 seconds end, may be refused, at once, and losing a machine or a zone during the burst may hold up its shared comments and confirmations for up to 20 seconds, or 45 for a zone, as an exception to NFR4 and to those 2 seconds (assumed). |
+
+Why: at the capacity the store is sized for, 384,000 rows a second with a zone gone, the design's own model gives 39 seconds for a zone, past the 30 of the first amendment, and 14.6 for a machine, which left almost nothing of the 15 on store speeds nobody has measured. Holding 30 would take about 108 store machines instead of 72, for one broadcast in a double fault. The cost: that one broadcast may stay frozen longer.
