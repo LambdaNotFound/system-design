@@ -208,3 +208,31 @@ Residual risks:
 Unaddressed: R5-1, R5-2.
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+12/31/26 · design-doc/job-scheduler/design.md
+
+Summary: The corrections keep the approved meaning, and both open objections are resolved.
+Failure Modes now says how late each accepted miss makes work, that no end of the waves was seen, and how an operator ends them.
+Every sentence that was cut is still said by a requirement row, the Overview or the allocator's drawing, with one exception.
+Why a zone loss stops every partition is now only in Evidence, which the exported RFC leaves out; the claim itself stands.
+
+Objections: none.
+
+Closed: R5-1, R5-2, both resolved.
+
+Spot-checks:
+
+- Refusals end 17 minutes after share is moved, and not for about an hour after a cut alone | my round 5 outputs | held, 1,008 s, one seed
+- 1.4 s, 12 s and 2.3 s late, two hours | author's outputs and Evidence | held
+- A cut comes first, then the raise | API, `409` past 99% | held
+- Overview: sleeps two minutes, starts three | NFR4 | held
+- Overload | the approved text | held, word for word
+- Retry gaps, order of stuck runs, missed times | EC1, EC3, EC5 | held; only the first gap of 1 s is gone, a setting
+- Diagrams | the approved text | held, unchanged
+- Contract | both scripts, counts (1,500 and 300) | held, no errors
+
+Round 5's residual risks stand.
+
+Verdict: approve
