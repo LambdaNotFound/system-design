@@ -102,3 +102,38 @@ Spot-checks:
 - Estimates and Appendix arithmetic | recomputed | held
 
 Verdict: revise
+
+## Round 4
+
+12/31/26 · design-doc/rate-limiter/design.md
+
+Summary: Nothing blocks. Round 3's four objections are answered: the machine count now rests on an estimate that says it is unmeasured, counts no longer bounce between slow partners, and the cost of losing a second zone is stated. One gap comes from the new limit on moves: the RFC doesn't say what clients get while a slow partner is held in place.
+
+Derivation, carried unchanged; no amendment since round 3:
+
+- A bucket charged only by passes; refusals only on proof (FR1).
+- One shard checks all rules; asks are bounded per client (EC1).
+- Takeover inside 10 s (EC2); good rules outlive their store (EC3).
+- A wait covers every rule the request matches (FR5).
+- Planned work empties counts one machine at a time, at most hourly for any client (EC2).
+
+Objections:
+
+- R4-1 | should-fix | EC2, NFR2, from R3-2's fix: a partner that also turns slow keeps its clients for the rest of the hour, late or counted by each server alone. Only Evidence, which isn't published, says so. | State the effect, the way out, and that the alert reports a held move.
+- R4-2 | nit | "About 10 minutes after the first zone returns" rests on two moves of five minutes each, started at once. Evidence calls that assumed; the RFC states it as fact. | Mark it assumed.
+
+Closed: R3-1, R3-2, R3-3, R3-4 resolved.
+
+Spot-checks:
+
+- Scripts, length, requirement rows, diagrams | run and viewed | held
+- 5.7 µs for an executed five-command script | Redis issue 10981 | held
+- 11 µs a message; `SCRIPT LOAD` runs nothing | Valkey benchmark and command pages | held
+- Machines at 20, 25, 30 and 40 µs | recomputed: 24, 34, 48, 93 | held
+- Slowness moves counts once an hour | own simulation: 1,420 moves in two hours without the limit, 2 with it | held
+- A single slow, stalling or dead machine moves as before | same, also after planned work | held
+- Zone moves at 2%, one machine at 12%; NFR2 breaks from 1.4% both ways | own simulation | held
+- One move home from each zone restores 13 votes | every order counted: 2, 11, 11 | held
+- Majority votes; forced takeover | Valkey specification and command page | held
+
+Verdict: revise
