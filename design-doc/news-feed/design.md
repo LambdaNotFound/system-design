@@ -65,7 +65,39 @@ Loads are assumed (NFR1).
 
 This RFC defines a feed gathered on every page load, never stored: a database holds posts and author lists, and each feed server 30 days of post times in memory. Page speed (NFR1) and EC4's commit times are untested.
 
-*Diagram: three zones; write servers to CockroachDB and every cache; feed servers polling it; page servers to all three.*
+A page gathers from three places:
+
+```mermaid
+flowchart TB
+  apps(["Apps"]):::external
+
+  subgraph region [Three zones]
+    pages("Page servers ×60<br/>20 in every zone")
+    writes("Write servers<br/>in every zone")
+    feeds("Feed servers ×12<br/>4 in every zone<br/>30 days of all post<br/>times in memory")
+    cache[("Memcached ×78<br/>26 in every zone<br/>3 days of texts")]:::store
+    db[("CockroachDB ×150<br/>posts, author lists<br/>a copy in every zone")]:::truth
+  end
+
+  apps -->|GET /feed| pages
+  apps -->|"posts, deletes,<br/>friends, follows"| writes
+  pages -->|"20 newest<br/>post IDs"| feeds
+  pages -->|"author list,<br/>own changes"| db
+  pages -->|"texts,<br/>delete marks"| cache
+  writes -->|"texts, delete<br/>marks"| cache
+  writes ==>|every change| db
+  feeds -.->|"poll changes,<br/>every second"| db
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef truth fill:#dcfce7,stroke:#16a34a,stroke-width:3px,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** servers; **green:** stores; **gray:** callers.
+- **Thick:** the database and its writes; **dashed:** polling.
+- Boxes span all zones; texts and marks reach every zone's cache.
 
 Deep dives: Post Index (speed), Page Load (correctness).
 
@@ -415,6 +447,7 @@ Metrics that track:
 - R2: R2-1, with P49 and P50: page servers share one database answer a post for 5 seconds, "deleting" ends after a minute, and a page without an answer fails (Page Load and its diagram, Publishing's diagram). R2-2, with P52: a cache that doesn't answer is skipped, and the index covers it (Page Load, Publishing's diagram); missed marks together with an old `applied` are urgent (metrics). R2-3, with P51: the 5 seconds count from asking (Page Load and its diagram). P53 is left: EC3 excuses the old bound, and three servers alone would run at 103%. P54 to P59 ask for no edit. The memcached rate's source is quoted as it reads (Evidence). For length, with no change of meaning: the rival's arithmetic moved from Estimates to the Appendix; how the two rows meet in Publishing is said in fewer words; that the cursor counts dropped posts is now in Page Load's diagram alone; that balancers keep every server when all fail, the size of Task 2's lists, the 290 nodes and the 65 nodes a year are in Evidence alone; Overview, Post Index, Failure Modes, Open Questions 1 and 4, Task 2 and the Appendix lost words. No requirement breaks, and no confirmed choice changes: the API, the data model and the order of steps stand, and the new text states how long a mark and an answer are kept.
 - R3: R3-1: a delete for a Page now stamps the row of the person who made it, `page_deleted_at`, and while the index may lack that delete, step 4 asks the database which of the page's posts by Pages are deleted (API, Data model, Publishing's diagram, Page Load and its diagram, Evidence). R3-2, with D5's figure: an unmarked delete is gone in under 10 seconds, 9.5 by the full sum (Page Load, Evidence). The same half second of clocks makes new posts 7.5 seconds, and 28 through a failover instead of 27 (Failure Modes, Evidence). For length, with no change of meaning: the 62,000 pages a second, the 7 seconds' count from asking (also in Page Load's diagram), "twice what storage needs", the rival's index of Pages and where Open Question 2's assumption comes from are now in Evidence alone or in a diagram; Background, Data model, Post Index, Paging and Open Question 1 lost words. No requirement breaks. changes confirmed: R3-1
 - editorial: adopted with corrections: R4-1, in Page Load's Deletes: the last sentence says that deleting even an already deleted post stamps the person's row, and "for a Page too" became "even a Page's" for length. R4-2, in Page Load's first diagram, step 4: "(no answer: 503)" added to the answer about Pages' posts; and in Unfinished deletes: the last sentence, "Without an answer, the page fails", cut, since steps 4 and 6 both say it. The audited wording changes nothing in meaning. 1,485 words, Appendix 299.
+- diagram: embedded (Mermaid, from diagrams/architecture.md). 1,500 words, Appendix 299.
 
 ## Objection responses
 
