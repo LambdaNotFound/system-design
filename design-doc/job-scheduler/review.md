@@ -159,3 +159,52 @@ Spot-checks:
 - Contract | both scripts, counts, drawings | held
 
 Verdict: revise
+
+## Round 5
+
+12/31/26 · design-doc/job-scheduler/design.md
+
+Summary: Round 4's objections are closed, and I approve with risks.
+One fenced commit per change still holds, so a crash strands nothing and a paused machine can't fork a history.
+The new charge for a start works: a team within its share keeps its starts.
+Two accepted misses of NFR4 and NFR5 remain after a zone loss.
+Failure Modes doesn't say how bad the second is, or how to end it.
+
+Derivation, as before but for the amended EC5:
+
+- One atomic write holds history, state, timers, message names and new work (FR2).
+- One owner per partition, epoch checked at commit (NFR3).
+- Hundreds of movable partitions, group commit (NFR1).
+- Ready work queues by team; shares count changes recorded (NFR5).
+- Hand-outs are recorded first (FR3).
+- Starts held after a loss are paced, and a schedule keeps only its latest (amendments).
+
+Objections:
+
+- R5-1 | should-fix | Failure Modes omits checkpoint 14's wording: waves outlast two hours, with work 12 s late. A team at 80% is late too, and cutting the flooder's share, the ruling's way out, isn't enough. | Both misses' lateness, no end seen, and a way out that works.
+- R5-2 | nit | The Overview puts sleeps at three minutes; NFR4 and Sleeps say two minutes late. | One figure.
+
+For R5-1 I reran the author's model, one seed, 10-minute sleeps: with the flooder cut to 5%, refusals went on for an hour; giving the late team 10 points ended them in 17 minutes.
+
+Closed: R4-1 to R4-4, all resolved.
+
+Spot-checks:
+
+- A team within its share loses no start | my model, 14 mixes, 0.1 to 20% shares | held, 0.02% at worst
+- No work over 130 ms late without a flood | author's outputs, 56 runs | held
+- Waves outlast two hours; 11.7 s late | author's outputs | held
+- 88,000 starts left at 3 minutes; 1,410 ms late | author's outputs | held
+- Every partition stops in a zone loss | Replication Layer | held
+- 43 changes, 690,000 rows/s, 78 nodes, 51 machines, 114 TB | recomputed | held
+- NFR4, NFR5, EC5 rows | amendments | held, verbatim
+- Contract | both scripts, counts (1,500 and 300), drawings | held
+
+Residual risks:
+
+- Known misses of NFR4 and NFR5 | a zone loss beside a million sleeps or an endless flood
+- Fairness is modelled on one machine | Task 2's drill
+- The store's recovery, commit time and 312 nodes are assumed | Task 2's drill, or growth
+
+Unaddressed: R5-1, R5-2.
+
+Verdict: approve-with-risks
