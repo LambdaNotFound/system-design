@@ -106,3 +106,45 @@ Spot-checks:
 Closed: R2-1, R2-2, R2-3, resolved.
 
 Verdict: revise
+
+## Round 4
+
+12/31/26 · design: `design-doc/whatsapp/design.md`
+
+Summary: The four round 3 objections are closed, and nothing blocking or should-fix is left. A restored app no longer hands a delivered message to a number's new owner. A push waiting in line survives its server and its leader. The login rate is now an open question with its consequences. Through a lost answer, leader, connection or datacenter, a message keeps its place, shows once and gets no false tick. Four assumptions need measuring.
+
+Derivation, carried from round 3 unchanged:
+
+- One owner per chat orders messages and member changes, in two datacenters before the tick (NFR1, NFR3, EC4), and remembers identities 30 days (EC1).
+- Copies go after a readable save; ticks repeat (FR5); an undecryptable copy waits for the sender's app (EC3).
+- One fault heals within 30 s, longer past 45M devices; a lost internet side is a lost datacenter.
+- A restored app stays silent on old messages unless it can prove the phone is unchanged.
+
+Objections:
+
+- R4-1 | nit | Revised in R3: "its messages held" doesn't say by whom. If by the server, they count as delivered, and after 10 s the app changes servers, losing its place. | Say the app holds them.
+- R4-2 | nit | Revised in R3: a restored app ignores asks for messages its backup held unsent, even when the asker's phone key is already in that backup, proving the phone unchanged (EC3). | Let that key count, or state the wider loss as chosen.
+
+Spot-checks:
+
+- R3-1 | `p32.py`; `protocol.py`, 1,500 seeds without the rule | held; 3 fail without it
+- R3-2 | `push_line.py` | held: none forgotten, slowest 244 s
+- R3-3 | `rate.py`, recomputed | held
+- R3-4; 1,940 servers; 7.8 GB; 25.3 rows | recomputed | held
+- Protocol | `protocol.py`, 6,000 new seeds | held; one trips the model's own check, wrongly: a phone replaced before confirming its save leaves nobody to report it
+- Earlier closures | `restored_id.py`, `restored_ask.py`, `directed_p8.py`, `perframe.py`, `slow.py` | held
+- Kafka's discarding; Messenger's queue; RocksDB's periodic rewrite | their pages, header | held
+- Rows, both scripts, 1,485 words, Appendix 300 | run | held
+
+Closed: R3-1 to R3-4, resolved.
+
+Residual risks:
+
+- Logins run over 6% below 3,158/s a server (Open Question 5): a 45M-device fault misses 30 s.
+- A third of the leaders take over 30 s to replace (Open Question 2): NFR5 fails.
+- A partition server writes under 280,000 rows/s (Open Question 1): 2,400 can't carry a spike.
+- Messages average over 3.3 copies (Open Question 4): EC5's backlog outlasts 10 minutes.
+
+Unaddressed: R4-1, R4-2.
+
+Verdict: approve-with-risks
