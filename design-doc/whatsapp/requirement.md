@@ -71,3 +71,13 @@ NFR2: When one fault cuts off more than 45 million devices, but no whole datacen
 EC3: EC3 also covers a copy that the service delivered unchanged but a device can't decrypt, even one the sender's app knew: the app encrypts it again when next online or, once 30 days pass, never. Until that device can read it, no tick counts that device.
 
 Why: NFR2, because no login capacity covers every such fault, and twice as much would stand idle for this one. EC3, because a service that can't read messages (NFR4) can't encrypt one again; only an app of the sender's can.
+
+## Amendment 12/31/26, fourth
+
+Made by the persona, at the user's request, during the design loop and before any approval. The user has not reviewed it.
+
+No row's words change. This is how EC3 reads:
+
+EC3: An app restored from a backup counts as never coming online for the messages in that backup, unless it can verify that the member still has the phone they had when the message was accepted. The sender's other devices still answer. Otherwise that member may never get it.
+
+Why: a restored app may have lost the tick that says the message was delivered. If it stays silent, a message is missing and the sender can send it again. If it answers wrongly, a delivered message goes to whoever holds the number now.
