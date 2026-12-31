@@ -146,3 +146,45 @@ Spot-checks:
 - EC1 as amended, other rows verbatim, 1,499 words, both scripts | run | held
 
 Verdict: revise
+
+## Round 5
+
+12/31/26 · design-doc/facebook-live-comments/design.md
+
+Summary: Both round 4 objections are closed, and the design is approved. Posts returning after a dead server now wait instead of being refused, and every recovery figure uses the smaller store's capacity: about 17 seconds for a machine and 40 for a zone, inside EC1's 20 and 45. These times rest on store speeds nobody has measured, and the zone figure has little to spare.
+
+Derivation (carried forward; the last line changed by EC1's second amendment):
+
+- Confirmed means a two-zone write; a flood must spread over partitions, yet keep FR4's order.
+- One picker per broadcast records its picks, so failover changes nothing.
+- Fan-out is one stream per gateway; friends route by the author's list.
+- A phone's freshness must prove the whole chain to the store (EC2).
+- A lost zone's viewers must bring their block lists with them.
+- A flood that loses a machine or zone must clear its backlog within 20 or 45 seconds, refusing nothing it caused.
+
+Closed: R4-1, R4-2, both resolved.
+
+Objections:
+
+R5-1 | nit | Only resends count toward "30 posts in its author's last minute", so a changed phone lands 30 resends plus 30 new ones: 60 in one minute, not the 30 `loop.md` D7 accepted and Evidence claims. | Hold new posts to the same count, or state 60.
+
+Spot-checks:
+
+- Back in 17 s after a comment server's loss | author's model, two new seeds: 16.1 | held
+- 12 s for picks after a store machine's loss | same, 11.8 to 12.4 | held
+- 40 s after a zone's loss | same, 38.5 to 40.4; own ideal sum 32 | held, assumed speeds
+- Repeats of waiting posts use up a gateway's 500/s | model's code | held
+- No new post within EC1's load meets `BUSY` | recomputed, 133 and 200 against 500; 0 in 8 runs | held
+- A store 12% slower breaks EC1 | author's saved run: 45.1 to 45.4 | held
+- No more than FR1's rate over a minute | the diagram's rules replayed: 60 | failed, R5-1
+- EC1 as amended, other rows verbatim, 1,500 words, both scripts | run | held
+
+Residual risks:
+
+- Store over 11% slower than 250 rows a vCPU with a zone gone | Task 3 measures under 340,000 rows/s: EC1's 45 s breaks.
+- Batches or rounds slower than 100 ms at 10,000/s | Task 1 measures a 99th percentile over 500 ms: the biggest broadcast misses NFR2.
+- Claiming and loading well past 2 s | Task 3 measures over 10 s to live screens: NFR4 breaks.
+
+Unaddressed: R5-1.
+
+Verdict: approve-with-risks
