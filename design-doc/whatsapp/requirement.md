@@ -49,3 +49,13 @@ No row's words change. This is how NFR2 reads:
 NFR2's "all within 30 seconds" holds through any one fault, whether a connection dies or something fails inside the service, however long that lasts. A separate, later fault on the same copy, tick or push restarts the 30 seconds. FR3, EC2 and EC4 inherit this. Only the 30 seconds loosen; a lost datacenter stays under NFR5.
 
 Why: a copy lost, handed over again after a reconnect and lost once more takes up to about 51 s. No timer meets "all within 30 seconds" through any number of losses in a row, and a shorter one would cut off phones on slow networks.
+
+## Amendment 12/31/26, second
+
+Made by the persona, at the user's request, during the design loop and before any approval. The user has not reviewed it.
+
+No row's words change. This is how NFR5 reads:
+
+NFR5's "lost or cut off" also covers a datacenter whose devices can no longer reach it over the internet, while the other datacenters still can. The devices it held then have NFR5's 5 minutes; everyone else keeps the 30 seconds. NFR4's deadlines stay: that datacenter can still delete.
+
+Why: its devices lose the same thing as in a lost datacenter, and moving 317 million of them in 30 seconds needs about 10.6 million logins a second, when the two left can spare 1.5 million.
