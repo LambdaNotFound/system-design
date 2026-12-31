@@ -12,7 +12,7 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 
 | Round | Theme | State |
 | --- | --- | --- |
-| 1 | Problem and core behavior: posting, what a viewer sees when it's quiet and when it's busy, joining late, paging back, removing, the boundary | |
+| 1 | Problem and core behavior: posting, what a viewer sees when it's quiet and when it's busy, joining late, paging back, removing, the boundary | done |
 | 2 | Scale, failure and correctness: the big broadcast, the burst, removals, losing a machine or a zone, blocks | |
 | 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
 

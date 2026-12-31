@@ -142,3 +142,104 @@ The dump that came with it, in the persona's words:
 > **Storage is dull.** 40,000 a second × 300 bytes = 12 MB/s at peak. The hot key is the issue, not the volume.
 >
 > **What I doubt most:** the 10,000 rate, the 3 readable a second, and the friend clustering factor of 10. If clustering is 100, the lane carries 800,000 a second: still fine. If the comment rate is really 1,000, most of this survives, but the hot-key work is overbuilt.
+
+## Round 1 of 3: Problem and core behavior
+
+> Restatement: right, with one addition. "For good" includes phones that were offline when the comment was removed.
+
+### 1.1
+Question: What is out besides your frame's list (reactions and counts, replies, mentions, pinning, editing, language, video delay and replay, notifications, translation, paid comments, co-hosts, the ranking model, the classifier, rate-limiter internals, private audiences, the loss of the region)?
+Default: that list, plus pictures and stickers, searching comments, exporting them, and showing who is watching.
+Asked: 12/31/26
+Answer: "Yes to your additions. Also out: new comments after the broadcast ends (that is the ordinary comment system, though paging back stays), turning comments off, and followers-only commenting." (12/31/26)
+
+### 1.2
+Question: Posting: who may, when, how long, and what does the commenter see and know?
+Default: any signed-in viewer of a broadcast that is live, at most 500 characters and one every 2 seconds; their own comment shows at once and is marked failed if it's refused; a resend is one comment. On a busy broadcast, are they told that few others will see it?
+Asked: 12/31/26
+Answer: "Default. A resend is recognised by an ID from the app, so the same words typed twice are two comments. No message per comment that few will see it: that punishes the writer. Instead, whenever something is being left out, everyone sees a "showing some comments" label." (12/31/26)
+
+### 1.3
+Question: When is a broadcast quiet, and what is the promise then?
+Default: at most 3 comments a second: every connected viewer gets every comment, in the same order. Measured over how long, and does a small burst (ten relatives at once) still show everything, a little late?
+Asked: 12/31/26
+Answer: "Measure it over 10 seconds. If no more than 30 comments arrive in any 10 seconds, every connected viewer gets all of them, in one order, except blocked ones. Ten relatives at once all show, and on time: delivery stays within 2 seconds, and the phone may pace the scrolling." (12/31/26)
+
+### 1.4
+Question: On a busy broadcast, which comments are favoured, and which are certain to arrive?
+Default: the broadcaster's always; a friend's nearly always; the rest by the given score, about 3 a second in all. How many friends' comments may one viewer get when 50 of them watch together?
+Asked: 12/31/26
+Answer: "Correction: the friends' lane sits on top of the 3 a second, not inside it, or friends would hollow out a selection everyone shares." (12/31/26)
+
+> - **Shared:** up to 30 per 10 seconds, the broadcaster's first, then by score.
+> - **Friends:** up to 10 more per 10 seconds, by score. With 50 friends watching, the rest are found by paging back.
+> - **"Nearly always":** 99% of friends' comments within that cap.
+>
+> The cost is up to 4 a second on screen, at the edge of readable (guess).
+
+### 1.5
+Question: Blocks: which way do they work, and from when?
+Default: neither person sees the other's comments, live or on paging back; a block made while watching takes effect at once for new comments and at the next load for old ones. Does a block or an unfriending made elsewhere have to reach a viewer who is already watching?
+Asked: 12/31/26
+Answer: "Yes, it must reach them. I called showing a blocked person's comment fatal, so a block by either side, made anywhere, stops new comments within 10 seconds. Old ones go at the next load. The cost is following block changes for 20 million connected viewers." (12/31/26)
+
+### 1.6
+Question: Joining late and coming back after a gap.
+Default: the last 50 comments the viewer could have been shown, then live; after a gap a quiet broadcast fills it and a busy one jumps to now.
+Asked: 12/31/26
+Answer: "Correction: 100, not 50, and one rule for joining and returning: the last 100 comments of the shared selection, then live. At the quiet limit of 3 a second that covers 33 seconds, enough for the 30 I allow for a zone loss; 50 would cover 17. After a longer gap, a "load earlier" marker leads to paging back, so nothing is silently missing. This replaces my "quiet fills, busy jumps". The cost is about 30 KB per join (100 × 300 bytes)." (12/31/26)
+
+### 1.7
+Question: Paging back.
+Default: every comment that isn't removed or blocked, newest first, while live and for as long as the video is kept; the order never changes. On a match with 50 million comments, is a plain list by time enough?
+Asked: 12/31/26
+Answer: "Not enough. Keep the list by time, but let people jump to any moment of the broadcast: at 50 a page, 50 million comments is a million pages. No search, and no "top comments"." (12/31/26)
+
+### 1.8
+Question: Removing: who, what disappears, and can it be undone?
+Default: its author, the broadcaster or moderation; it vanishes from screens without a trace, is kept for moderators, and isn't undone. Is a comment removed because of the person (a ban by the platform) one removal, or all their comments at once?
+Asked: 12/31/26
+Answer: "Default, and it vanishes for its author too, without a notice. A removal names either one comment or one person on this broadcast. Naming a person removes everything they wrote there and is one action, not thousands: at one every 2 seconds, three hours allows 5,400. A platform-wide ban is moderation sending that for each broadcast." (12/31/26)
+
+### 1.9
+Question: Barring someone from a broadcast.
+Default: the broadcaster can bar a viewer from commenting on this broadcast; earlier comments stay unless removed; the barred person is told.
+Asked: 12/31/26
+Answer: "Default, with the option to remove all their earlier comments in the same step. A comment confirmed before the bar stays unless that is chosen. A bar lasts for this broadcast only." (12/31/26)
+
+### 1.10
+Question: What does the broadcaster see: the same as viewers, or their own selection to moderate from?
+Default: the same as viewers.
+Asked: 12/31/26
+Answer: "Same view, with remove and bar on each comment. On a busy broadcast, what viewers see is what most needs removing. The cost is that a broadcaster can't watch the full flow live, only page through it." (12/31/26)
+
+### 1.11
+Question: For each function you'd keep (at most five), name the check that proves it. No loads, latencies or outages here, those are round 2.
+Asked: 12/31/26
+Answer: "" (12/31/26)
+
+> 1. **Post:** send, lose the answer, resend. One comment exists, and its author saw it at once.
+> 2. **Watch:** at 30 per 10 seconds, all test viewers hold identical lists. Well above it, each holds the shared selection plus their friends' within the cap, and never a blocked person's.
+> 3. **Join or return:** the first screen equals the last 100 of the shared selection, with no repeat or hole where live begins.
+> 4. **Page back:** walking every page while comments arrive gives each unremoved, unblocked comment exactly once. A jump lands at the right moment.
+> 5. **Remove or bar:** deliver the removal before its comment, and to an offline phone. The comment shows nowhere afterwards, and the barred person's next comment is refused with the reason.
+
+### 1.12
+Question: How much of the choice on a busy broadcast is personal?
+Options: one shared selection plus a friends' lane, cheap, two viewers mostly see the same; a selection for each viewer, better comments, but its cost grows with comments times viewers; one shared selection only, simplest, friends are missed.
+Asked: 12/31/26
+Answer: "(a). (b) costs 80 billion checks a second and buys little: beyond friends, strangers' comments are interchangeable. (c) loses the one comment a viewer cares about. The cost of (a) is two paths to run, and no taste beyond friendship." (12/31/26)
+
+### 1.13
+Question: Is a comment checked before others see it, or shown first and removed if bad?
+Options: shown first, fast, but abuse is on screens for a while; checked first, costs the classifier's time inside the 2 seconds, and comments stop when it is down; checked first only on busy broadcasts, where one bad comment reaches millions.
+Asked: 12/31/26
+Answer: "My own, and a change from the frame, where the classifier only called removal. Post first, but on a busy broadcast a comment needs its score to enter the shared selection. With 10,000 to choose from, waiting for a score loses nothing. Quiet broadcasts and friends' comments show at once and are removed if bad." (12/31/26)
+
+> If scores stop coming, the shared selection goes on with unscored comments. The cost is abuse reaching millions until a person removes it. I accept that over silence for 8 million, but it's the answer here I'm least sure of.
+
+### 1.14
+Question: A broadcast that crosses the quiet limit back and forth.
+Options: switch late in both directions, some seconds of comments too fast to read; stay in selection once entered for the rest of the broadcast, simple, but a calm hour after one burst drops comments for no reason; no modes at all, one rule that shows everything until the budget is spent.
+Asked: 12/31/26
+Answer: "(c). 1.3's budget is the rule: show everything until 30 in 10 seconds is spent, then choose for what's left. With no modes there is nothing to flicker, so my flicker edge case goes. The cost is that near the limit viewers may miss one or two comments, which the label admits." (12/31/26)
