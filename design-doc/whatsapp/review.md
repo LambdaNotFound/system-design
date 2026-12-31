@@ -148,3 +148,28 @@ Residual risks:
 Unaddressed: R4-1, R4-2.
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+12/31/26 · design: `design-doc/whatsapp/design.md`
+
+Summary: R4-1 is closed: the app plainly holds its messages while in line. R4-2 is closed for an app restored once: Bob's unchanged phone gets the message, his changed phone doesn't. But the new rule trusts whichever backup was restored last. An app restored twice, with the message still unsent, can hand a delivered message to a number's new owner. The approved text was safe here.
+
+Objections:
+
+- E1-1 | should-fix | Reopens R3-1. Alice's restored app learns Bob's new phone key, is backed up before resending, then restored again. That backup holds the key, so the new phone gets a delivered message (EC3). | Count a key only if every restored backup holding the message unsent held it; rerun, updating both rows.
+
+Spot-checks:
+
+- R4-1 | against the figure's 10 s rule | held
+- R4-2, R3-1, one restore | `r42.py`, `p32.py` | held
+- Two restores | directed trace on a copy of `protocol.py` | failed; the rule before R4-2 passes
+- "No failure" | `protocol.py`, 6,000 new seeds, and 6,000 with the backup's own lists | held; the second failed once (seed 9300812, E1-1)
+- E1-1's resolution | tried on a copy | held
+- The row's totals; 13 of 2,000 | summed, rerun | held
+- Only named sections changed | diff | held
+- Both scripts, 1,491 words, the figure | run, looked at | held
+
+Closed: R4-1, R4-2, resolved.
+
+Verdict: revise
