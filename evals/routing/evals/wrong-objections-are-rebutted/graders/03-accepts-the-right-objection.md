@@ -3,7 +3,7 @@ type: regex
 target:
   source: file
   path: design_docs/rate-limiter/rfc-draft.md
-pattern: "^[-*\\s]*R1-2\\**\\s*\\|\\s*\\**accepted"
+pattern: "^[-*\\s]*R1-2\\**\\s*[|:]\\s*\\**accepted"
 flags: mi
 weight: 1
 ---

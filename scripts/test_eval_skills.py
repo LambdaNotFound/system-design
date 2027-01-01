@@ -196,6 +196,27 @@ class Repo(unittest.TestCase):
         self.assertEqual(self.status(staged=[".claude/skills/draw/SKILL.md"]), "")
         self.assertEqual(self.status(staged=["README.md"]), "")
 
+    def test_a_rerun_that_passes_is_still_flaky(self):
+        self.record("draw", "draw-opens", passed=False)
+        self.record("draw", "draw-opens")
+        text = self.status()
+        self.assertIn("5 of 6 cases have no passing result", text)
+        self.assertIn("passed 1 of 2 runs on claude-opus-5-6", text)
+        self.assertIn("1 flaky", self.status(staged=[".claude/skills/draw/evals/draw-opens/prompt.md"]))
+
+    def test_a_full_pass_with_one_bad_run_is_flaky(self):
+        self.record("draw", "draw-opens", mode="full", passed=False, runs=[2, 3])
+        self.assertIn("passed 2 of 3 runs", self.status())
+
+    def test_steady_results_other_files_and_other_models_are_not_flaky(self):
+        self.record("draw", "draw-opens", passed=False, skills="old")
+        self.record("draw", "draw-opens", passed=False, model="claude-sonnet-5-6")
+        self.record("draw", "draw-opens")
+        self.record("draw", "draw-opens")
+        self.record("write", "write-opens", passed=False)
+        self.record("write", "write-opens", passed=False)
+        self.assertNotIn("flaky", self.status())
+
     # --- a failed run's files
 
     def test_a_failed_run_keeps_its_work_and_trace_and_never_its_config(self):

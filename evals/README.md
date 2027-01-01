@@ -36,6 +36,8 @@ A name like `opus` moves when a new model ships, so the script asks the CLI whic
 
 **What a failure tells you.** Under each failure, `before:` says what the case did last time. `REGRESSED` means it passed, and only the skill has changed since: look at the skill first. `already failing` is not news. `with the same files` means the case gives both answers, so run it again before you trust either. The failed run's working folder and trace are in `evals/results/failed/`.
 
+**Flaky cases.** When one model has both passed and failed a case on the same files, `--status` lists it as flaky with its count (`passed 1 of 2 runs`), and so does the run that finds it. A later pass doesn't clear the mark: only a change to the skill, the case or its fixtures does. Read the kept run first. If the reply was right, fix the grader.
+
 A baseline runs without the skill, so an edit to the skill can't change it. `--full` measures it once per case, fixtures and model, and after that reuses the score from the ledger and prints the date it was measured. A baseline with an error in any run isn't reused.
 
 ## The flow
