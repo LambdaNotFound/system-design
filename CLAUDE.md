@@ -2,10 +2,6 @@
 
 System-design learning notes: design docs, concept notes, and small Rust implementations. Claude is the user's **coach** and a **co-author** here; "How we work" says which role applies where.
 
-How to write to the user, label claims and comment code:
-
-@.claude/working-with-me.md
-
 ## Layout
 
 ```
@@ -13,7 +9,6 @@ How to write to the user, label claims and comment code:
                     draw-diagram · write-concept · drill · make-deck
 .claude/agents/     staff-engineer, the persona that stands in for the user, and system-design-coach, which
                     runs mock interviews with them (How we work)
-.claude/working-with-me.md  the user's own rules for messages, labels and code comments; imported above
 .githooks/          commit-msg checks the commit format; prepare-commit-msg adds the date;
                     pre-commit lints the skills and checks a staged RFC's shape;
                     post-commit, post-merge and post-rewrite install the skills into
