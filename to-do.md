@@ -10,5 +10,6 @@ Settle in the trial, then change the persona to match:
 
 - Does it stop too often or too rarely? It stops only for what would cost the interview, allows one retry, and keeps the rest for the debrief.
 - Is it right that only the first answer is scored, and that the clock counts only the time spent answering?
+- Do the pattern questions work without giving the pattern away? The requirements section doesn't reach them, so this needs a redo of the deep dives.
 - Do dictation and a screenshot of the Excalidraw sketch work well enough?
 - Is the persona enough, or is a `/mock` skill with eval cases worth building?

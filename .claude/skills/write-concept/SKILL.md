@@ -14,9 +14,10 @@ The concept is in the skill's arguments (the `ARGUMENTS:` line) or the conversat
 
 **If this file was cut short.** A long session can be compacted, and that keeps only the start of this file. If you cannot see the "Hand it over" section at its end, read this file again from disk before you go on.
 
-## Supporting file
+## Supporting files
 
 - [note-spec.md](note-spec.md): the note's layout, what each section holds, how sources are marked, and the prose voice. Read it before you write or edit a note. If it is missing, stop and tell the user where it should be.
+- `${CLAUDE_SKILL_DIR}/scripts/check_note.py`: checks a note against the spec's mechanical rules. Run it before you hand a note over.
 
 ## Files
 
@@ -66,13 +67,19 @@ Delete the placeholder line that starts `_None yet` when the first note goes in.
 
 ## Check before you hand it over
 
-Read the note once more against the spec, and fix what fails:
+First run the script, from the repository's root:
 
-1. Every section is there, in order, and My notes holds only the placeholder.
+```sh
+python3 ${CLAUDE_SKILL_DIR}/scripts/check_note.py concepts/<slug>.md
+```
+
+It checks the sections, the source marks, the citations, the links, the dashes and the index line. Fix every error and run it again until there are none. Weigh each warning: tighten or split a long note, and cite a source the text never uses or drop it. Say which warnings you left, and why.
+
+Then read the note once more for what the script can't see, and fix what fails:
+
+1. My notes holds only the placeholder.
 2. Each Check-your-understanding question can be answered from the note's own sections, and none by copying one sentence out of them.
-3. Every entry under Sources ends with its mark, and every claim under In real systems cites an entry.
-4. Every relative link points to a file that exists.
-5. The index has exactly one line for the note.
+3. Each source you marked `Read` says what the text cites it for.
 
 ## Revising a note
 
@@ -81,6 +88,7 @@ Read the note once more against the spec, and fix what fails:
 - **`## My notes` is the user's.** From that heading down to the next `## ` heading, change nothing: not a character, not the whitespace. Make every change with `Edit` on the other sections. Never rewrite the whole file.
 - **The `Code:` line.** A bold `Code:` line under the title was added by `/implement-design`, and the note is the brief its crate was built from. Keep the line. When How it works or Trade-offs and variants changed, say that the crate may now differ from the note.
 - **A note that stops before `## Sources`** was cut off. Finish it from where it stops, keeping what is there, then add its index line if that is missing.
+- **Older faults stay.** The check script reads the whole note, so it can name faults from before this change. Fix what the change brought in. Report the rest, and leave them unless the user asks.
 - **The user said what to change:** research that change as above and edit only the sections it touches. A source you read now gets today's date. If What it is changed, bring the index line in step.
 - **The user named the note and no change:** say the note exists and what you found that it does not yet cover: a design that uses the concept and is missing from `Used in:`, sources still marked `From memory`, a missing section. Ask which of those to do. Write nothing until they answer.
 

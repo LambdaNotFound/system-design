@@ -57,6 +57,8 @@ Open connections bring costs that polling doesn't have:
 - **Slow clients fill memory.** The browser WebSocket interface can't tell the sender to slow down [7]. If only the newest value matters, as with a price, the server keeps one waiting message per client and overwrites it. Chat can't drop messages, so the server disconnects the client and lets it catch up from the log.
 - **Browser limits.** Over HTTP/1.1 a browser opens at most six SSE connections to a domain, counted across tabs. HTTP/2 raises that to about 100 streams [8].
 
+WebRTC is a fifth way: two clients send to each other directly, which suits calls and shared cursors. They still need a server to introduce them, and a relay where a network blocks the direct path [15].
+
 With more than one server, the client's connection is on one machine and the change happens on another. Three arrangements connect them:
 
 - **Publish-subscribe broker.** Each connection server subscribes to the topics its clients watch. It is the least to build, but Redis Pub/Sub, for one, forgets what a disconnected subscriber missed [9], so the log is still needed.
@@ -93,3 +95,4 @@ At ten times the viewers, the sending dominates. A topic with 1 million viewers 
 12. [Instant Messaging at LinkedIn](https://engineering.linkedin.com/blog/2016/10/instant-messaging-at-linkedin--scaling-to-hundreds-of-thousands-), LinkedIn, 2016. Read 12/31/26.
 13. [Streaming messages](https://platform.claude.com/docs/en/build-with-claude/streaming), Anthropic, undated. Read 12/31/26.
 14. *System Design Interview* vol. 1, ch. 12, "Design a Chat System". From memory.
+15. [Real-time Updates](https://www.hellointerview.com/learn/system-design/patterns/realtime-updates), Hello Interview, 2026. Read 12/31/26.

@@ -37,10 +37,10 @@ The order puts first what the designs here don't practise yet. The last column i
 | # | Problem | Level | What it should add |
 |---|---|---|---|
 | 1 | [FB Post Search](https://www.hellointerview.com/learn/system-design/problem-breakdowns/fb-post-search), requirements signed in [fb-post-search](fb-post-search/) | Hard | a hand-built search index, and far more writes than reads |
-| 2 | [Ad Click Aggregator](https://www.hellointerview.com/learn/system-design/problem-breakdowns/ad-click-aggregator) | Hard | stream processing |
+| 2 | [Ad Click Aggregator](https://www.hellointerview.com/learn/system-design/problem-breakdowns/ad-click-aggregator) | Hard | stream processing, and [totals](../concepts/rollups.md) that an invoice depends on |
 | 3 | [Web Crawler](https://www.hellointerview.com/learn/system-design/problem-breakdowns/web-crawler) | Hard | a large pipeline built on queues |
 | 4 | [Payment System](https://www.hellointerview.com/learn/system-design/problem-breakdowns/payment-system) | Hard | moving money once, and checking it against an outside provider |
-| 5 | [Metrics Monitoring](https://www.hellointerview.com/learn/system-design/problem-breakdowns/metrics-monitoring) | Hard | time-series storage and alerts |
+| 5 | [Metrics Monitoring](https://www.hellointerview.com/learn/system-design/problem-breakdowns/metrics-monitoring) | Hard | time-series storage, [totals](../concepts/rollups.md) where a small error is fine, and alerts |
 | 6 | [Dropbox](https://www.hellointerview.com/learn/system-design/problem-breakdowns/dropbox) | Easy | large files, and keeping devices in sync |
 | 7 | [Notification System](https://www.hellointerview.com/learn/system-design/problem-breakdowns/notification-system) | Medium | sending through several outside channels |
 | 8 | [Robinhood](https://www.hellointerview.com/learn/system-design/problem-breakdowns/robinhood) | Hard | live prices, and orders settled by an outside exchange |
@@ -49,10 +49,20 @@ The order puts first what the designs here don't practise yet. The last column i
 | 11 | [Tinder](https://www.hellointerview.com/learn/system-design/problem-breakdowns/tinder) | Medium | two people choosing each other at the same moment |
 | 12 | [Strava](https://www.hellointerview.com/learn/system-design/problem-breakdowns/strava) | Medium | recording on the phone while offline |
 | 13 | [Price Tracking Service](https://www.hellointerview.com/learn/system-design/problem-breakdowns/camelcamelcamel) | Medium | watching a site that limits how often it is read; close to 3 and 7 |
-| 14 | [News Aggregator](https://www.hellointerview.com/learn/system-design/problem-breakdowns/google-news) | Medium | collecting from many publishers; close to 3 and the news feed |
+| 14 | [News Aggregator](https://www.hellointerview.com/learn/system-design/problem-breakdowns/google-news) | Medium | collecting from many publishers and grouping by topic, not by who follows whom; close to 3 and the news feed |
 | 15 | [Flash Sale](https://www.hellointerview.com/learn/system-design/problem-breakdowns/flash-sale) | Hard | one item and a crowd; close to Ticketmaster |
 | 16 | [Instagram](https://www.hellointerview.com/learn/system-design/problem-breakdowns/instagram) | Medium | media in a feed; close to the news feed and YouTube |
 
 The site also lists four practice questions without a breakdown, which don't count here: Food Review App, Game Leaderboard, Donations Website and GitHub Actions.
 
-Netflix is the one design here that the site has no breakdown for.
+Netflix is the one finished design here that the site has no breakdown for.
+
+## Other interview questions
+
+Questions met in interviews, which don't count toward the 32.
+
+| Question | Status | What it asks |
+|---|---|---|
+| URL shortener | covered by [url-shortener](url-shortener/) | the same URL always gets the same code, as in our FR3. It also lets links expire and filters harmful ones, which ours leaves out. [Cache invalidation](../concepts/cache-invalidation.md) works through taking a link down |
+| Payroll autopay | draft requirements in [payroll-autopay](payroll-autopay/), not signed | paying 1 million people within 5 hours, each exactly once, with tax by country |
+| Hotel booking | to do, known only by its title | the last room sold once, close to Ticketmaster; *System Design Interview*, vol. 2, has a chapter on it |

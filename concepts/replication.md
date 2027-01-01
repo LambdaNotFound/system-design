@@ -27,6 +27,16 @@ Two questions define any scheme: who may accept a write, and how many copies mus
 
 **Failover** has three steps, each with its own failure: decide that the leader is dead (too eager and a short pause causes a switch), pick the copy with the most complete log, and stop the old leader from accepting writes if it wakes up. Numbering each leadership and refusing messages with an old number, as Raft's terms do, handles the third.
 
+**Losing a zone, [shard](sharding.md) by shard.** Three shards with three copies each, the leaders spread over the zones, and zone A goes dark:
+
+| | Zone A, lost | Zone B | Zone C | What happens |
+|---|---|---|---|---|
+| Shard 1 | leader | copy | copy | no writes until B or C is elected |
+| Shard 2 | copy | leader | copy | writes go on |
+| Shard 3 | copy | copy | leader | writes go on |
+
+Every shard still has a majority, so nothing confirmed is lost, and a third of the writes pause. The pause is seconds and not milliseconds: CockroachDB says a few seconds [6], and MongoDB up to 12 as a median [7]. Until the third copies are rebuilt, one more lost machine stops every shard it holds.
+
 ## Trade-offs and variants
 **Lag.** A follower trails by milliseconds, or by minutes under load. A user who saves and then reads from a follower may not see the change. [Consistency models](consistency-models.md) names the guarantees, and [follower reads](follower-reads.md) shows how a follower can prove how fresh it is.
 
@@ -64,3 +74,5 @@ At ten times the reads, more followers help until shipping the log to all of the
 3. [Dynamo: Amazon's Highly Available Key-value Store](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf), DeCandia et al., Amazon, 2007. Read 12/31/26.
 4. PostgreSQL: [Log-Shipping Standby Servers](https://www.postgresql.org/docs/current/warm-standby.html) and [Write Ahead Log settings](https://www.postgresql.org/docs/current/runtime-config-wal.html), PostgreSQL Global Development Group, 2026. Read 12/31/26.
 5. *Designing Data-Intensive Applications*, ch. 5, "Replication". From memory.
+6. [Replication Layer](https://docs.cockroachlabs.com/docs/stable/architecture/replication-layer), Cockroach Labs, undated. Read 12/31/26.
+7. [Replication](https://www.mongodb.com/docs/manual/replication/), MongoDB, undated. Read 12/31/26.
