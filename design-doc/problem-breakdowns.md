@@ -2,7 +2,7 @@
 
 The goal is a design in this repository for every problem in Hello Interview's [problem breakdowns](https://www.hellointerview.com/learn/system-design/problem-breakdowns/overview): 32 on 12/31/26. The [Designs table](../README.md#designs) has each design's status; this list only says which problems have one.
 
-**Progress:** 14 covered, 2 covered by a different problem, 1 with signed requirements, 15 to do.
+**Progress:** 15 covered, 2 covered by a different problem, 15 to do.
 
 ## Covered
 
@@ -21,6 +21,7 @@ The goal is a design in this repository for every problem in Hello Interview's [
 | [YouTube Top K](https://www.hellointerview.com/learn/system-design/problem-breakdowns/top-k) | Hard | [youtube-top-k](youtube-top-k/) | |
 | [Uber](https://www.hellointerview.com/learn/system-design/problem-breakdowns/uber) | Hard | [uber](uber/) | estimating the fare |
 | [Google Docs](https://www.hellointerview.com/learn/system-design/problem-breakdowns/google-docs) | Hard | [google-docs](google-docs/) | |
+| [FB Post Search](https://www.hellointerview.com/learn/system-design/problem-breakdowns/fb-post-search) | Hard | [fb-post-search](fb-post-search/) | nothing, but the answer differs: see the [trade-off note](../trade-offs/cassandra-lists-vs-redis-and-cold-files.md) |
 | [ChatGPT](https://www.hellointerview.com/learn/system-design/problem-breakdowns/chatgpt) | Hard | [chatgpt](chatgpt/) | |
 
 ## Covered by a different problem
@@ -36,22 +37,21 @@ The order puts first what the designs here don't practise yet. The last column i
 
 | # | Problem | Level | What it should add |
 |---|---|---|---|
-| 1 | [FB Post Search](https://www.hellointerview.com/learn/system-design/problem-breakdowns/fb-post-search), requirements signed in [fb-post-search](fb-post-search/) | Hard | a hand-built search index, and far more writes than reads |
-| 2 | [Ad Click Aggregator](https://www.hellointerview.com/learn/system-design/problem-breakdowns/ad-click-aggregator) | Hard | stream processing, and [totals](../concepts/rollups.md) that an invoice depends on |
-| 3 | [Web Crawler](https://www.hellointerview.com/learn/system-design/problem-breakdowns/web-crawler) | Hard | a large pipeline built on queues |
-| 4 | [Payment System](https://www.hellointerview.com/learn/system-design/problem-breakdowns/payment-system) | Hard | moving money once, and checking it against an outside provider |
-| 5 | [Metrics Monitoring](https://www.hellointerview.com/learn/system-design/problem-breakdowns/metrics-monitoring) | Hard | time-series storage, [totals](../concepts/rollups.md) where a small error is fine, and alerts |
-| 6 | [Dropbox](https://www.hellointerview.com/learn/system-design/problem-breakdowns/dropbox) | Easy | large files, and keeping devices in sync |
-| 7 | [Notification System](https://www.hellointerview.com/learn/system-design/problem-breakdowns/notification-system) | Medium | sending through several outside channels |
-| 8 | [Robinhood](https://www.hellointerview.com/learn/system-design/problem-breakdowns/robinhood) | Hard | live prices, and orders settled by an outside exchange |
-| 9 | [LeetCode](https://www.hellointerview.com/learn/system-design/problem-breakdowns/leetcode) | Medium | running code nobody trusts |
-| 10 | [Online Chess](https://www.hellointerview.com/learn/system-design/problem-breakdowns/online-chess) | Hard | pairing players, and a clock both sides accept |
-| 11 | [Tinder](https://www.hellointerview.com/learn/system-design/problem-breakdowns/tinder) | Medium | two people choosing each other at the same moment |
-| 12 | [Strava](https://www.hellointerview.com/learn/system-design/problem-breakdowns/strava) | Medium | recording on the phone while offline |
-| 13 | [Price Tracking Service](https://www.hellointerview.com/learn/system-design/problem-breakdowns/camelcamelcamel) | Medium | watching a site that limits how often it is read; close to 3 and 7 |
-| 14 | [News Aggregator](https://www.hellointerview.com/learn/system-design/problem-breakdowns/google-news) | Medium | collecting from many publishers and grouping by topic, not by who follows whom; close to 3 and the news feed |
-| 15 | [Flash Sale](https://www.hellointerview.com/learn/system-design/problem-breakdowns/flash-sale) | Hard | one item and a crowd; close to Ticketmaster |
-| 16 | [Instagram](https://www.hellointerview.com/learn/system-design/problem-breakdowns/instagram) | Medium | media in a feed; close to the news feed and YouTube |
+| 1 | [Ad Click Aggregator](https://www.hellointerview.com/learn/system-design/problem-breakdowns/ad-click-aggregator) | Hard | stream processing, and [totals](../concepts/rollups.md) that an invoice depends on |
+| 2 | [Web Crawler](https://www.hellointerview.com/learn/system-design/problem-breakdowns/web-crawler) | Hard | a large pipeline built on queues |
+| 3 | [Payment System](https://www.hellointerview.com/learn/system-design/problem-breakdowns/payment-system) | Hard | moving money once, and checking it against an outside provider |
+| 4 | [Metrics Monitoring](https://www.hellointerview.com/learn/system-design/problem-breakdowns/metrics-monitoring) | Hard | time-series storage, [totals](../concepts/rollups.md) where a small error is fine, and alerts |
+| 5 | [Dropbox](https://www.hellointerview.com/learn/system-design/problem-breakdowns/dropbox) | Easy | large files, and keeping devices in sync |
+| 6 | [Notification System](https://www.hellointerview.com/learn/system-design/problem-breakdowns/notification-system) | Medium | sending through several outside channels |
+| 7 | [Robinhood](https://www.hellointerview.com/learn/system-design/problem-breakdowns/robinhood) | Hard | live prices, and orders settled by an outside exchange |
+| 8 | [LeetCode](https://www.hellointerview.com/learn/system-design/problem-breakdowns/leetcode) | Medium | running code nobody trusts |
+| 9 | [Online Chess](https://www.hellointerview.com/learn/system-design/problem-breakdowns/online-chess) | Hard | pairing players, and a clock both sides accept |
+| 10 | [Tinder](https://www.hellointerview.com/learn/system-design/problem-breakdowns/tinder) | Medium | two people choosing each other at the same moment |
+| 11 | [Strava](https://www.hellointerview.com/learn/system-design/problem-breakdowns/strava) | Medium | recording on the phone while offline |
+| 12 | [Price Tracking Service](https://www.hellointerview.com/learn/system-design/problem-breakdowns/camelcamelcamel) | Medium | watching a site that limits how often it is read; close to 2 and 6 |
+| 13 | [News Aggregator](https://www.hellointerview.com/learn/system-design/problem-breakdowns/google-news) | Medium | collecting from many publishers and grouping by topic, not by who follows whom; close to 2 and the news feed |
+| 14 | [Flash Sale](https://www.hellointerview.com/learn/system-design/problem-breakdowns/flash-sale) | Hard | one item and a crowd; close to Ticketmaster |
+| 15 | [Instagram](https://www.hellointerview.com/learn/system-design/problem-breakdowns/instagram) | Medium | media in a feed; close to the news feed and YouTube |
 
 The site also lists four practice questions without a breakdown, which don't count here: Food Review App, Game Leaderboard, Donations Website and GitHub Actions.
 
