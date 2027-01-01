@@ -142,3 +142,27 @@ Unaddressed:
 - R4-1
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+01/01/27 · design-doc/google-docs/design.md
+
+Summary: The edits made after approval keep their meaning. A stranger who opens a deleted document is now told only that they have no access, which closes round 4's last objection, and people who lost access still learn which of their edits were saved. The gateways' load test now covers their constant asking. The other reworded sentences say what the approved text said.
+
+Objections: none.
+
+Closed: R4-1, resolved, inside the sentence it named.
+
+Spot-checks:
+- `open`, and the two Evidence rows on it | D7, EC3, compared | held
+- "Lengthening edits" for `FULL` | LLD4 | held
+- What each replica copies, cut from the prose | the `copies` table and the sealing diagram | held
+- "Its size when taken plus 512 KB" | the sealing rule | held
+- The sentences reworded in the other five sections | the approved text, compared | held
+- 15 undos delayed while another device reopened the document, each told the truth | `undo_trace.py`, re-run | held
+- Nothing else changed after the audit | diff against the rewrite | held
+- RFC check, 1,500 words, no errors; six diagrams drawn, unchanged since round 4 | both scripts | held
+
+Round 4's residual risks stand.
+
+Verdict: approve
