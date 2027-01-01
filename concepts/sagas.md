@@ -60,7 +60,7 @@ Orchestration is the usual choice past three steps. A workflow engine such as [T
 
 **Events need a safe exit.** In choreography a service must commit its change and publish its event together. Writing the event into an outbox table in the same local transaction, and publishing from that table afterwards, closes the gap.
 
-The best saga is often none. If two rows are always changed together, putting them on one shard makes the operation an ordinary transaction. At ten times the load a saga scales well, since no step waits for another operation's locks. What grows is the number of stuck ones: at 1 million sagas a day, a one-in-100,000 failure leaves ten a day for a person to settle, so a list of sagas older than their time limit is part of the design.
+The best saga is often none. If two rows are always changed together, putting them on one shard makes the operation an ordinary transaction. A single slow step, such as sending an email, needs only a queue and a worker, the pattern in [long-running tasks](long-running-tasks.md) [4]. At ten times the load a saga scales well, since no step waits for another operation's locks. What grows is the number of stuck ones: at 1 million sagas a day, a one-in-100,000 failure leaves ten a day for a person to settle, so a list of sagas older than their time limit is part of the design.
 
 ## In real systems
 - **Azure's architecture guide** names the three kinds of step and lists the anomalies a saga allows: lost updates, dirty reads, and reads that change halfway through [1].
@@ -79,3 +79,4 @@ The best saga is often none. If two rows are always changed together, putting th
 1. [Saga distributed transactions pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/saga), Microsoft, undated. Read 12/31/26.
 2. [Compensating Actions, Part of a Complete Breakfast with Sagas](https://temporal.io/blog/compensating-actions-part-of-a-complete-breakfast-with-sagas), Temporal, 2023. Read 12/31/26.
 3. [Pattern: Saga](https://microservices.io/patterns/data/saga.html), Chris Richardson, undated. Read 12/31/26.
+4. [Multi-step Processes](https://www.hellointerview.com/learn/system-design/patterns/multi-step-processes), Hello Interview, 2026. Read 12/31/26.

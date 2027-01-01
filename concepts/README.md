@@ -6,6 +6,21 @@ Start one in Claude Code with `/write-concept <concept>`. Claude reads the prima
 
 A concept can have a crate too: `/implement-design <slug>` builds it in `src/<slug>/`, adds a `**Code:**` line under the note's title, and keeps its plan and review ledger in a folder beside the note, `concepts/<slug>/`.
 
+## Patterns
+
+Most interview problems combine two or three of these. The list and the problems are from Hello Interview's [patterns](https://www.hellointerview.com/learn/system-design/patterns) (read 12/31/26). [Problem breakdowns](../design-doc/problem-breakdowns.md) says which of the problems have a design here.
+
+| Pattern | The sign that a problem needs it | Notes | Problems that use it |
+|---|---|---|---|
+| Contention | two people can claim the same thing, and only one may get it | [contention](contention.md), then the lock or check it picks | Ticketmaster, Online Auction, Rate Limiter, Online Chess, Flash Sale |
+| Real-time updates | someone has to see a change soon, without asking for it | [real-time updates](realtime-updates.md) | Ticketmaster, Uber, WhatsApp, Robinhood, Google Docs, Strava, Online Auction, FB Live Comments, Online Chess, ChatGPT, Flash Sale |
+| Scaling reads | each item is read far more often than it changes | [scaling reads](scaling-reads.md), [caching](caching.md) | Ticketmaster, Bitly, Instagram, FB News Feed, YouTube Top K, Yelp, Distributed Cache, Rate Limiter, YouTube, FB Post Search, Local Delivery Service, News Aggregator, Metrics Monitoring |
+| Scaling writes | events, positions or counters arrive faster than one database stores them | [scaling writes](scaling-writes.md), [sharding](sharding.md) | YouTube Top K, Strava, Rate Limiter, Job Scheduler, Ad Click Aggregator, FB Post Search, Metrics Monitoring, Notification System, Flash Sale |
+| Large blobs | users send or fetch files of more than about 10 MB | [large blobs](large-blobs.md), [content delivery networks](content-delivery-networks.md) | Instagram, Dropbox, YouTube |
+| Long-running tasks | one request starts work that takes more than a few seconds | [long-running tasks](long-running-tasks.md), [message queues](message-queues.md) | Instagram, LeetCode, Job Scheduler, ChatGPT |
+| Multi-step processes | several services must all act, and a failure halfway has to be undone | [sagas](sagas.md), [Temporal](temporal.md), [idempotency](idempotency.md) | Uber, Payment System, Notification System |
+| Nearby search | results depend on where the user is | [geospatial indexes](geospatial-indexes.md) | Uber, Local Delivery Service |
+
 ## Index
 
 - [API authentication](api-authentication.md): how a server recognizes a caller on every request, by a session, a signed token or a key, how each is revoked, and where the ownership check belongs
@@ -20,6 +35,7 @@ A concept can have a crate too: `/implement-design <slug>` builds it in `src/<sl
 - [Consistency models](consistency-models.md): what a read may return when data has several copies, from strong and causal to read-your-own-writes, bounded staleness and eventual
 - [Consistent hashing](consistent-hashing.md): spreading keys over servers so that adding or removing one moves only its share of the keys, with virtual nodes, fixed partitions and the other variants
 - [Content delivery networks](content-delivery-networks.md): caching servers in many cities that answer for the origin: cache keys, lifetimes, purging, and the middle tier that protects the origin
+- [Contention](contention.md): how to choose among conditional writes, locks, version checks, holds and a single owner when many requests change one thing
 - [Data modeling](data-modeling.md): deciding what records exist, what identifies them and which facts are stored twice, starting from the questions the system must answer
 - [Database indexes](database-indexes.md): sorted copies of some columns that find rows without reading the table: B-trees, column order, covering and partial indexes, and what each write pays
 - [Database types](database-types.md): the ten main categories of database, the most popular products in each, and what each gives up for what it does well
@@ -32,7 +48,9 @@ A concept can have a crate too: `/implement-design <slug>` builds it in `src/<sl
 - [Idempotency](idempotency.md): making a repeated request harmless, by nature or with a key that the server remembers in the same transaction as the work
 - [Inverted index](inverted-index.md): a map from each word to the documents that hold it, which makes text search read a few lists, at the cost of many writes per document
 - [Kafka](kafka.md): ordered logs split into partitions that many groups read at their own pace: keys, in-sync copies, offsets, and which settings lose data
+- [Large blobs](large-blobs.md): moving big files straight between the client and storage with signed links, in parts that resume, while the application keeps only the record
 - [Load balancing](load-balancing.md): spreading requests over servers that do the same work: layer 4, layer 7 or in the client, how a server is picked, and what counts as healthy
+- [Long-running tasks](long-running-tasks.md): answering a slow request at once with a job ID while separate workers do the work, and what happens when a worker dies
 - [LSM trees](lsm-trees.md): storage that collects writes in memory and merges sorted files in the background, so writes are cheap and reads, deletes and disk space pay
 - [Message queues](message-queues.md): storing work between the program that makes it and the one that does it: task queues and logs, redelivery, order, and what a backlog costs
 - [Multi-region](multi-region.md): running in data centers far apart to outlive a lost region or be near users: where each row may be written, what a write then costs, and what a failover loses
@@ -45,6 +63,8 @@ A concept can have a crate too: `/implement-design <slug>` builds it in `src/<sl
 - [Replication](replication.md): keeping copies of the data on several machines: who may accept a write, how many copies must have it before it counts, and what a failover can lose
 - [Retries and circuit breakers](retries-and-circuit-breakers.md): timeouts, backoff with jitter, retry budgets and breakers, which hide brief faults and, used carelessly, turn a small fault into an outage
 - [Sagas](sagas.md): one operation done as a series of separate commits, each early step paired with an undo, for work that spans services or shards without a shared transaction
+- [Scaling reads](scaling-reads.md): the order of steps when reads outgrow the database, from an index to read copies, caches and a CDN, and how to match the step to the cause
+- [Scaling writes](scaling-writes.md): four moves when changes outgrow one database: cheaper writes, batching, shards, and queues or shedding, with what each can lose
 - [Sharding](sharding.md): splitting one dataset over several database machines by a shard key, which raises the limits on writes and storage and makes work across shards expensive
 - [Snapshot isolation](snapshot-isolation.md): each transaction reads one consistent snapshot without blocking writers and aborts on a write-write conflict, which still allows write skew
 - [Temporal](temporal.md): long programs that survive crashes, because every step's result is in a history that the code is replayed against
