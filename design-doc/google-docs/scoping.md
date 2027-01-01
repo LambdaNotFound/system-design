@@ -13,7 +13,7 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 | Round | Theme | State |
 | --- | --- | --- |
 | 1 | Problem and core behavior: typing together, what "Saved" means, undo, opening, offline, versions, access, the boundary | done |
-| 2 | Scale, failure and correctness: the load, speed, losing a machine or a zone, one order for each document, a crowd of readers | |
+| 2 | Scale, failure and correctness: the load, speed, losing a machine or a zone, one order for each document, a crowd of readers | done |
 | 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
 
 ## Coverage
@@ -46,6 +46,10 @@ This environment's network blocks many hosts. The persona read [1] to [4] throug
 | Google allows 1.02 million characters a document and 100 live editors | [6], [7], search excerpts | assumed |
 | Losing a zone moves 6.7 million open documents; loading only those being typed in is 28,000 a second for 30 seconds | 20 million open documents, a guess; 2.5 million ÷ 3 ÷ 30 | assumed |
 | One machine at a time may extend a job's history | `design-doc/job-scheduler/requirement.md`, NFR3 | observed |
+| 8.3 million sessions reconnect when a zone is lost, 278,000 a second in 30 seconds or 28,000 a second in 5 minutes | 25 million ÷ 3; ÷ 30; ÷ 300 | assumed |
+| Keeping every edit costs 17.7 PB a year in three copies, about $177,000 a month for each year kept | 5.9 PB × 3; $10 a TB each month, a guess | assumed |
+| A whole text for each editing session is 2.2 PB a year before copies | 300 million sessions a day × 20 KB × 365, a guess | assumed |
+| 20 people typing for two days leave 1.15 million batches, 173 MB, in one document | 20 × 2 days × 4 hours × 2 a second; × 150 bytes | assumed |
 
 ## Open questions
 

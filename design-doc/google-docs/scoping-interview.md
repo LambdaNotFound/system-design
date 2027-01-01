@@ -255,3 +255,139 @@ Answer: "(a). The costs: red against blue silently loses one, and someone back f
 > | FR3 | A person can create a document, or open one and get the latest text with every edit saved before, then live edits without a gap if they hold one of the 100 places, or else text at most 10 seconds old. |
 > | FR4 | A person can edit offline any document opened on that device in the last 30 days, and on return within 30 days of its last sync the edits merge without a question, as one change, with the text from just before kept in history. |
 > | FR5 | An editor can see the text at any minute of the last 30 days, one version per editing session before that, and named versions, with who changed what, and restore any as a new edit, until the owner deletes the document and its history. |
+
+## Round 2 of 3: Scale, failure and correctness
+
+> I read the FR rows. Nothing I decided is missing, but 2.9 and 2.15 to 2.17 change four of them. New texts are at the end.
+
+### 2.1
+Question: Scale, one row: which numbers are requirements, and what growth must hold?
+Default: 25 million open sessions, 20 million open documents, 5 million batches of edits a second at peak, 108 billion a day, 50,000 opens a second, 50 billion documents, 1 million characters each.
+Asked: 01/01/27
+Answer: "Take. Batches per day is a consequence, not a requirement. Growth: four times everything by adding machines, without stopping. The 100 places per document don't grow." (01/01/27)
+
+### 2.2
+Question: Speed.
+Default: own keystroke never waits for the network; 99% of edits are on their way to the other live editors within 200 ms of reaching us; 99% of opens answered within 1 second, whatever the document's age. From an edit's arrival to "Saved": also 200 ms?
+Asked: 01/01/27
+Answer: "Take, and yes: arrival to "Saved" is the same 200 ms, because of 2.13. Add: 99% of past versions open within 3 seconds (guess)." (01/01/27)
+
+### 2.3
+Question: Losing a machine or a zone.
+Default: no edit that showed "Saved" is lost or applied twice; shared editing is back within 10 seconds for a machine, 30 for a zone; typing goes on meanwhile. Is opening allowed to fail in those seconds?
+Asked: 01/01/27
+Answer: "Take, with a limit. Losing a zone drops a third of sessions: 8.3M in 30 s is 278k reconnects a second. So 10 and 30 seconds cover documents edited in the last minute; if those hold 30% of sessions (guess), that's 83k/s. The rest get 5 minutes. The app knows which kind it has open. Opens may wait that long too, without an error page." (01/01/27)
+
+### 2.4
+Question: One order: a requirement as in job-scheduler's NFR3, or the design's way of meeting 2.3?
+Default: one machine at a time orders a document's edits, and one that was replaced while paused or cut off saves nothing and confirms nothing.
+Asked: 01/01/27
+Answer: "The design's way. The requirement is what people can see: no two orders, nothing lost or applied twice, also when a paused machine wakes up. "One machine at a time" in a row would settle OT versus CRDT before the design argues it." (01/01/27)
+
+### 2.5
+Question: Copies that differ.
+Default: a copy that differs from the server's is found within a minute and replaced by the server's text, the person's unsaved edits kept. What if they no longer fit, and who is told?
+Asked: 01/01/27
+Answer: "Take the minute and the replacement. But unsaved edits from a wrong copy are never merged, because their positions can't be trusted: they go to "Not saved". On reconnect, the copy is checked before its offline edits merge. The person gets a notice linking to history, since edits saved from the wrong copy in that minute may sit in the wrong place. On-call is alerted on every case, by document ID, without text." (01/01/27)
+
+### 2.6
+Question: Many return at once: 8 million sessions reconnect within a minute, each with unsaved edits.
+Default: nothing is lost, live editing for the others stays within 2.2, everyone is back within 5 minutes.
+Asked: 01/01/27
+Answer: "Take. 8.3M over 5 minutes is 28k/s, recently edited documents first." (01/01/27)
+
+### 2.7
+Question: One long offline stretch: two days of one person against two days of 20 others.
+Default: merged within 5 seconds of reconnecting, the others notice nothing.
+Asked: 01/01/27
+Answer: "Take, counted from when the stretch has reached us. At 4 hours of typing a day each (guess), 20 people leave 20 × 2 × 14,400 s × 2 = 1.15M batches, 173 MB. Reading those one by one won't make 5 seconds, so the design must squash as it goes. A stretch near 30 days may take a minute." (01/01/27)
+
+### 2.8
+Question: The crowd on one document.
+Default: 100,000 readers, text at most 10 seconds old, editors unaffected. How many more should hold?
+Asked: 01/01/27
+Answer: "Take. None beyond 100,000 on one document. Past that, readers may get older text, but editors still feel nothing. All crowds together fit in the 25M sessions." (01/01/27)
+
+### 2.9
+Question: History size: 486 TB for 30 days of every edit, and about 6 TB a day afterwards if each of 300 million editing sessions left a whole text, only 2.7 times less than keeping every edit. Is thinning worth a requirement, or is everything kept?
+Asked: 01/01/27
+Answer: "You're right, and I change my mind: **keep everything, drop thinning**." (01/01/27)
+
+> - Keeping all: 16.2 TB × 365 = 5.9 PB a year, 17.7 PB in three copies. At $10 per TB-month (guess), each year of history adds $177k a month, for 300M daily users.
+> - Thinning to 20 KB texts: 2.2 PB a year before copies. It saves 3.7 PB, and needs a job that irreversibly deletes from millions of documents a day.
+>
+> That job is the most dangerous code in the system, and I won't buy it for that saving. The cost is a bill that grows forever. Packing old edits smaller is the design's choice.
+
+### 2.10
+Question: History that can be trusted: a row of its own?
+Default: no edit is trimmed until the versions that replace it were checked against it; a version, once shown, always shows the same text.
+Asked: 01/01/27
+Answer: "Still needed: edits will move from fast to cheap storage, and new code will replay old edits. It gets its own row with 2.9." (01/01/27)
+
+### 2.11
+Question: Access: how long may we go on with the access service's last answer when it doesn't answer?
+Default: a caller without access gets no text, old or new, from any path.
+Asked: 01/01/27
+Answer: "Take. We go on with the last answer for up to 5 minutes. After that no text goes out and no edit is taken, and people type on as if offline. An open without an answer that fresh is refused. The cost: someone removed during such an outage may keep access for 5 minutes." (01/01/27)
+
+### 2.12
+Question: Deleting: can the owner undo it?
+Default: gone at once for everyone, erased within 30 days from everything, backups included.
+Asked: 01/01/27
+Answer: "Take. Yes, the owner can undo it for 14 days, which leaves 16 to clear backups." (01/01/27)
+
+### 2.13
+Question: An edit can't be saved, but the document's home is up.
+Options: editors keep seeing each other's edits unsaved, which can vanish from others' screens if the home dies; nothing leaves for others until it's saved, so a slow store makes everyone slow; live but marked.
+Asked: 01/01/27
+Answer: "(b). In (a), others build on edits that may vanish, so their copies rest on an order that never existed. The cost: a slow store slows everyone's view of each other, though never their own typing." (01/01/27)
+
+### 2.14
+Question: An old app meets a new server after a change to the edit format.
+Options: the app must reload before typing, its unsaved edits converted; the server speaks both for 30 days, two formats to test; refused, and the edits go to "Not saved".
+Asked: 01/01/27
+Answer: "(b): phones can't be reloaded at will. Edits are converted on arrival, so there's one format inside. Older apps can read but not type until updated, and their unsaved edits convert then. The cost: every format change is tested in both directions, and an old app must carry styles it can't show, or 2.5 will call its copy wrong." (01/01/27)
+
+### 2.15
+Question: The device's storage is wiped or full while edits are unsaved.
+Options: warn and accept the loss, named in FR2; stop typing when edits can't be kept on the device.
+Asked: 01/01/27
+Answer: "(b), softened. If the device can't keep edits, typing goes on online under a warning, and stops when offline or when saving falls 10 seconds behind. Wiped storage is a loss nobody can prevent, so FR2 names it." (01/01/27)
+
+### 2.16
+Question: Clash: FR1's "every character typed is there once" against FR2's refused edits, FR4's 30 days and FR5's restore.
+Default: FR1 says "every character saved".
+Asked: 01/01/27
+Answer: "Take." (01/01/27)
+
+### 2.17
+Question: FR4's two limits, opened within 30 days and last synced within 30 days: one?
+Default: "any document that device synced in the last 30 days", and the same 30 days to return.
+Asked: 01/01/27
+Answer: "Take." (01/01/27)
+
+### 2.18
+Question: After a merged offline stretch, does undo on that device still step back edit by edit, or reverse the whole stretch?
+Asked: 01/01/27
+Answer: "Edit by edit, while the app stays open. Each undo is a new edit. Once it's closed, only history helps." (01/01/27)
+
+> **Edge cases for round 3:** 2.5, 2.6, 2.7 with the deleted paragraph, 2.8, and access removed with unsaved edits. 2.14 fits as an LLD row.
+>
+> **Least sure:** the typing rate, 10% of sessions at 2 batches a second. At three times that, history is 17.7 PB a year before copies, and 2.9 flips: apps would send once a second, or thinning returns.
+>
+> | ID | Requirement |
+> | --- | --- |
+> | NFR1 | **Scale.** All rows hold with 25 million open sessions, 20 million open documents, 5 million batches of edits and 50,000 opens a second, and 50 billion documents of up to 1 million characters, and at four times that by adding machines without stopping (assumed). |
+> | NFR2 | **Speed.** Measured at the server, 99% of edits are saved, confirmed and on their way to the other editors within 200 ms, 99% of opens are answered within 1 second and 99% of past versions within 3, whatever the document's age (assumed). |
+> | NFR3 | **Surviving a failure.** Losing or pausing any machine or zone never loses an edit that showed "Saved", applies any edit twice or leaves two orders, and 99% of documents edited in the last minute can be opened and edited together again within 10 seconds, or 30 for a zone, and all others within 5 minutes, as an exception to FR3 and NFR2 (assumed). |
+> | NFR4 | **History.** Every saved edit is kept as long as its document, leaves one store only after its copy in the next was checked, and a version once shown always shows the same text and authors. |
+> | NFR5 | **Access.** Nobody gets text or has an edit taken later than 10 seconds after the access service says they may not, or 5 minutes after its last answer if it is silent, and a deleted document is closed to all at once, can be brought back by its owner for 14 days, and is erased everywhere, backups included, within 30 (assumed). |
+>
+> Changed FR rows:
+>
+> | ID | Requirement |
+> | --- | --- |
+> | FR1 | As now, but ending "with every character saved and not deleted there once". |
+> | FR2 | A person sees "Saved" only when every edit they made so far is stored safely; until then edits stay on the device, lost only if its storage is, and a refused one is taken off the page and kept for copying, with the reason. |
+> | FR4 | A person can edit offline any document that device synced in the last 30 days, and on return within those 30 days the edits merge without a question, as one change, with the text from just before kept in history. |
+> | FR5 | An editor can see the text at any minute since the document was created, and named versions, with who changed what, and restore any as a new edit, until the owner deletes the document and its history. |
