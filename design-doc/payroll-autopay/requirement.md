@@ -46,3 +46,15 @@ One company pays up to 1 million people in many countries, and a payment that is
 | LLD1 | From the user's earlier answer, these stay: PostgreSQL with a unique key on schedule and period; a payment and the record of the work it needs written in one transaction; amounts as whole numbers of the currency's smallest unit. |
 | LLD2 | The rest of that answer is a starting point, and any part no row needs may be dropped: Kafka split by schedule, workers that call the tax service and then the bank, and a separate queue with an alarm for payments that keep failing (assumed). |
 | LLD3 | One bank serves every country, takes a key with each payment, for 7 days answers a repeated request under that key with the first one's result, never accepts a request that it has refused or called dead, and gives a daily list of accepted payments with their keys (assumed). |
+
+## Amendment 01/01/27
+
+Made by the staff engineer, on the user's delegation, during the design loop and before any approval of the design. The user has not read it. One row changes, and the row below replaces it:
+
+| ID | Edge case |
+| --- | --- |
+| EC3 | The bank, the tax service or the bank details system is down or slow, or the company's account is short of money: payments wait and go out once that is over, under a new key if they were refused for lack of money, and the payroll team is told as soon as a run won't make its cutoff, as an exception to FR2, NFR1 and NFR2 (assumed). |
+
+**Why:** FR3 needs the bank details system before every payment, but the signed row named only the bank and the tax service. Paying from an older copy of the details could send a wage to a closed or wrong account, and late is better.
+
+**The cost:** the on-time promise now excuses a third system, so its owner needs an uptime target of their own.
