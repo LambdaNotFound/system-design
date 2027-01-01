@@ -7,6 +7,7 @@ Grounded: 01/01/27
 Exit check: 01/01/27, not offered
 Covered: 01/01/27
 Decomposed: 01/01/27
+Reader test: 01/01/27
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 01/01/27: "用同样的 setup，用 subagents 设计 Google Docs" (with the same setup, use subagents to design Google Docs). The setup is that of 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -88,6 +89,12 @@ This environment's network blocks many hosts. The persona read [1] to [4] throug
 | google-docs | all | design | none | `/new-design google-docs` |
 
 ## Reader test
+
+01/01/27, the draft after round 3. A fresh reader, given only the doc, would build the right system: edits put in one order by the server, saved before anyone else sees them, a separate path for readers, every edit kept with snapshots. All nine questions got the intended answer, except a full document meeting an offline stretch, where LLD4 and FR4 clash.
+
+- Contradictions, to the sweep: the size cap against undo, restore and offline merges; a silent access service against FR4, NFR3, EC4 and EC5; losing a zone against EC4; a deletion against FR4; an old app against FR1.
+- Ambiguities, to the sweep: whose last answer counts in NFR5, edits held or refused meanwhile, how fresh a reader's open is, what a place is, whether waiting for a place counts as offline, what EC3 calls unsaved.
+- Left to the design: how a run typed "in one go" is recognised, how the access service is asked, who is next for a place, what the app shows while it can't save, an edit's identity across resends, the device's clock.
 
 ## Conflicts
 
