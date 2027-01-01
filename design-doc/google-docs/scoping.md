@@ -5,6 +5,8 @@ Origin: scope-problem 01/01/27
 Frame: 01/01/27
 Grounded: 01/01/27
 Exit check: 01/01/27, not offered
+Covered: 01/01/27
+Decomposed: 01/01/27
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 01/01/27: "用同样的 setup，用 subagents 设计 Google Docs" (with the same setup, use subagents to design Google Docs). The setup is that of 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -14,12 +16,35 @@ The interview's answers come from a persona, a FAANG staff software engineer run
 | --- | --- | --- |
 | 1 | Problem and core behavior: typing together, what "Saved" means, undo, opening, offline, versions, access, the boundary | done |
 | 2 | Scale, failure and correctness: the load, speed, losing a machine or a zone, one order for each document, a crowd of readers | done |
-| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | |
+| 3 | Trade-offs and walk-back: the answers that pull against each other, the edge cases, the doc stated back | done |
 
 ## Coverage
 
 | Row | State | Where it landed |
 | --- | --- | --- |
+| Why now | collapsed: a design exercise with no live system | |
+| Who it serves | settled: people writing together, readers, someone back from being offline, the owner, whoever is on call (F2) | FR1 to FR5 |
+| Done means | settled: a check for each function (1.11) | FR1 to FR5 |
+| Scale | settled: 25 million open sessions, 5 million batches of edits a second, four times that later (2.1) | NFR1 |
+| Failure behavior | settled: a machine, a zone, a paused machine, a slow store, a silent access service, a mass return (2.3, 2.6, 2.11, 2.13) | FR2, NFR3, NFR5, EC4 |
+| Correctness bar | settled: nothing saved is lost or applied twice, one order, copies that differ are found (1.2, 2.3, 2.5) | FR1, NFR3, EC1, EC2 |
+| Existing state | collapsed: greenfield | |
+| Blast radius | collapsed: greenfield; the callers are the apps and the access service | |
+| Operations | collapsed: left to the RFC: edits waiting to be saved, copies found different, documents without a home, what stops a bad release (1.1, 3.11) | |
+| Imposed constraints | settled: one region, existing sign-in and access, the server in the path, what a document holds, old formats (F4, 2.14) | LLD1 to LLD5 |
+| The boundary | settled (F1, 1.1, 3.9) | `Out of scope:` line |
+| The null option | settled: saving the whole document, or locking it | Problem Statement |
+
+Left to the design, by the answer that says so:
+
+- how one machine at a time orders a document, and the choice between OT and CRDT (2.4, F4)
+- an edit leaves one store only after its copy in the next was checked; packing old edits smaller (2.9, 2.10, 3.9)
+- how EC2's alert stops a rollout, and how a damaged document is rebuilt from its kept edits (3.11)
+- an undo brings back only what that edit really deleted, and after an offline stretch steps back edit by edit (1.4, 2.18)
+- a device that can't keep edits: typing goes on online under a warning, and stops offline or when saving falls 10 seconds behind (2.15)
+- an old app carries styles it can't show (2.14)
+- a refused edit takes that person's later unsaved ones with it; the "Not saved" panel lasts 30 days (1.3)
+- signing out removes the device's copies, after a warning (1.6)
 
 ## Evidence
 
@@ -60,6 +85,7 @@ This environment's network blocks many hosts. The persona read [1] to [4] throug
 
 | Piece slug | Serves (parent IDs, mapped to piece IDs) | Route | Depends on | Handoff |
 | --- | --- | --- | --- | --- |
+| google-docs | all | design | none | `/new-design google-docs` |
 
 ## Reader test
 
@@ -67,5 +93,13 @@ This environment's network blocks many hosts. The persona read [1] to [4] throug
 
 | # | Between | Clash | Options | Decision | Date |
 | --- | --- | --- | --- | --- | --- |
+| C1 | FR1, FR2, FR4, FR5 | "every character typed" against edits that are refused, too late or restored away | "saved", or an exception in each row | FR1 says "every character saved" (2.16) | 01/01/27 |
+| C2 | FR4 | opened in the last 30 days against last synced within 30 days | one limit or two | one: synced in the last 30 days (2.17) | 01/01/27 |
+| C3 | FR5, NFR4 | thinned history against a job that deletes edits for good; saves 3.7 of 5.9 PB a year | thin, or keep everything | keep every edit (2.9) | 01/01/27 |
+| C4 | NFR2, FR2 | live edits against a store that is down | show unsaved edits, hold them, or mark them | nothing reaches others before it's saved (2.13) | 01/01/27 |
+| C5 | NFR5, FR4 | no text after losing access against a copy on an offline device | cover the device, or only what we send | NFR5 covers what we send, EC3 the device (3.2) | 01/01/27 |
+| C6 | NFR5, FR1, FR3, FR5, NFR2 | a silent access service stops opens, edits and history | go on, or stop after 5 minutes | stop, named as an exception (3.3) | 01/01/27 |
+| C7 | FR2, FR4, LLD4 | an offline stretch that passes the size cap | refuse it, take it whole, or cut it | taken whole if the document isn't full when it arrives (3.4) | 01/01/27 |
+| C8 | NFR4, FR3 | a deleted document closed at once against text up to 10 seconds old | at once, or within 10 seconds | within 10 seconds (3.9) | 01/01/27 |
 
 ## Humanizer

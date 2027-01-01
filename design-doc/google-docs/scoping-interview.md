@@ -391,3 +391,114 @@ Answer: "Edit by edit, while the app stays open. Each undo is a new edit. Once i
 > | FR2 | A person sees "Saved" only when every edit they made so far is stored safely; until then edits stay on the device, lost only if its storage is, and a refused one is taken off the page and kept for copying, with the reason. |
 > | FR4 | A person can edit offline any document that device synced in the last 30 days, and on return within those 30 days the edits merge without a question, as one change, with the text from just before kept in history. |
 > | FR5 | An editor can see the text at any minute since the document was created, and named versions, with who changed what, and restore any as a new edit, until the owner deletes the document and its history. |
+
+## Round 3 of 3: Trade-offs and walk-back
+
+> I read the doc whole. It says what I decided, with the corrections in 3.9. Paste those and I expect to sign, after reading the pasted text.
+
+### 3.1
+Question: With every edit kept (2.9), nothing is trimmed, so the log no longer forces FR4's 30 days. Is the limit still needed?
+Options: keep it, for LLD5's old formats and for the size of a merge; longer, say a year, and old formats with it; no limit, with a slower merge past 30 days.
+Asked: 01/01/27
+Answer: "(a). The log no longer forces the limit, but a limit still bounds how long we support old formats and how big a merge gets. The cost: someone back on day 31 copies their edits over by hand." (01/01/27)
+
+### 3.2
+Question: NFR5 says nobody gets text after they lose access, but an offline device keeps its copy until it reconnects (1.9), and the last words typed stay copyable.
+Default: NFR5 covers what we send; EC on removal names the copy on the device.
+Asked: 01/01/27
+Answer: "Take. EC3 names the copy on the device." (01/01/27)
+
+### 3.3
+Question: The access service is silent for more than 5 minutes: NFR5 stops opens and edits, against FR3 and NFR2.
+Default: NFR5 names both as its exceptions.
+Asked: 01/01/27
+Answer: "Take, but the exceptions are FR1, FR3, FR5 and NFR2: live edits and history stop too." (01/01/27)
+
+### 3.4
+Question: The document is full: an edit, or a whole offline stretch, would pass 1 million characters.
+Options: refuse the whole stretch, two days of work in a panel; take it over the cap once, and refuse growth afterwards; cut it at the cap, half a merge.
+Asked: 01/01/27
+Answer: "(b), as one rule for every edit, online or offline: if the document is under 1 million characters when the edit arrives, the edit is taken whole. Once the document is full, only edits that don't lengthen it are taken. An edit adds at most 1 million, so a text stays under 2 million, and the design must cope with that. The cost: a second long stretch arriving at a full document goes to "Not saved"." (01/01/27)
+
+### 3.5
+Question: Where does an offline stretch appear in FR5's minutes, and who sees that it was typed earlier?
+Default: at the minute it was merged, marked as typed offline between two times.
+Asked: 01/01/27
+Answer: "Take." (01/01/27)
+
+### 3.6
+Question: "99% of documents" in NFR3: what of the last 1%, and is the promise per failure?
+Default: per failure; the rest within 5 minutes, and nothing saved is ever lost for any.
+Asked: 01/01/27
+Answer: "Take." (01/01/27)
+
+### 3.7
+Question: Growing fourfold moves documents to new machines. What may people notice?
+Default: at most a 10-second pause in others' edits for each moved document.
+Asked: 01/01/27
+Answer: "Too loose. In a planned move the new machine can load the document before the old one lets go, and every release causes such moves. At most 2 seconds (guess)." (01/01/27)
+
+### 3.8
+Question: Edge cases, five places: which make the cut?
+Default: two people change the same text at once (1.2, 1.13, 1.15); a copy that differs (2.5); access removed with unsaved edits (1.9); many return at once, with one long stretch named in it (2.6, 2.7); the crowd (2.8). Left out: an old app (LLD5), a slow store, a full device, the size cap, a restore while others type.
+Asked: 01/01/27
+Answer: "Your five, with (4) as the mass return only. The long stretch is a speed, so it goes in NFR2. None of the left-out ones deserves a place more:" (01/01/27)
+
+> - 2.13's rule goes in FR2.
+> - The size cap goes in LLD4.
+> - A restore is covered by EC1.
+
+### 3.9
+Question: Every row: keep, reword or cut, with a shorter wording for anything longer than a breath.
+Asked: 01/01/27
+Answer: "Keep LLD1, LLD2, LLD3 and LLD5. Reword the rest. Three corrections beyond yours:" (01/01/27)
+
+> - "Closed at once" for a deleted document clashed with readers' 10-second-old text, so it's now within 10 seconds.
+> - Deletion moves from NFR5 to NFR4.
+> - "Leaves one store only after its copy was checked" is a mechanism, so I cut it. The RFC must still show it.
+>
+> Add "creating a document offline" to the out-of-scope list.
+>
+> | ID | Requirement |
+> | --- | --- |
+> | FR1 | Up to 100 people can type and style text in one document at once, seeing their own changes immediately and each other's cursors, and can undo their own while the app stays open; all copies end the same, with every character saved and not deleted there once. |
+> | FR2 | A person sees "Saved" only when every edit they made so far is stored safely, and others see an edit only once it is; until then it stays on the device, lost only if the device's storage is, and a refused one is taken off the page and kept for copying, with the reason. |
+> | FR3 | A person can create a document, or open one and get the latest text with every edit saved before, then live edits without a gap if they are an editor holding one of its 100 places, or else text at most 10 seconds old. |
+> | FR4 | A person can edit offline any document that device synced in the last 30 days, and on return within those 30 days the edits merge without a question or a need for one of the 100 places, as one change dated when it merged and marked with when it was typed, with the text from just before kept in history. |
+> | FR5 | An editor can see the text at any minute since the document was created, and named versions, with who changed what, and restore any as a new edit, until the owner deletes the document. |
+>
+> | ID | Requirement |
+> | --- | --- |
+> | NFR1 | **Scale.** All rows hold with 25 million open sessions, 20 million open documents, 5 million batches of edits and 50,000 opens a second, and 50 billion documents, and at four times that by adding machines without stopping, though a document's 100 places stay 100 (assumed). |
+> | NFR2 | **Speed.** Measured at the server, 99% of edits are saved, confirmed and on their way to the other editors within 200 ms, and 99% of opens are answered within 1 second, of past versions within 3, and of offline stretches merged within 5, or a minute if over two days long, whatever the document's age (assumed). |
+> | NFR3 | **Surviving a failure.** Losing or pausing any machine or zone loses no saved edit, applies none twice and leaves one order; after each failure, 99% of documents edited in the last minute can be opened and edited together within 10 seconds, or 30 for a zone, and the rest within 5 minutes, and a planned move pauses a document for at most 2 seconds, as an exception to FR1, FR3, NFR2 and EC5 (assumed). |
+> | NFR4 | **Keeping and erasing.** Every saved edit is kept as long as its document, and a version once shown always shows the same text and authors; a deleted document is closed to everyone within 10 seconds, can be brought back by its owner for 14 days, and is erased everywhere, backups included, within 30 (assumed). |
+> | NFR5 | **Access.** We send no text to a person, and take no edit from them, later than 10 seconds after the access service says they may not have it or make it, or 5 minutes after its last answer if it is silent, as an exception to FR1, FR3, FR5 and NFR2 (assumed). |
+>
+> | ID | Edge case |
+> | --- | --- |
+> | EC1 | People change the same text at once, live, after being offline or by a restore: what each types in one go at one spot stays whole, one after the other, text typed inside a range someone else deletes stays where that was, and for each style property the last change to reach the server wins. |
+> | EC2 | A copy differs from the server's: it is found within a minute of being connected, and before any offline edits merge, and is replaced by the server's text, while its unsaved edits are kept for copying, not merged, and the person is told, as an exception to FR1 and FR4 (assumed). |
+> | EC3 | Someone loses access, or may only view, with edits unsaved: those edits are refused and kept for copying, and the rest of the document leaves the device when it next connects, unless they may still view it, as an exception to FR4. |
+> | EC4 | A third of all sessions reconnect within a minute, each with unsaved edits: none is lost, people who stayed connected notice nothing, and everyone is back within 5 minutes, recently edited documents first, as an exception to FR3 and NFR2 (assumed). |
+> | EC5 | 100,000 people open one document: its 100 live editors notice nothing, everyone else gets text at most 10 seconds old, a waiting editor gets a place when one frees, and beyond 100,000 the text may be older, as an exception to FR3 (assumed). |
+>
+> | ID | Preference |
+> | --- | --- |
+> | LLD4 | A document holds text, character and paragraph styles and lists, an image is a reference that takes one character's place, and a document that has reached 1 million characters takes only edits that don't lengthen it. |
+
+### 3.10
+Question: The deciding trade-offs, stated back in the staff engineer's words.
+Asked: 01/01/27
+Answer: "" (01/01/27)
+
+> 1. Nothing reaches others before it's saved: a slow store slows everyone, but nobody builds on an edit that vanishes.
+> 2. Every edit is kept: a growing bill instead of a job that deletes history.
+> 3. An offline stretch merges as one change: fast, but its keystroke detail is gone.
+> 4. Typed words always survive: stray fragments instead of lost work.
+> 5. Viewers read text up to 10 seconds old: a crowd can't touch the editors, but a lone viewer sees typing late.
+
+### 3.11
+Question: Is there anything else, that nobody asked?
+Asked: 01/01/27
+Answer: "One thing. A bad release is likelier to damage documents than a lost zone, and it damages them in every zone at once. I add no row, but the RFC must say how EC2's alert stops a rollout, and how a damaged document is rebuilt from its kept edits." (01/01/27)
