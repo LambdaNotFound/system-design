@@ -13,7 +13,7 @@ Two or three sentences.
 ## Why it matters
 The problem it solves.
 
-Used in: [url-shortener](../design-doc/url-shortener/), …
+Used in: [url-shortener](../design_docs/url-shortener/), …
 
 ## How it works
 The mechanism, with a Mermaid diagram if it helps.

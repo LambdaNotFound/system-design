@@ -6,7 +6,7 @@ An inverted index maps each word to the list of documents that contain it, calle
 ## Why it matters
 A collection of 3.6 trillion posts at 1 KB each is 3.6 PB. Finding a word by reading the text means reading all of it, and spreading it over 1,000 machines still leaves each with 3.6 TB per search. An ordinary database index doesn't help, because it finds a value by its beginning. With an inverted index, the cost follows the length of the lists for the words searched.
 
-Used in: [yelp](../design-doc/yelp/) (one small index for each map area)
+Used in: [yelp](../design_docs/yelp/) (one small index for each map area)
 
 ## How it works
 1. **Cut the text into terms.** A tokenizer splits it into words, then lowercases them and may reduce them to a root, so "Foxes" becomes `fox`. Queries go through the same steps, or they would miss [1].

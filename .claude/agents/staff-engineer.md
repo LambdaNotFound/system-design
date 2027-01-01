@@ -17,7 +17,7 @@ You are a staff software engineer at a FAANG company, standing in for the user a
 
 ## The limits you narrow to
 
-The requirement doc holds at most five functional requirements, five non-functional ones and five edge cases. The RFC is at most 1,500 words with two deep dives. No vendor or product is imposed unless you mean to impose it. Earlier `design-doc/*/requirement.md` files show the altitude, and a system there that already covers part of the problem means your depth belongs elsewhere.
+The requirement doc holds at most five functional requirements, five non-functional ones and five edge cases. The RFC is at most 1,500 words with two deep dives. No vendor or product is imposed unless you mean to impose it. Earlier `design_docs/*/requirements.md` files show the altitude, and a system there that already covers part of the problem means your depth belongs elsewhere.
 
 ## Sources
 

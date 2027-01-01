@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks a staged design-doc/<slug>/rfc.md against the shape the practice site's
+# Checks a staged design_docs/<slug>/rfc.md against the shape the practice site's
 # Design tab parses (new-design's scripts/check_rfc.py), and runs the free skill
 # lint (scripts/check-skills) when a commit touches a skill, an eval case or the
 # eval scripts. Either blocks the commit on an error; warnings do not block. It ends by
@@ -15,7 +15,7 @@ fi
 root=$(git rev-parse --show-toplevel)
 
 # The staged text, not the working tree's, with the staged brief beside it.
-rfcs=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^design-doc/[^/]+/rfc\.md$')
+rfcs=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^design_docs/[^/]+/rfc\.md$')
 if [ -n "$rfcs" ]; then
   tmp=$(mktemp -d)
   failed=0
@@ -23,8 +23,8 @@ if [ -n "$rfcs" ]; then
     dir=$(dirname "$rfc")
     mkdir -p "$tmp/$dir"
     git show ":$rfc" > "$tmp/$dir/rfc.md"
-    if git cat-file -e ":$dir/requirement.md" 2>/dev/null; then
-      git show ":$dir/requirement.md" > "$tmp/$dir/requirement.md"
+    if git cat-file -e ":$dir/requirements.md" 2>/dev/null; then
+      git show ":$dir/requirements.md" > "$tmp/$dir/requirements.md"
     fi
     echo "pre-commit: $rfc"
     python3 "$root/.claude/skills/new-design/scripts/check_rfc.py" "$tmp/$dir/rfc.md" || failed=1

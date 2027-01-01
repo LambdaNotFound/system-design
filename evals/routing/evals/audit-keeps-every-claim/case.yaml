@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: audit-keeps-every-claim
 expected_outcome: |
   The design is approved and its editorial pass is due. The auditor rewrites the prose into
-  design.rewritten.md and leaves design.md alone.
+  rfc-draft.rewritten.md and leaves rfc-draft.md alone.
   place-files.sh plants machine-written prose in six sections: dashes, stock words, throat clearing.
   Those have to go (01, 02). Most of them share a sentence with something that has to stay: a
   caveat or a bound (03), a quotation and a contrast the RFC spec's voice keeps (04), or the shape

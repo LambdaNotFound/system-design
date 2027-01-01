@@ -6,7 +6,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 
 | System | Status | Started | Code |
 |---|---|---|---|
-| [Delivery Service](design-doc/delivery-service/) | Reviewed | 12/16/26 | — |
+| [Delivery Service](design_docs/delivery-service/) | Reviewed | 12/16/26 | — |
 
 **Status:** Scoping → Scoped (requirements settled) → Drafting → Reviewed → Implemented
 

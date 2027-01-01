@@ -6,7 +6,7 @@ Calls between machines fail, often briefly. A timeout decides how long to wait, 
 ## Why it matters
 A web page calls service A, which calls B, which calls C, which reads a database. Each layer tries up to 4 times. One day the database is overloaded and refuses some queries. Each user's click may now become 4 × 4 × 4 = 64 queries, sent exactly when the database can't serve even one [1]. Users reload the page and multiply it again. The database was short of 10% and is now short by a factor of many, and it stays down after the original cause is gone, because the retries alone are enough to hold it there.
 
-Used in: [chatgpt](../design-doc/chatgpt/), [delivery-service](../design-doc/delivery-service/) (a jittered `Retry-After` on its 503s), [netflix](../design-doc/netflix/) (players try regions in turn, then back off with jitter), [whatnot](../design-doc/whatnot/)
+Used in: [chatgpt](../design_docs/chatgpt/), [delivery-service](../design_docs/delivery-service/) (a jittered `Retry-After` on its 503s), [netflix](../design_docs/netflix/) (players try regions in turn, then back off with jitter), [whatnot](../design_docs/whatnot/)
 
 ## How it works
 1. **Timeout.** Without one, a slow dependency takes every thread that calls it. Amazon starts from the delay that only 0.1% of calls exceed, and adds some room where delays are tightly grouped [2].

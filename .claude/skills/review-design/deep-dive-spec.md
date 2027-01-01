@@ -11,7 +11,7 @@ A reader who knows the requirement doc, and has not read the RFC or the ledger, 
 ```markdown
 # Review <k> deep dive: <the focus, or "the whole design">
 
-[RFC](rfc.md) · [ledger](review.md), section `Review <k>` · Verdict: <the review's verdict> · <date>
+[RFC](rfc.md) · [ledger](review-ledger.md), section `Review <k>` · Verdict: <the review's verdict> · <date>
 
 ## The design in brief
 

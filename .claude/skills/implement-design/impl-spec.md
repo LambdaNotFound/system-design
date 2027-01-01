@@ -24,8 +24,8 @@ line names the paths.
 
 | The slug is | The brief | `<dir>` |
 | --- | --- | --- |
-| A system or piece routed `design` | `rfc.md`, and `requirement.md` with its `## Amendment` sections | `design-doc/<slug>/` |
-| A piece routed `code` | `requirement.md` with its amendments | `design-doc/<slug>/` |
+| A system or piece routed `design` | `rfc.md`, and `requirements.md` with its `## Amendment` sections | `design_docs/<slug>/` |
+| A piece routed `code` | `requirements.md` with its amendments | `design_docs/<slug>/` |
 | A concept | `concepts/<slug>.md` | `concepts/<slug>/` |
 
 - The requirement doc says what must hold, by row ID. The RFC says
@@ -34,7 +34,7 @@ line names the paths.
   and the disagreement is a brief correction to report.
 - A concept note has no rows. Its How it works and Trade-offs and
   variants sections are the requirements, cited by heading.
-- `design.md`, `review.md` and `scoping.md` may be read for evidence,
+- `rfc-draft.md`, `review-ledger.md` and `scoping-record.md` may be read for evidence,
   residual risks and open questions. They bind nothing.
 
 ## Scope
@@ -131,8 +131,8 @@ Covers: <N> amendments, <M> scope lines
   so they reach the crate only through its public API and the
   approved set is one folder.
 - **Doc comments** state each public item's contract and name where
-  it comes from: `/// See design-doc/<slug>/rfc.md, Retry Scheduler.`,
-  `/// See design-doc/<slug>/requirement.md, FR2.`, or
+  it comes from: `/// See design_docs/<slug>/rfc.md, Retry Scheduler.`,
+  `/// See design_docs/<slug>/requirements.md, FR2.`, or
   `/// See concepts/<slug>.md, How it works.`
 - **Tests** pin the behavior the brief promises, the edge cases it
   calls out included: boundaries, concurrency, failure handling. Each

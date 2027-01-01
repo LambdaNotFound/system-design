@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """scope-problem's own lint, run by scripts/check-skills.
 
-The resume table reads progress lines from scoping.md. Each line must be named
+The resume table reads progress lines from scoping-record.md. Each line must be named
 the same way in three places: the resume table (SKILL.md), the progress-line
 table (requirement-spec.md), and the instruction that adds it (SKILL.md or
 sign-off.md). A line that is tested but never written sends every resume to

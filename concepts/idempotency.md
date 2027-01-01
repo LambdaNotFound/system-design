@@ -6,7 +6,7 @@ An operation is idempotent when doing it twice leaves the same result as doing i
 ## Why it matters
 A phone sends "pay $50" and the connection drops before the answer comes. The phone can't tell whether the request was lost on the way in, which means no payment, or the answer was lost on the way out, which means one payment. Not retrying risks an unpaid order, and retrying risks paying twice. No timeout or faster network removes the doubt. Every retry, queue redelivery and double click leads to this question, so any design with [retries](retries-and-circuit-breakers.md) needs an answer to it.
 
-Used in: [ticketmaster](../design-doc/ticketmaster/) (`pay_key`), [delivery-service](../design-doc/delivery-service/) (`key` on orders and restocks), [yelp](../design-doc/yelp/) (`request_id`), [chatgpt](../design-doc/chatgpt/), [whatnot](../design-doc/whatnot/), [netflix](../design-doc/netflix/) (`play_id`)
+Used in: [ticketmaster](../design_docs/ticketmaster/) (`pay_key`), [delivery-service](../design_docs/delivery-service/) (`key` on orders and restocks), [yelp](../design_docs/yelp/) (`request_id`), [chatgpt](../design_docs/chatgpt/), [whatnot](../design_docs/whatnot/), [netflix](../design_docs/netflix/) (`play_id`)
 
 ## How it works
 1. The client makes a random key, usually a UUID, when the user presses the button, and sends the same key with every retry of that press.

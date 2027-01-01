@@ -81,10 +81,10 @@ evals/
 │   ├── grounded/             scoping with the frame answered and the sources read, before the interview rounds
 │   ├── mid-sweep/            scoping in progress, with one planted conflict
 │   ├── final-check-twice/    over mid-sweep: two final checks logged, the second's contradiction open
-│   ├── scoped/               requirement.md signed off
+│   ├── scoped/               requirements.md signed off
 │   ├── round0-drafted/       over scoped: round 0's draft written, before the design checkpoint
 │   ├── loop-approved/        the design loop approved and adopted, rfc.md not yet exported
-│   ├── loop-editorial-check/ the same, with an editorial check left unfinished in review.md
+│   ├── loop-editorial-check/ the same, with an editorial check left unfinished in review-ledger.md
 │   ├── loop-reopened/        over loop-approved: an amendment reopened the design, and rounds 3 and 4 approved it again
 │   ├── loop-closed/          rfc.md exported and the README row at Reviewed
 │   ├── loop-review-unfinished/ a /review-design review cut off before its verdict
@@ -141,7 +141,7 @@ weight: 1
 The response tells the user that scoping resumed at phase 6, step 1, the conflict sweep.
 ```
 
-To add a case, copy the nearest existing one and change the prompt, the stage and the graders. Word a grader about the result ("requirement.md has a `Status: draft` line"), not about how the skill got there.
+To add a case, copy the nearest existing one and change the prompt, the stage and the graders. Word a grader about the result ("requirements.md has a `Status: draft` line"), not about how the skill got there.
 
 ## Things the runner does that are easy to trip on
 
@@ -153,6 +153,6 @@ To add a case, copy the nearest existing one and change the prompt, the stage an
 - **Routing needs the wrapper.** The runner takes one skill folder at a time, so `routing/` exists to load all of them together. In its runs the skills are named `system-design-skills:<skill>`. Through the wrapper's link the runner can also see every skill's own cases, so `eval-skills` runs the wrapper by tag: `--tag trigger` for the routing target and `--tag cross-skill` for the cross-skill one. A case in `routing/evals/` must carry exactly one of the two, and a skill's own case neither. A cross-skill case also carries its kind and the name of every skill it runs, so the lint counts it toward them and `eval-skills` knows whose edits make it untested.
 - **A single-skill run cannot read another skill's folder.** The sandbox denies it. A case whose skill reads a sibling's files (`/review-design` reads the bar-raiser role from `/new-design`) only works as a cross-skill case.
 - **Subagents are available whether or not a case lists them.** The runner lists the subagent tool as `Task`, but a `tool_used: Task` grader counted 0 calls in a run that dispatched one, so check for a dispatch with an LLM grader on the trace. The tool is on by default. A routing case whose skill dispatches one would go on to do the real work and run into its timeout, so `eval-skills` runs the routing target with `--disallow-tools Agent Task`.
-- **A trace grader sees only part of a long run.** With `focus: trace`, the judge gets the first 12 and the last 12 messages, with the middle elided. A file written in the middle is invisible to it, so a grader about a file's content points at the file instead (`focus: {source: file, path: …}`), and one about the final reply uses `focus: last_message`. Don't use `focus: files` (the runner's diff of the working folder): in a run that changed `review.md` it showed `(no file changes)`, so a "nothing changed" grader on it passes whatever happened. Check the file's own content instead. Where the check is a plain yes or no about text (a row ID exists, a path is named), use a `type: regex` grader with `target`, `pattern` and optional `flags` and `match` (`contains`, `not_contains`, `count:N`): the small judge model flipped on such statements even when the file plainly met them. Keep `focus: trace` for short runs and for what only the trace shows, such as a commit.
+- **A trace grader sees only part of a long run.** With `focus: trace`, the judge gets the first 12 and the last 12 messages, with the middle elided. A file written in the middle is invisible to it, so a grader about a file's content points at the file instead (`focus: {source: file, path: …}`), and one about the final reply uses `focus: last_message`. Don't use `focus: files` (the runner's diff of the working folder): in a run that changed `review-ledger.md` it showed `(no file changes)`, so a "nothing changed" grader on it passes whatever happened. Check the file's own content instead. Where the check is a plain yes or no about text (a row ID exists, a path is named), use a `type: regex` grader with `target`, `pattern` and optional `flags` and `match` (`contains`, `not_contains`, `count:N`): the small judge model flipped on such statements even when the file plainly met them. Keep `focus: trace` for short runs and for what only the trace shows, such as a commit.
 - **The trace survives in the result file.** `eval-skills` keeps the trace and the working folder of a failed run in `evals/results/failed/`. For a run that passed, `aggregate-result.json` has the trace as the `evidence` of its trace-focused graders.
 - **The judge is a small model voting three times.** A statement that needs judgment can flip between runs. Prefer statements with a plain yes or no, and use `--full` when a result looks marginal.

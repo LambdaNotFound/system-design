@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/design.rewritten.md
+  path: design_docs/rate-limiter/rfc-draft.rewritten.md
 pattern: "^- \\*\\*[^*\\n]+\\.\\*\\* Pro: [^\\n]+ Con: [^\\n]+$"
 flags: m
 match: count:3

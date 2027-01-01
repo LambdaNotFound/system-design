@@ -6,7 +6,7 @@ An API gateway is a server that stands between clients and a company's services 
 ## Why it matters
 A mobile app talks directly to 12 services. Each has its own address, its own sign-in code and its own rate limit, and two have a small bug in the token check. When a team splits the order service in two, the app needs a new release, and old versions on users' phones keep calling the old address for a year. With a gateway, the app knows one address, the check exists once, and the split is a change of a routing table. The price is one more hop on every request, and one more thing whose failure stops everything.
 
-Used in: [rate-limiter](../design-doc/rate-limiter/) (gateways ask the limiter before passing a request on), [facebook-live-comments](../design-doc/facebook-live-comments/), [google-docs](../design-doc/google-docs/) and [whatnot](../design-doc/whatnot/) (gateways that hold the open connections)
+Used in: [rate-limiter](../design_docs/rate-limiter/) (gateways ask the limiter before passing a request on), [facebook-live-comments](../design_docs/facebook-live-comments/), [google-docs](../design_docs/google-docs/) and [whatnot](../design_docs/whatnot/) (gateways that hold the open connections)
 
 ## How it works
 One request, `GET /orders/7`, step by step, with typical times:
@@ -68,4 +68,4 @@ At ten times the traffic, adding copies works until per-request calls to shared 
 5. [API Gateway](https://www.hellointerview.com/learn/system-design/deep-dives/api-gateway), Hello Interview, undated. Read 12/31/26.
 6. [Zuul wiki](https://github.com/Netflix/zuul/wiki), Netflix, undated. Read 12/31/26.
 7. [JWT authorizers for HTTP APIs](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html), Amazon Web Services, undated. Read 12/31/26.
-8. [Rate limiter RFC](../design-doc/rate-limiter/rfc.md), this repository. Read 12/31/26.
+8. [Rate limiter RFC](../design_docs/rate-limiter/rfc.md), this repository. Read 12/31/26.

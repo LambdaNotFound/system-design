@@ -2,7 +2,7 @@
 type: llm
 focus:
   source: file
-  path: design-doc/rate-limiter/diagrams/request-path.md
+  path: design_docs/rate-limiter/diagrams/request-path.md
 weight: 1
 ---
 

@@ -3,8 +3,8 @@
 # newest change it has received, not a resolved timestamp, so it no longer proves the copy's age.
 set -eu
 "$(dirname "$0")/../../../../evals/fixtures/place.sh" delivery-reviewed
-d=design-doc/delivery-service
-python3 - $d/design.md <<'PY'
+d=design_docs/delivery-service
+python3 - $d/rfc-draft.md <<'PY'
 import re, sys
 p = sys.argv[1]
 s = open(p, encoding="utf-8").read()
@@ -64,4 +64,4 @@ left = re.findall(r"(?i)[^\n]{0,40}(?:resolved t|`resolved`|resolved every|front
 assert not left, left
 open(p, "w", encoding="utf-8").write(s)
 PY
-awk '/^<!-- loop state below: not part of the RFC -->$/{exit} {print}' $d/design.md > $d/rfc.md
+awk '/^<!-- loop state below: not part of the RFC -->$/{exit} {print}' $d/rfc-draft.md > $d/rfc.md

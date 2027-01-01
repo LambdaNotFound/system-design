@@ -40,9 +40,9 @@ from score_deck import score  # noqa: E402
 
 # Each bench case and the deck it must write, relative to the run's working folder.
 CASES = {
-    "rfc-becomes-checked-deck": "design-doc/rate-limiter/deck/deck.md",
+    "rfc-becomes-checked-deck": "design_docs/rate-limiter/deck/deck.md",
     "concept-note-becomes-deck": "concepts/sliding-window-counter/deck/deck.md",
-    "interview-deck-follows-interview-order": "design-doc/rate-limiter/deck/deck.md",
+    "interview-deck-follows-interview-order": "design_docs/rate-limiter/deck/deck.md",
 }
 BINARY = {"deck_written", "over_budget"}
 # metric -> (better direction, absolute tolerance). A mean that moves the wrong way by more

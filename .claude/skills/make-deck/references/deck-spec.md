@@ -21,7 +21,7 @@ that is exactly `---`:
 ```markdown
 ---
 title: URL Shortener
-source: design-doc/url-shortener/rfc.md
+source: design_docs/url-shortener/rfc.md
 slides: 12
 author: "@author"
 date: 11/18/26

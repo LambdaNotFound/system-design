@@ -12,9 +12,9 @@
 - Brief to RFC: where each part of the requirement doc lands
 
 This file is the contract for the RFC that `/new-design` produces: the
-investigator shapes `design.md` to it, and the bar-raiser reviews
+investigator shapes `rfc-draft.md` to it, and the bar-raiser reviews
 against it. The loop calls the signed requirement doc,
-`design-doc/<slug>/requirement.md`, the brief. `rfc-exemplar.md`, beside this file,
+`design_docs/<slug>/requirements.md`, the brief. `rfc-exemplar.md`, beside this file,
 shows every section in one fictional RFC; read it before drafting.
 Where the two differ, this file wins. Where this file is silent,
 follow the exemplar. A team with its own RFC template can edit this
@@ -29,7 +29,7 @@ file: the loop's agents read it fresh every round.
    then `## Evidence`, `## Revision log`, and `## Objection responses`.
 
 The publishable RFC runs from line 1 down to that marker, and the loop
-exports it as `rfc.md`. The loop sections stay in `design.md` as the
+exports it as `rfc.md`. The loop sections stay in `rfc-draft.md` as the
 audit trail.
 
 ## Length
@@ -47,14 +47,14 @@ blocks, the Appendix, References, or anything below the loop-state
 marker. Measure it, never estimate:
 
 ```sh
-awk 'NR==1{next} /^<!-- loop state below: not part of the RFC -->$/ || /^#+ (Appendix|References)/{exit} /^```mermaid/{m=1} m{if(/^```[ \t]*$/)m=0; next} /^#/{q=/^#+ ((Functional|Non-functional) Requirements|Edge Cases)/} q&&/^\|/{next} /^\|[-: |]+\|$/{next} {gsub(/\|/," "); n+=NF} END{print n+0}' <loop dir>/design.md
+awk 'NR==1{next} /^<!-- loop state below: not part of the RFC -->$/ || /^#+ (Appendix|References)/{exit} /^```mermaid/{m=1} m{if(/^```[ \t]*$/)m=0; next} /^#/{q=/^#+ ((Functional|Non-functional) Requirements|Edge Cases)/} q&&/^\|/{next} /^\|[-: |]+\|$/{next} {gsub(/\|/," "); n+=NF} END{print n+0}' <loop dir>/rfc-draft.md
 ```
 
 The Appendix has a cap of its own, 300 words from its heading to
 References:
 
 ```sh
-awk '/^<!-- loop state below: not part of the RFC -->$/{exit} /^#+ References/{a=0} a{n+=NF} /^#+ Appendix/{a=1} END{print n+0}' <loop dir>/design.md
+awk '/^<!-- loop state below: not part of the RFC -->$/{exit} /^#+ References/{a=0} a{n+=NF} /^#+ Appendix/{a=1} END{print n+0}' <loop dir>/rfc-draft.md
 ```
 
 Fit the budget by saying each thing once, not by thinning the design:
@@ -355,7 +355,7 @@ required, derived, measured, or cited.
 
 ## Brief to RFC
 
-| Requirement doc (`requirement.md`) | RFC |
+| Requirement doc (`requirements.md`) | RFC |
 | --- | --- |
 | Problem Statement | Background and Problem Statement, expanded with what the investigation found |
 | The `Out of scope:` line | Out of Scope bullets, each with its reason or destination |

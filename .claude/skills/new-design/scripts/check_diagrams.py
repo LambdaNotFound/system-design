@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Draw every Mermaid block of a Markdown file, and save a picture of each to look at.
 
-    check_diagrams.py design-doc/<slug>/design.md               pictures in a new temp folder
+    check_diagrams.py design_docs/<slug>/rfc-draft.md               pictures in a new temp folder
     check_diagrams.py <file.md> --out <dir>                     or in this one
 
 It prints one line per block: its line number, its type, and where its picture is, or the
-error. A design.md is checked down to its loop-state marker. An error is a block Mermaid can't
+error. A rfc-draft.md is checked down to its loop-state marker. An error is a block Mermaid can't
 parse, or a `;` inside a sequence message: that ends the statement, so what follows is read as
 another one, and the diagram can still draw with the message cut short. A block that draws can
 still be wrong, with lines through boxes or labels on top of each other: look at each picture.

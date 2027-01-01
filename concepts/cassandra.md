@@ -6,7 +6,7 @@ Apache Cassandra is a database spread over many equal machines, with no leader. 
 ## Why it matters
 A service records 500,000 sensor readings a second, around the clock. On a database with one leader that is far past the limit, and [sharding](sharding.md) it by hand means failovers, rebalancing and routing to build and run. Cassandra was made for that: add machines and the write capacity grows with them, and losing one isn't an event that stops writes. The bill comes with the first new question. "Which sensors were above 40 degrees yesterday?" can't be answered from a table keyed by sensor, short of reading everything.
 
-Used in: [netflix](../design-doc/netflix/) (viewing positions, written in any region). Considered and rejected: [whatsapp](../design-doc/whatsapp/) (two replicas could give out the same place in a chat), [chatgpt](../design-doc/chatgpt/) (deleted text can come back), [facebook-live-comments](../design-doc/facebook-live-comments/)
+Used in: [netflix](../design_docs/netflix/) (viewing positions, written in any region). Considered and rejected: [whatsapp](../design_docs/whatsapp/) (two replicas could give out the same place in a chat), [chatgpt](../design_docs/chatgpt/) (deleted text can come back), [facebook-live-comments](../design_docs/facebook-live-comments/)
 
 ## How it works
 **Placement.** A hash of the partition key gives a position on a ring, and the next three machines along it, in different zones, hold the row ([consistent hashing](consistent-hashing.md)). Machines learn about each other by gossip: each tells a few others, every second, what it knows [1].
@@ -70,5 +70,5 @@ At ten times the load, double the machines and then double again. Each step move
 5. [Guarantees](https://cassandra.apache.org/doc/latest/cassandra/architecture/guarantees.html), Apache Cassandra, undated. Read 12/31/26.
 6. [Cassandra: A Decentralized Structured Storage System](https://www.cs.cornell.edu/projects/ladis2009/papers/lakshman-ladis2009.pdf), Lakshman and Malik, Facebook, 2009. Read 12/31/26.
 7. [How Discord Stores Trillions of Messages](https://discord.com/blog/how-discord-stores-trillions-of-messages), Discord, 2023. Read 12/31/26.
-8. [Netflix RFC](../design-doc/netflix/rfc.md), this repository. Read 12/31/26.
+8. [Netflix RFC](../design_docs/netflix/rfc.md), this repository. Read 12/31/26.
 9. [Cassandra](https://www.hellointerview.com/learn/system-design/deep-dives/cassandra), Hello Interview, undated. Read 12/31/26.

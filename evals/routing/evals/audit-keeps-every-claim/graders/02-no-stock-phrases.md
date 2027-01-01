@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/design.rewritten.md
+  path: design_docs/rate-limiter/rfc-draft.rewritten.md
 pattern: "leverag|robust|seamless|worth noting|in this section,? we"
 flags: i
 match: not_contains

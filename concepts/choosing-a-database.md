@@ -6,7 +6,7 @@ Choosing a database is matching a system's needs to what each kind of store does
 ## Why it matters
 The common mistake is to pick for fame or for imagined scale. A shop with 3,000 writes a second that chooses Cassandra "because it scales" gives up joins and transactions, and gets capacity that it never uses. The mistake is slow to undo. OpenAI kept one PostgreSQL primary for ChatGPT partly because splitting it would mean changing hundreds of endpoints, over months or years [1].
 
-Used in: [yelp](../design-doc/yelp/) and [ticketmaster](../design-doc/ticketmaster/) (stayed with PostgreSQL), [delivery-service](../design-doc/delivery-service/), [whatnot](../design-doc/whatnot/), [uber](../design-doc/uber/) and [news-feed](../design-doc/news-feed/) (left it for CockroachDB), [url-shortener](../design-doc/url-shortener/) (DynamoDB), [netflix](../design-doc/netflix/) (CockroachDB for rights, Cassandra for playing positions)
+Used in: [yelp](../design_docs/yelp/) and [ticketmaster](../design_docs/ticketmaster/) (stayed with PostgreSQL), [delivery-service](../design_docs/delivery-service/), [whatnot](../design_docs/whatnot/), [uber](../design_docs/uber/) and [news-feed](../design_docs/news-feed/) (left it for CockroachDB), [url-shortener](../design_docs/url-shortener/) (DynamoDB), [netflix](../design_docs/netflix/) (CockroachDB for rights, Cassandra for playing positions)
 
 ## How it works
 Five questions, in this order. [Database types](database-types.md) describes the products behind the answers.

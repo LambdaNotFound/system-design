@@ -6,7 +6,7 @@ Data modeling decides what records exist, what identifies each one, how they ref
 ## Why it matters
 A shop stores the customer's address on every order and nowhere else. When a customer moves, a script must find and change all their open orders, and one that it misses sends a parcel to the old home. The opposite mistake is as common: the order holds only a customer ID, so after the move, last year's invoice shows an address it was never sent to. The two facts, "where this customer lives" and "where this parcel went", look alike and belong in different places. A schema that confuses them can't be repaired by adding servers.
 
-Used in: [yelp](../design-doc/yelp/) (star totals kept on each business row), [uber](../design-doc/uber/) (a promise as its own row, so that no driver gets two), [whatsapp](../design-doc/whatsapp/), [ticketmaster](../design-doc/ticketmaster/) (every key starts with the event)
+Used in: [yelp](../design_docs/yelp/) (star totals kept on each business row), [uber](../design_docs/uber/) (a promise as its own row, so that no driver gets two), [whatsapp](../design_docs/whatsapp/), [ticketmaster](../design_docs/ticketmaster/) (every key starts with the event)
 
 ## How it works
 1. **List the entities**: user, order, product. Each gets a table and an ID that the system makes up. Emails and phone numbers change, so they're poor keys.

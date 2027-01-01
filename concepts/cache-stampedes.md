@@ -6,7 +6,7 @@ A cache stampede happens when many requests miss the same key at the same moment
 ## Why it matters
 A home page is cached for 60 seconds, read 1,000 times a second, and takes 200 ms to rebuild. When it expires, 200 requests arrive before the first rebuild finishes, and the database runs the same heavy query 200 times at once. That slows it, so the rebuild takes 2 seconds, and now 2,000 requests pile up. The cache's average hit rate still reads 99%. Facebook measured the effect on a set of keys prone to it: a peak of 17,000 database queries a second, which fell to 1,300 once one client at a time could rebuild a key [1].
 
-Used in: [distributed-cache](../design-doc/distributed-cache/) (a token lets one caller fetch), [url-shortener](../design-doc/url-shortener/) (requests for the same code share one read), [news-feed](../design-doc/news-feed/) (a page server asks once and shares the answer)
+Used in: [distributed-cache](../design_docs/distributed-cache/) (a token lets one caller fetch), [url-shortener](../design_docs/url-shortener/) (requests for the same code share one read), [news-feed](../design_docs/news-feed/) (a page server asks once and shares the answer)
 
 ## How it works
 Three defenses, from the simplest up:

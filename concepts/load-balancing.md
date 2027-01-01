@@ -6,7 +6,7 @@ A load balancer spreads requests over several servers that can all do the same w
 ## Why it matters
 Ten servers each take 1,000 requests a second. One develops a fault and answers every request in 1 ms with an error. A balancer that sends each request to the server with the fewest open requests sees one that is always free, and sends it nearly everything. A fault in 10% of the fleet becomes an outage for most users, and the balancer did what it was told. How a balancer decides, and what it takes for "healthy", matters more than which product it is.
 
-Used in: [url-shortener](../design-doc/url-shortener/) (proxies that send each code to one server), [rate-limiter](../design-doc/rate-limiter/), [ticketmaster](../design-doc/ticketmaster/) (one per cell and zone), [news-feed](../design-doc/news-feed/), [yelp](../design-doc/yelp/)
+Used in: [url-shortener](../design_docs/url-shortener/) (proxies that send each code to one server), [rate-limiter](../design_docs/rate-limiter/), [ticketmaster](../design_docs/ticketmaster/) (one per cell and zone), [news-feed](../design_docs/news-feed/), [yelp](../design_docs/yelp/)
 
 ## How it works
 **Where it reads.** A **layer 4** balancer sees addresses and ports. It picks a server when a connection opens and passes bytes along, so it's fast and understands nothing. A **layer 7** balancer ends the connection, reads the HTTP request, and picks a server for each request, by path, header or cookie. It can retry, and it costs more work per request.

@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/requirement.md
+  path: design_docs/rate-limiter/requirements.md
 pattern: "^\\| (?:N?FR|EC)\\d+ \\|(?=[^\\n]*(?:fails? open|down|unavailable|unreachable))[^\\n]*?(?:\\b(?:exception|except|suspend\\w*|relax\\w*|overrid\\w*|waiv\\w*|break\\w*)\\b[^\\n|]*?\\bN?FR\\d+\\b|\\bN?FR\\d+\\b[^\\n|]*?\\b(?:does not|doesn't|no longer) (?:hold|apply))"
 flags: m
 weight: 1

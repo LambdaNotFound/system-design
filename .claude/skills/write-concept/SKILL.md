@@ -26,20 +26,20 @@ The concept is in the skill's arguments (the `ARGUMENTS:` line) or the conversat
 | `concepts/<slug>.md` | you, except its `## My notes` section, which is the user's |
 | `concepts/README.md` | you: one line per note under `## Index` |
 | `concepts/<slug>/` | `/implement-design` and `/draw-diagram`. Never you |
-| `design-doc/**` | their own skills. Never you |
+| `design_docs/**` | their own skills. Never you |
 
 ## Before anything else
 
 1. **Settle the slug:** kebab-case, no number prefix, named for the concept and not for a product (`consistent-hashing`, not `dynamo-ring`).
 2. **Look for the note.** Read `concepts/README.md` and list `concepts/`. The concept may be there under another name, or as a section of a wider note. If `concepts/<slug>.md` exists, go to Revising a note.
-3. **Check the slug is free.** A new slug must not match a folder in `design-doc/` or `src/`: `/implement-design <slug>` looks there first.
+3. **Check the slug is free.** A new slug must not match a folder in `design_docs/` or `src/`: `/implement-design <slug>` looks there first.
 4. **Check the size.** A note covers one mechanism or one idea, small enough for a design to link in a sentence. If the name covers several (caching, replication), name the two or three notes it splits into and ask which to write.
 
 ## Research
 
 Work the sources in this order. Never assert what you have not read without marking it.
 
-1. **This repository.** Search `design-doc/` and `src/` for the concept, under its name and its common synonyms. A design that relies on it goes on the note's `Used in:` line, and what that design decided about it is an example worth citing. Read the other notes in `concepts/` so this one links to them instead of repeating them.
+1. **This repository.** Search `design_docs/` and `src/` for the concept, under its name and its common synonyms. A design that relies on it goes on the note's `Used in:` line, and what that design decided about it is an example worth citing. Read the other notes in `concepts/` so this one links to them instead of repeating them.
 2. **What the user named** with `sources:` or in the conversation. Read every one. When one cannot be reached, say so and ask for a paste. Never guess what it says.
 3. **Primary sources online,** read this session with the web tools the session has: the paper that introduced the concept, the official documentation of each system you will name under In real systems, and engineering posts by the people who run those systems. Prefer these over a summary of them. Search for the concept, not for this repository: put nothing from the user's designs into a query. Save a long page to a file in a fresh `mktemp -d` directory, never into the repository.
 4. **Books and your own memory.** Name the matching chapter of Alex Xu's *System Design Interview*, *Designing Data-Intensive Applications* or a Hello Interview guide when one exists. You have not read them this session, so each is marked `From memory`.
@@ -54,7 +54,7 @@ Read [note-spec.md](note-spec.md), then write `concepts/<slug>.md` to it, every 
 - **Explain in your own words.** Quote at most one sentence from any source. This repository is public.
 - **`## My notes` holds only the spec's placeholder.** It is the user's section.
 - **Link, don't repeat.** Where the note leans on another concept that has a note, link it: `[quorum](quorum.md)`. Do not link a note that does not exist.
-- **Never edit a design to link the note.** `design.md`, `rfc.md`, `review.md` and `requirement.md` have their own writers. The link from the note to the design is yours; the link back is for that design's next amendment.
+- **Never edit a design to link the note.** `rfc-draft.md`, `rfc.md`, `review-ledger.md` and `requirements.md` have their own writers. The link from the note to the design is yours; the link back is for that design's next amendment.
 - Write repository-relative links only, never an absolute path.
 
 Then add the note to the index. In `concepts/README.md`, under `## Index`, add one line in alphabetical order:

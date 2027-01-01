@@ -6,7 +6,7 @@ Apache ZooKeeper is a small, very reliable store in which the servers of a large
 ## Why it matters
 Three copies of a scheduler run, and one of them should be active. Each pings the others, and takes over when the active one is silent. Then a switch fails. Both halves hear silence, two schedulers run, and every customer is billed twice. No amount of pinging solves it, because "dead" and "unreachable" look the same. A majority does: of three voters, only one side of a split can have two. Writing such a voting protocol is famously hard to get right, so systems rent it from a store that has one.
 
-Used in: no design yet. [distributed-cache](../design-doc/distributed-cache/) considered etcd's leases and rejected them: an election of about a second would let all its shorter leases run out
+Used in: no design yet. [distributed-cache](../design_docs/distributed-cache/) considered etcd's leases and rejected them: an election of about a second would let all its shorter leases run out
 
 ## How it works
 Data is a tree of small nodes (znodes), like files that are also folders. One server is the leader. Every write goes through it and is done when a majority has it on disk. Any server answers reads from its own memory [1].

@@ -46,7 +46,7 @@ Your files are `<dir>/impl.md` and everything under `src/`: the crate,
 `src/Cargo.toml` and `src/Cargo.lock`. `impl-run.md` and
 `impl-checks/` belong to the lead, and `impl-review.md` to the
 bar-raiser. You never write those, the brief, any other file in a
-`design-doc/` or `concepts/` folder, or the root `README.md`.
+`design_docs/` or `concepts/` folder, or the root `README.md`.
 
 Commit nothing, stage nothing, push nothing. You share one working
 tree with the lead and the reviewer, so never move it: `checkout`,

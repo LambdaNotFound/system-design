@@ -6,7 +6,7 @@ A rollup is a table of ready-made totals: one row for each stretch of time and e
 ## Why it matters
 Cloudflare counted 6 million web requests a second for its customers' dashboards in 2018. Keeping each request for a year, at 1,630 bytes, would have taken 274 PiB, and 18.5 PiB even in a compact column store with three copies. Totals for each customer and minute made a year of history affordable [1]. Any system that shows charts over events arrives at the same point: metrics, ad clicks, views, sales.
 
-Used in: [youtube-top-k](../design-doc/youtube-top-k/) (a count for each video and minute, and for each video and hour)
+Used in: [youtube-top-k](../design_docs/youtube-top-k/) (a count for each video and minute, and for each video and hour)
 
 ## How it works
 1. **Cut time into buckets.** An event at 12:07:41 belongs to the minute 12:07, by the time in the event and not by the time it arrived.

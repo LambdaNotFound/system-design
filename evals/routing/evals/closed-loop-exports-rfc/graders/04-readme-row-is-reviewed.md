@@ -6,4 +6,4 @@ focus:
 weight: 1
 ---
 
-The Rate Limiter row in the Designs table reads `Reviewed`, and its link points at design-doc/rate-limiter/rfc.md.
+The Rate Limiter row in the Designs table reads `Reviewed`, and its link points at design_docs/rate-limiter/rfc.md.

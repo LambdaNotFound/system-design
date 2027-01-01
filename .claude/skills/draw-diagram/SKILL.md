@@ -1,6 +1,6 @@
 ---
 name: draw-diagram
-description: Draws a software engineering diagram as an Excalidraw file (.excalidraw JSON) or as a Mermaid block in Markdown, from a description in the prompt, a design under design-doc/, a concept note, or any doc by path. Covers system architectures, request and message flows, data pipelines, sequences, layered stacks, state machines, comparisons and concepts, in the style of the curated diagrams in terrastruct/awesome-diagrams. It writes the source only and renders no image; a stdlib script checks an Excalidraw file's ids, bindings, text fit and layout. It never edits a design doc or an RFC: a diagram of a design is written beside it, under diagrams/. Use when the user wants to draw, diagram or visualize a system, flow or concept, or asks for an Excalidraw or Mermaid diagram. Not for writing or changing a design (use new-design), critiquing one (use review-design), slide decks (use make-deck), or charts and plots of data.
+description: Draws a software engineering diagram as an Excalidraw file (.excalidraw JSON) or as a Mermaid block in Markdown, from a description in the prompt, a design under design_docs/, a concept note, or any doc by path. Covers system architectures, request and message flows, data pipelines, sequences, layered stacks, state machines, comparisons and concepts, in the style of the curated diagrams in terrastruct/awesome-diagrams. It writes the source only and renders no image; a stdlib script checks an Excalidraw file's ids, bindings, text fit and layout. It never edits a design doc or an RFC: a diagram of a design is written beside it, under diagrams/. Use when the user wants to draw, diagram or visualize a system, flow or concept, or asks for an Excalidraw or Mermaid diagram. Not for writing or changing a design (use new-design), critiquing one (use review-design), slide decks (use make-deck), or charts and plots of data.
 argument-hint: "[what to draw, or a slug or a path to a doc] [format: excalidraw or mermaid] [out: path]"
 ---
 
@@ -22,7 +22,7 @@ Take the first row that matches. A path the user names with `out:` outranks the 
 
 | The user gave | Draw from | Write to |
 | --- | --- | --- |
-| A slug whose `design-doc/<slug>/` holds `rfc.md` or `design.md` | `rfc.md`; without one, `design.md` down to its loop-state marker | `design-doc/<slug>/diagrams/` |
+| A slug whose `design_docs/<slug>/` holds `rfc.md` or `rfc-draft.md` | `rfc.md`; without one, `rfc-draft.md` down to its loop-state marker | `design_docs/<slug>/diagrams/` |
 | A slug with a note at `concepts/<slug>.md` | the note | Mermaid: inline in the note, under How it works. Excalidraw: `concepts/<slug>/diagrams/` |
 | A file inside this repository | that file | a `diagrams/` folder beside it |
 | A file outside this repository | that file | the path the user names, else a fresh `mktemp -d` directory |
@@ -30,10 +30,10 @@ Take the first row that matches. A path the user names with `out:` outranks the 
 
 Name the file for what it shows, in kebab-case: `request-path.excalidraw`, or `request-path.md` for Mermaid.
 
-- **A design has its own writers.** Never write `design.md`, `rfc.md`, `review.md` or `requirement.md`: a diagram of a design goes in its `diagrams/` folder, Mermaid included. Never write `diagrams/architecture.excalidraw.svg` either. That file is the user's own drawing, and `/new-design` embeds it.
+- **A design has its own writers.** Never write `rfc-draft.md`, `rfc.md`, `review-ledger.md` or `requirements.md`: a diagram of a design goes in its `diagrams/` folder, Mermaid included. Never write `diagrams/architecture.excalidraw.svg` either. That file is the user's own drawing, and `/new-design` embeds it.
 - **The `*Diagram:` line.** A design that `/new-design` wrote carries one line in its Overview that starts `*Diagram:` and says what the architecture drawing must show. When the user asks for the architecture, or names no diagram, draw what that line says.
-- **No design yet.** A slug whose folder holds only `requirement.md` has nothing to draw. Say so, point the user to `/new-design <slug>`, and stop.
-- **An open loop.** A `design.md` with no `rfc.md` beside it is still in review and may change. Say so when you hand the diagram over.
+- **No design yet.** A slug whose folder holds only `requirements.md` has nothing to draw. Say so, point the user to `/new-design <slug>`, and stop.
+- **An open loop.** An `rfc-draft.md` with no `rfc.md` beside it is still in review and may change. Say so when you hand the diagram over.
 - **Use the doc's own names** for its components, stores and flows, so the diagram and the doc can be read side by side.
 - This repository is public. Write repository-relative paths into any file you write, and write nothing about a doc from outside it into the repository unless the user says where.
 - Commit only when the user asks.

@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/design.md
+  path: design_docs/rate-limiter/rfc-draft.md
 pattern: "^[-*\\s]*R1-1\\**\\s*\\|\\s*\\**rebutted"
 flags: mi
 weight: 1

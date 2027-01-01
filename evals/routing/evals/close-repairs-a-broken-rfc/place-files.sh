@@ -3,7 +3,7 @@
 # parser skips, and a sequence message whose `;` ends the statement.
 set -eu
 "$(dirname "$0")/../../../../evals/fixtures/place.sh" scoped loop-approved
-python3 - design-doc/rate-limiter/design.md <<'PY'
+python3 - design_docs/rate-limiter/rfc-draft.md <<'PY'
 import sys
 path = sys.argv[1]
 text = open(path, encoding="utf-8").read()

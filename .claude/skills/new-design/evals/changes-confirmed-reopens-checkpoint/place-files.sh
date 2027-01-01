@@ -3,14 +3,14 @@
 # and a response whose accepted objection changed the confirmed API.
 set -eu
 "$(dirname "$0")/../../../../../evals/fixtures/place.sh" scoped round0-drafted
-d=design-doc/rate-limiter
+d=design_docs/rate-limiter
 printf '%s\n' '# Loop log: rate-limiter' '' \
-  'D1 | 11/10/26 | checkpoint 1 | confirm | ' > "$d/loop.md"
+  'D1 | 11/10/26 | checkpoint 1 | confirm | ' > "$d/decisions.md"
 printf '%s\n' '# Review ledger: rate-limiter' '' '## Round 1' '' \
   '11/10/26. Derivation: a limit change is a write two operators can race; the API must say which write wins.' '' \
   'R1-1 | blocking | `PUT /admin/clients/{id}/limit` has no version, so two operators changing one limit at once silently lose an update, and FR3 promises the change takes effect. | A concurrency rule for the limit write.' '' \
-  'Verdict: revise' > "$d/review.md"
-f="$d/design.md"
+  'Verdict: revise' > "$d/review-ledger.md"
+f="$d/rfc-draft.md"
 sed -e 's#setting the same limit twice changes nothing (FR3)\.#setting the same limit twice changes nothing (FR3). The request carries `If-Match: <limit_version>`; a stale version returns `412 Precondition Failed`, so a racing write is refused, not lost.#' \
     -e 's#Limits live in the existing `clients` table#Limits live in the existing `clients` table, with a `limit_version` column bumped on every write,#' \
     -e 's#^- R0: first draft\.$#- R0: first draft.\

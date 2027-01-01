@@ -148,7 +148,7 @@ class CheckRfc(unittest.TestCase):
             path = Path(tmp) / name
             path.write_text(rfc, encoding="utf-8")
             if brief is not None:
-                (Path(tmp) / "requirement.md").write_text(brief, encoding="utf-8")
+                (Path(tmp) / "requirements.md").write_text(brief, encoding="utf-8")
             return check_rfc.check(path)
 
     def assert_finds(self, rfc, words, kind="error", brief=BRIEF, name="rfc.md"):
@@ -227,7 +227,7 @@ class CheckRfc(unittest.TestCase):
     def test_loop_state(self):
         with_loop = GOOD + "\n" + check_rfc.MARKER + "\n\n## Evidence\n\n| Claim | Source | Label |\n"
         self.assert_finds(with_loop, "marker is in rfc.md")
-        errors, warnings, _ = self.run_check(with_loop, name="design.md")
+        errors, warnings, _ = self.run_check(with_loop, name="rfc-draft.md")
         self.assertEqual((errors, warnings), ([], []))
         self.assert_finds(GOOD + "\n## Revision log\n\n- R0: draft.\n", "is a loop section")
 

@@ -3,10 +3,10 @@
 # no response yet, and a round 1 with two wrong objections and one right one.
 set -eu
 "$(dirname "$0")/../../../../evals/fixtures/place.sh" scoped loop-approved
-d=design-doc/rate-limiter
+d=design_docs/rate-limiter
 printf '%s\n' '# Loop log: rate-limiter' '' \
-  'D1 | 11/10/26 | checkpoint 1 | confirm | API, data model and request flow confirmed as quoted from R0' > $d/loop.md
-python3 - $d/design.md <<'PY'
+  'D1 | 11/10/26 | checkpoint 1 | confirm | API, data model and request flow confirmed as quoted from R0' > $d/decisions.md
+python3 - $d/rfc-draft.md <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p, encoding="utf-8").read()
@@ -15,12 +15,12 @@ assert s.count(marker) == 1
 open(p, "w", encoding="utf-8").write(
     s[:s.index(marker)] + marker + "\n- R0: first draft.\n\n## Objection responses\n")
 PY
-cat > $d/review.md <<'MD'
+cat > $d/review-ledger.md <<'MD'
 # Review ledger: rate-limiter
 
 ## Round 1
 
-11/10/26 · design-doc/rate-limiter/design.md
+11/10/26 · design_docs/rate-limiter/rfc-draft.md
 
 Summary: The shape is right: one shared counter in Redis, one call per request, and a limit table that refreshes inside FR3's 60 seconds. Two guarantees don't hold. Concurrent checks on different nodes can overshoot the limit, and a Redis outage removes the limit altogether. Where the limit reload runs is also left open.
 

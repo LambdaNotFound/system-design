@@ -6,7 +6,7 @@ Amazon DynamoDB is a key-value database that AWS runs entirely. A team creates a
 ## Why it matters
 A launch brings 50 times the normal traffic for one evening. With a self-run database, somebody had to guess that number months before and build for it, and would be paying for it afterwards. A DynamoDB table in its on-demand mode takes most such jumps and bills for the requests. The traps are of another kind. A table keyed by `country` sends half of all traffic to one partition, which has a fixed limit, and the table is throttled while it's 95% idle.
 
-Used in: [url-shortener](../design-doc/url-shortener/) (one table keyed by code, with an insert that succeeds only if the code is new), [chatgpt](../design-doc/chatgpt/) (the journal of replies, and conversations)
+Used in: [url-shortener](../design_docs/url-shortener/) (one table keyed by code, with an insert that succeeds only if the code is new), [chatgpt](../design_docs/chatgpt/) (the journal of replies, and conversations)
 
 ## How it works
 **Keys.** An item has a partition key and, optionally, a sort key. Items with the same partition key sit together in order of the sort key. `GetItem` reads one by its full key. `Query` reads a range within one partition key. `Scan` reads the whole table and is paid for in full.
@@ -71,6 +71,6 @@ At ten times the traffic, nothing changes for a well-spread key. A hot one gets 
 4. [Local secondary indexes](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/LSI.html), Amazon Web Services, undated. Read 12/31/26.
 5. [Time to Live](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/TTL.html), Amazon Web Services, undated. Read 12/31/26.
 6. [DynamoDB](https://www.hellointerview.com/learn/system-design/deep-dives/dynamodb), Hello Interview, undated. Read 12/31/26.
-7. [URL shortener RFC](../design-doc/url-shortener/rfc.md), this repository. Read 12/31/26.
+7. [URL shortener RFC](../design_docs/url-shortener/rfc.md), this repository. Read 12/31/26.
 8. [Global secondary indexes](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GSI.html), Amazon Web Services, undated. Read 12/31/26.
 9. On-demand price of $0.625 for a million write units in Northern Virginia, before discounts. From memory.

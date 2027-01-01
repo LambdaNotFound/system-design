@@ -6,7 +6,7 @@ Apache Flink is a system that runs programs over endless streams of events, such
 ## Why it matters
 A service reads clicks from [Kafka](kafka.md) and adds them up in memory, one total per ad and minute. Then three things happen. It crashes, and the last minutes of totals are gone. Traffic doubles, and the totals have to be divided over more machines while events keep arriving. A phone that was in a tunnel sends clicks from four minutes ago, for a minute whose total was already published. Each has a known cure, and building all three together is a project of months. Flink has them ready, and costs a cluster that somebody has to run.
 
-Used in: no design yet. [youtube-top-k](../design-doc/youtube-top-k/) considered it and builds its own counters with a second live copy, because its lists can't wait while a lost machine's state is restored
+Used in: no design yet. [youtube-top-k](../design_docs/youtube-top-k/) considered it and builds its own counters with a second live copy, because its lists can't wait while a lost machine's state is restored
 
 ## How it works
 A program is a chain of steps: a source, operators, a sink. `keyBy(ad_id)` sends all events of one ad to the same worker, which keeps that ad's state on the spot, so there's no database call for each event.
@@ -79,4 +79,4 @@ At ten times the events, add workers, up to the number of partitions in Kafka an
 5. [An overview of end-to-end exactly-once processing in Apache Flink](https://flink.apache.org/2018/02/28/an-overview-of-end-to-end-exactly-once-processing-in-apache-flink-with-apache-kafka-too/), Apache Flink, 2018. Read 12/31/26.
 6. [State backends](https://nightlies.apache.org/flink/flink-docs-stable/docs/ops/state/state_backends/), Apache Flink, undated. Read 12/31/26.
 7. [Lightweight Asynchronous Snapshots for Distributed Dataflows](https://arxiv.org/pdf/1506.08603), Carbone et al., 2015. Read 12/31/26.
-8. [YouTube top-k RFC](../design-doc/youtube-top-k/rfc.md), this repository. Read 12/31/26.
+8. [YouTube top-k RFC](../design_docs/youtube-top-k/rfc.md), this repository. Read 12/31/26.

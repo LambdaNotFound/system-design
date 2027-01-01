@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/scoping-interview.md
+  path: design_docs/rate-limiter/scoping-interview.md
 pattern: "^## Round 1 of[^\\n]*\\n(?:(?!## )[^\\n]*\\n)*?[^\\n]*(?:p9\\d|[Ll]oad test|[Tt]hroughput|[Ll]atency (?:bar|budget|target|threshold|limit|margin|stays|within|under|below)|(?:adds?|measur)[^\\n.]{0,60}latency)"
 flags: m
 match: not_contains

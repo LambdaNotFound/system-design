@@ -6,7 +6,7 @@ An API style is the shape of the contract between a program that asks and one th
 ## Why it matters
 A mobile home screen needs the user's name, five orders and one product picture for each. With strict REST that is one request for the user, one for the orders and five for the products. On a phone with an 80 ms round trip, the chain of three dependent steps takes at least 240 ms before anything is complete, and most of each response is fields nobody shows. One purpose-built endpoint fixes this screen, and the next screen needs another. Inside a data center a round trip takes half a millisecond and the same chain hardly matters, which is why the best style outside isn't always the best inside.
 
-Used in: [ticketmaster](../design-doc/ticketmaster/), [delivery-service](../design-doc/delivery-service/), [news-feed](../design-doc/news-feed/), [yelp](../design-doc/yelp/) and most other designs here (REST at the edge)
+Used in: [ticketmaster](../design_docs/ticketmaster/), [delivery-service](../design_docs/delivery-service/), [news-feed](../design_docs/news-feed/), [yelp](../design_docs/yelp/) and most other designs here (REST at the edge)
 
 ## How it works
 The same question, "order 7 with its customer's name", in each style:

@@ -6,7 +6,7 @@ A consistency model is a store's promise about which values a read may return wh
 ## Why it matters
 A user changes their profile photo, the page reloads, and the old photo is back. Nothing is broken: the write went to the leader and the reload read a replica 300 ms behind. To the user the save failed, so they try again, or they file a bug that nobody can reproduce. Making every read strong would fix it and send all traffic to the leaders. The cheaper fix is a model that promises only what this user can notice: their own writes [7].
 
-Used in: [yelp](../design-doc/yelp/) (authors see their own review at once, everyone else within a minute), [news-feed](../design-doc/news-feed/) (the same for a person's own post), [url-shortener](../design-doc/url-shortener/), [distributed-cache](../design-doc/distributed-cache/), [delivery-service](../design-doc/delivery-service/)
+Used in: [yelp](../design_docs/yelp/) (authors see their own review at once, everyone else within a minute), [news-feed](../design_docs/news-feed/) (the same for a person's own post), [url-shortener](../design_docs/url-shortener/), [distributed-cache](../design_docs/distributed-cache/), [delivery-service](../design_docs/delivery-service/)
 
 ## How it works
 From strongest to weakest, for one object [1][2][3]:

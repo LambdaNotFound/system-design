@@ -6,7 +6,7 @@ PostgreSQL is an open-source relational database: tables with typed columns, SQL
 ## Why it matters
 A new shop needs orders, stock, accounts, search and a job list. Chosen one by one, that is a document store, a search engine, a queue and a cache, and an order that touches three of them can end half done. One PostgreSQL server holds all five, and "take the stock, create the order, queue the email" is a single commit. The question for a design is how long that lasts. Teams go wrong both ways: they split a database that would have coped for ten years, or find out at 20,000 writes a second that one primary is one machine.
 
-Used in: [ticketmaster](../design-doc/ticketmaster/) (one database for each large event), [yelp](../design-doc/yelp/) (the primary for changes). Considered and rejected: [uber](../design-doc/uber/) and [whatnot](../design-doc/whatnot/), because a failover of 20 to 30 seconds stops all writes, and [news-feed](../design-doc/news-feed/)
+Used in: [ticketmaster](../design_docs/ticketmaster/) (one database for each large event), [yelp](../design_docs/yelp/) (the primary for changes). Considered and rejected: [uber](../design_docs/uber/) and [whatnot](../design_docs/whatnot/), because a failover of 20 to 30 seconds stops all writes, and [news-feed](../design_docs/news-feed/)
 
 ## How it works
 **A write** changes pages in memory and adds a record to the write-ahead log. The commit returns once that log is forced to disk. Pages reach the disk later, and after a crash the log is replayed.
@@ -86,4 +86,4 @@ At ten times the writes, the decision is which table leaves first. At ten times 
 8. [Table partitioning](https://www.postgresql.org/docs/current/ddl-partitioning.html), PostgreSQL project, undated. Read 12/31/26.
 9. [Herding elephants: Lessons learned from sharding Postgres at Notion](https://www.notion.com/blog/sharding-postgres-at-notion), Notion, 2021. Read 12/31/26.
 10. [How Figma's databases team lived to tell the scale](https://www.figma.com/blog/how-figmas-databases-team-lived-to-tell-the-scale/), Figma, 2024. Read 12/31/26.
-11. [Ticketmaster RFC](../design-doc/ticketmaster/rfc.md), this repository. Read 12/31/26.
+11. [Ticketmaster RFC](../design_docs/ticketmaster/rfc.md), this repository. Read 12/31/26.

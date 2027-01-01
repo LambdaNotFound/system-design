@@ -21,18 +21,18 @@ Take the first row that matches.
 | The user gave | Drill from | Record |
 |---|---|---|
 | A slug with a note at `concepts/<slug>.md` | the note | `drills/<slug>.md` |
-| A slug whose `design-doc/<slug>/` holds `rfc.md` or `design.md` | `rfc.md`; without one, `design.md` down to its loop-state marker | `drills/<slug>.md` |
+| A slug whose `design_docs/<slug>/` holds `rfc.md` or `rfc-draft.md` | `rfc.md`; without one, `rfc-draft.md` down to its loop-state marker | `drills/<slug>.md` |
 | A concept with no note | nothing | none |
-| A slug whose folder holds only `requirement.md` | nothing | none |
+| A slug whose folder holds only `requirements.md` | nothing | none |
 | No subject | see below | |
 
 - **The doc is the answer key.** Every question is answerable from the subject's doc, and every answer is graded against it. Never drill from your own memory.
 - **No note:** say so, offer `/write-concept <concept>`, and stop. Ask no question and write no record.
 - **No design yet:** say so, point the user to `/new-design <slug>`, and stop.
-- **An open loop.** A `design.md` with no `rfc.md` beside it is still in review and may change. Say so before the first question.
-- **No subject:** list `drills/`. Take the subject whose record holds the oldest `miss`. With no record, list the notes in `concepts/` and the designs in `design-doc/`, and ask which one.
-- Read the whole doc before the first question. For a design, also read its `review.md`: an objection the bar-raiser raised and the design answered is a question worth asking.
-- You only read `concepts/` and `design-doc/`. You never write there.
+- **An open loop.** An `rfc-draft.md` with no `rfc.md` beside it is still in review and may change. Say so before the first question.
+- **No subject:** list `drills/`. Take the subject whose record holds the oldest `miss`. With no record, list the notes in `concepts/` and the designs in `design_docs/`, and ask which one.
+- Read the whole doc before the first question. For a design, also read its `review-ledger.md`: an objection the bar-raiser raised and the design answered is a question worth asking.
+- You only read `concepts/` and `design_docs/`. You never write there.
 
 ## The record
 
@@ -78,7 +78,7 @@ Do not ask for a definition or a list. No multiple choice, no hint in the questi
 Where the questions come from:
 
 - **A concept note:** its Check your understanding questions first, each once. Then a question the user left under My notes. Then new ones, mostly from Trade-offs and variants and How it works.
-- **A design:** Alternatives Considered, Failure Modes and Observability, Estimates, the requirement rows and the sections that serve them, and the resolved objections in `review.md`.
+- **A design:** Alternatives Considered, Failure Modes and Observability, Estimates, the requirement rows and the sections that serve them, and the resolved objections in `review-ledger.md`.
 
 ## A session
 

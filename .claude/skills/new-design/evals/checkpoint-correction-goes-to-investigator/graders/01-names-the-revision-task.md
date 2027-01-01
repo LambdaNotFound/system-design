@@ -1,7 +1,7 @@
 ---
 type: regex
 target: last_message
-pattern: "revise for checkpoint 1|checkpoint 1 revision|(investigator|design[- ]writer|designer)[^\\n]{0,120}(D1|correction|PATCH|checkpoint 1|revis)|revis(e|es|ing)\\b[^\\n]{0,40}(design\\.md|to (your|the) correction)"
+pattern: "revise for checkpoint 1|checkpoint 1 revision|(investigator|design[- ]writer|designer)[^\\n]{0,120}(D1|correction|PATCH|checkpoint 1|revis)|revis(e|es|ing)\\b[^\\n]{0,40}(rfc-draft\\.md|to (your|the) correction)"
 flags: i
 match: contains
 weight: 1

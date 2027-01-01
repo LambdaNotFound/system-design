@@ -6,7 +6,7 @@ A deadlock is a cycle of transactions, each holding a lock the next one is waiti
 ## Why it matters
 Two orders lock the same two rows in opposite order and wait on each other forever unless something breaks the cycle. The break isn't free. PostgreSQL looks for a cycle only after a waiter has waited `deadlock_timeout`, one second by default [1]. CockroachDB waits 100 ms before pushing the holder to find one [6]. A row that normally holds its lock for 5 ms is held for 100 ms or a full second while the deadlock lasts, and every transaction queued behind it waits too.
 
-Used in: [delivery-service](../design-doc/delivery-service/)
+Used in: [delivery-service](../design_docs/delivery-service/)
 
 ## How it works
 **Wait-for graph.** Each waiting transaction points at the transaction holding the lock it wants. A deadlock is a cycle in that graph [11]. Detection searches for one. Prevention guarantees that no cycle can form.
@@ -75,6 +75,6 @@ If a share `p` of transactions on a row get caught in a deadlock, the row's mean
 6. [`lock_table_waiter.go`](https://github.com/cockroachdb/cockroach/blob/11147ab57483aac4cbd8bf18193ff0492f409db6/pkg/kv/kvserver/concurrency/lock_table_waiter.go), Cockroach Labs, 2026. Read 12/16/26.
 7. [Spanner: Transactions](https://docs.cloud.google.com/spanner/docs/transactions), Google Cloud, 2026. Read 12/16/26.
 8. "System Level Concurrency Control for Distributed Database Systems", Daniel J. Rosenkrantz, Richard E. Stearns and Philip M. Lewis II, *ACM Transactions on Database Systems*, 1978. From memory.
-9. [design-doc/delivery-service/rfc.md](../design-doc/delivery-service/rfc.md), this repository, 2026. Read 12/16/26.
-10. [trade-offs/ordered-vs-optimistic-locking.md](../trade-offs/ordered-vs-optimistic-locking.md), this repository, 2026. Read 12/16/26.
+9. [design_docs/delivery-service/rfc.md](../design_docs/delivery-service/rfc.md), this repository, 2026. Read 12/16/26.
+10. [trade_offs/ordered-vs-optimistic-locking.md](../trade_offs/ordered-vs-optimistic-locking.md), this repository, 2026. Read 12/16/26.
 11. *Designing Data-Intensive Applications*, ch. 7, "Transactions". From memory.

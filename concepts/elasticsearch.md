@@ -6,7 +6,7 @@ Elasticsearch is a search engine that runs on a cluster of machines and is used 
 ## Why it matters
 A shop searches with `WHERE title LIKE '%running shoe%'` over 20 million products. No ordinary [index](database-indexes.md) helps with a pattern that starts with a wildcard, so each search reads the whole table. It also misses "running shoes for men" typed as "runing shoes", and returns matches in no useful order. A search engine solves all three. It brings a second copy of the data that must be kept in step, and the usual complaint afterwards is a product that was changed a minute ago and still shows the old price.
 
-Used in: no design yet as the chosen store. [yelp](../design-doc/yelp/) considered its library, Lucene, and built a small index of its own.
+Used in: no design yet as the chosen store. [yelp](../design_docs/yelp/) considered its library, Lucene, and built a small index of its own.
 
 ## How it works
 1. **Mapping.** Each field gets a type. `text` is cut into words, lowercased and reduced to roots, so it can be searched. `keyword` is kept whole, for filters, sorting and counts [1].
@@ -71,5 +71,5 @@ At ten times the documents, add primaries by re-indexing into a new index and sw
 7. [Paginate search results](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results), Elastic, undated. Read 12/31/26.
 8. [doc_values](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/doc-values), Elastic, undated. Read 12/31/26.
 9. [The technology behind GitHub's new code search](https://github.blog/engineering/architecture-optimization/the-technology-behind-githubs-new-code-search/), GitHub, 2023. Read 12/31/26.
-10. [Yelp RFC](../design-doc/yelp/rfc.md), this repository. Read 12/31/26.
+10. [Yelp RFC](../design_docs/yelp/rfc.md), this repository. Read 12/31/26.
 11. [Elasticsearch](https://www.hellointerview.com/learn/system-design/deep-dives/elasticsearch), Hello Interview, undated. Read 12/31/26.

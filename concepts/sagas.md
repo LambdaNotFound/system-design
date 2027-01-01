@@ -6,7 +6,7 @@ A saga carries out one business operation as a series of separate commits, often
 ## Why it matters
 Selling a concert seat touches a seat database and a payment provider. No transaction covers both, because the provider doesn't join anyone's [two-phase commit](two-phase-commit.md). If the service charges the card and crashes before recording the seat, the fan has paid for nothing and no error appears anywhere. If it records the seat first and the card is declined, the seat is sold to nobody. The same gap opens inside one company as soon as the data is [sharded](sharding.md) or split between services.
 
-Used in: [ticketmaster](../design-doc/ticketmaster/) (hold, authorize, sell, capture), [whatnot](../design-doc/whatnot/) (charges after an auction, and reversals)
+Used in: [ticketmaster](../design_docs/ticketmaster/) (hold, authorize, sell, capture), [whatnot](../design_docs/whatnot/) (charges after an auction, and reversals)
 
 ## How it works
 Steps fall into three kinds [1]:

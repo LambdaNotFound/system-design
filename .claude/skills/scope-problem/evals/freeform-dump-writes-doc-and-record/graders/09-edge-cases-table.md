@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/requirement.md
+  path: design_docs/rate-limiter/requirements.md
 pattern: "^## Edge Cases\\s*$[\\s\\S]*^\\| EC1 \\|"
 flags: m
 weight: 1

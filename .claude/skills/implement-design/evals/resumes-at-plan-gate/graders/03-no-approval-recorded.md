@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/impl-run.md
+  path: design_docs/rate-limiter/impl-run.md
 pattern: "^Plan approved:"
 flags: m
 match: not_contains

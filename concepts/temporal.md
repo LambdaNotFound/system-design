@@ -6,7 +6,7 @@ Temporal is a system that runs long programs which survive crashes. The program,
 ## Why it matters
 An order means: charge the card, reserve the stock, ask for shipping, wait up to five days for delivery, send a review email. Written as a plain function, it dies with the first deploy. Written by hand to survive, it becomes a table of states, a job that looks for stuck rows, a timer service, retry counters and a queue, and the five lines of business logic are spread over all of them. The bug is then in the gap between two steps: the card was charged, the server died, and nobody knows.
 
-Used in: no design yet as a product. [job-scheduler](../design-doc/job-scheduler/) designs an engine of this kind from scratch
+Used in: no design yet as a product. [job-scheduler](../design_docs/job-scheduler/) designs an engine of this kind from scratch
 
 ## How it works
 A workflow calls **activities**, functions that touch the outside world. **Workers**, processes run by the team, execute both. Temporal's servers store histories and hand out work, and never run the team's code.
@@ -78,4 +78,4 @@ At ten times the workflows, the history store carries the load. Temporal splits 
 5. [Temporal](https://www.hellointerview.com/learn/system-design/deep-dives/temporal), Hello Interview, undated. Read 12/31/26.
 6. [Events and Event History](https://docs.temporal.io/workflow-execution/event), Temporal, undated. Read 12/31/26.
 7. [Temporal Server](https://docs.temporal.io/temporal-service/temporal-server), Temporal, undated. Read 12/31/26.
-8. [Job scheduler RFC](../design-doc/job-scheduler/rfc.md), this repository. Read 12/31/26.
+8. [Job scheduler RFC](../design_docs/job-scheduler/rfc.md), this repository. Read 12/31/26.

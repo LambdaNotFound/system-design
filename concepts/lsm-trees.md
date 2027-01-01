@@ -6,7 +6,7 @@ A log-structured merge tree (LSM tree) is a way to store sorted data that turns 
 ## Why it matters
 A chat service stores 200,000 messages a second. In a [B-tree](database-indexes.md), each insert changes a page at a random place: read 8 KB, change 100 bytes, write 8 KB. That is up to 1.6 GB a second of page writes for 20 MB of messages. An LSM tree writes the same 20 MB once to a log and once as part of a big file, then perhaps ten times more while merging: a few hundred megabytes, all sequential. Cassandra, RocksDB, ScyllaDB and many time-series databases are built this way, so their odd rules about deletes and disk space all trace back to it.
 
-Used in: [whatsapp](../design-doc/whatsapp/), [google-docs](../design-doc/google-docs/), [youtube-top-k](../design-doc/youtube-top-k/), [netflix](../design-doc/netflix/)
+Used in: [whatsapp](../design_docs/whatsapp/), [google-docs](../design_docs/google-docs/), [youtube-top-k](../design_docs/youtube-top-k/), [netflix](../design_docs/netflix/)
 
 ## How it works
 1. **Write.** The record is appended to a log on disk, so that it survives a crash, and put in a sorted structure in memory, the memtable. Then the write is confirmed.

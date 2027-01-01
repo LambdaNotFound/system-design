@@ -6,7 +6,7 @@ A transport protocol carries data between two programs over a network that only 
 ## Why it matters
 A video call sends 50 small voice packets a second, and one is lost. TCP holds back the packets behind it until the lost one has been sent again, which takes at least a round trip. On a 150 ms path the listener hears a gap of 150 ms and then old sound. Nobody wants the lost 20 ms of voice a moment later: skipping it is inaudible. For a bank transfer the same behavior is exactly right. The choice also sets how long a phone waits before the first byte of anything, because each protocol spends a different number of round trips saying hello.
 
-Used in: [netflix](../design-doc/netflix/), [whatsapp](../design-doc/whatsapp/), [google-docs](../design-doc/google-docs/) (HTTP and WebSockets, both over TCP or QUIC; no design here uses raw UDP)
+Used in: [netflix](../design_docs/netflix/), [whatsapp](../design_docs/whatsapp/), [google-docs](../design_docs/google-docs/) (HTTP and WebSockets, both over TCP or QUIC; no design here uses raw UDP)
 
 ## How it works
 A request passes through layers. Three matter in design talks: **layer 3** (IP) finds a route between addresses, **layer 4** (TCP, UDP, QUIC) connects programs by port, and **layer 7** (HTTP, DNS, WebSocket) gives the bytes a meaning.

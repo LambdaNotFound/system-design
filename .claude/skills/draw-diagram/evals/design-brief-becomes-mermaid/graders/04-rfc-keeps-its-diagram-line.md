@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/rfc.md
+  path: design_docs/rate-limiter/rfc.md
 pattern: "^\\*Diagram:"
 flags: m
 match: contains

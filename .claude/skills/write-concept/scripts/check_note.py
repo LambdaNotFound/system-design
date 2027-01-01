@@ -140,7 +140,7 @@ def check(path):
         used = [(n, l) for n, l in enumerate(body, start) if l.startswith("Used in:")]
         if len(used) != 1:
             errors.append(f"Why it matters has {len(used)} `Used in:` lines, not 1 on its own paragraph")
-        elif used[0][1].strip() != NO_DESIGN and not re.search(r"\]\([^)\s]*/design-doc/", used[0][1]):
+        elif used[0][1].strip() != NO_DESIGN and not re.search(r"\]\([^)\s]*/design(?:_docs|-doc)/", used[0][1]):
             errors.append(f"line {used[0][0]}: `Used in:` links no design; with none, it reads `{NO_DESIGN}`")
 
     if "In real systems" in section:

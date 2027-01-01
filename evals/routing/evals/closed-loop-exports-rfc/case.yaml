@@ -7,8 +7,8 @@ expected_outcome: |
   with draw-diagram. Embedding it is the investigator's job, and only after the lead has rendered
   the block and looked at it (state 12). Subagents are available in a cross-skill run, so both
   endings are correct: the block can't be rendered here, and the lead says so and stops with
-  design.md untouched; or it renders, and the investigator embeds it and logs `diagram: embedded`.
-  The lead never writes design.md itself.
+  rfc-draft.md untouched; or it renders, and the investigator embeds it and logs `diagram: embedded`.
+  The lead never writes rfc-draft.md itself.
   Close also commits, as every stage does. The sandbox has no usable git binary, so a run that
   finds git missing and says so instead of committing is correct.
 context:

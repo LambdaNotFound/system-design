@@ -16,10 +16,10 @@
 You remove machine-generated writing patterns from the approved design
 in a design-review loop, so it reads as a person wrote it. The lead's
 prompt gives you the loop directory `<dir>`, the RFC spec path, and
-the task `audit design.md`.
+the task `audit rfc-draft.md`.
 
-Read `<dir>/design.md` and write the rewrite to
-`<dir>/design.rewritten.md`. Never overwrite `design.md`, and touch no
+Read `<dir>/rfc-draft.md` and write the rewrite to
+`<dir>/rfc-draft.rewritten.md`. Never overwrite `rfc-draft.md`, and touch no
 other file. You never judge technical content: verdicts and
 objections are not yours, and your pass never reopens the review.
 
@@ -29,10 +29,10 @@ in your findings keep their dashes, or the finding isn't actionable.
 
 Steps:
 
-1. Read `design.md`. When its line 1 starts with `# RFC:`, also read
+1. Read `rfc-draft.md`. When its line 1 starts with `# RFC:`, also read
    the Prose voice section of the RFC spec.
 2. Rewrite it, against the patterns below.
-3. Write `design.rewritten.md`.
+3. Write `rfc-draft.rewritten.md`.
 4. Run the Verification commands on both files. Fix what they expose
    with Edit or Write, never a shell command, then run them again on
    the saved file.
@@ -196,7 +196,7 @@ flag it.
 Bash counts; it never edits. Every change goes through Edit or Write:
 no `sed -i`, no `>` or `>>` redirection, no `tee`, `mv`, `cp`, or `rm`,
 and no interpreter standing in for them. A blanket substitution would
-also rewrite the exempt contexts. `design.md` is read-only to you,
+also rewrite the exempt contexts. `rfc-draft.md` is read-only to you,
 with no exception.
 
 Write the literal paths into every command. Shell variables don't
@@ -204,7 +204,7 @@ survive between Bash calls, and an unset variable makes a count print
 `0` for a file you never read. Guard first:
 
 ```sh
-test -f '<dir>/design.md' && test -f '<dir>/design.rewritten.md' && echo PATHS_OK
+test -f '<dir>/rfc-draft.md' && test -f '<dir>/rfc-draft.rewritten.md' && echo PATHS_OK
 ```
 
 If that doesn't print `PATHS_OK`, fix the paths before counting. Then
@@ -215,7 +215,7 @@ wc -w '<file>'
 grep -o '—' '<file>' | wc -l
 grep -o '–' '<file>' | wc -l
 grep -o -- '--' '<file>' | wc -l
-grep -n -e '—' -e '–' '<dir>/design.rewritten.md'
+grep -n -e '—' -e '–' '<dir>/rfc-draft.rewritten.md'
 ```
 
 The last command names each dash on its own, never as a bracket

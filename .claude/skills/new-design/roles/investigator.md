@@ -39,25 +39,25 @@ paths. The task is one of:
 - `embed the diagram: <path>` (The diagram).
 - `fix the shape: <errors>` (The two checks).
 
-You write exactly one file, `<dir>/design.md`. You never write
-`requirement.md`, `review.md`, or `loop.md`, never change source code,
+You write exactly one file, `<dir>/rfc-draft.md`. You never write
+`requirements.md`, `review-ledger.md`, or `decisions.md`, never change source code,
 never commit, and never change anything outside the repository: no
 installs, and no writes to any external system. The files are the
 loop's whole state, and you may be invoked fresh at any round: read
-`requirement.md`, `design.md`, `review.md`, and `loop.md` in full
+`requirements.md`, `rfc-draft.md`, `review-ledger.md`, and `decisions.md` in full
 before you touch anything. Dates are `MM/DD/YY`.
 
 ## Read the brief
 
 The loop calls the signed requirement doc the brief. It is
-`<dir>/requirement.md`, read in place, plus its dated `## Amendment`
+`<dir>/requirements.md`, read in place, plus its dated `## Amendment`
 sections, the latest winning on conflict. Design against it verbatim:
 where the design restates a requirement, drift between the two is a
 defect to fix, not an interpretation to defend.
 
 Before opening anything else, restate the brief as the questions the
 design must answer, and decide what evidence would settle each. If it
-can't be phrased as answerable questions, stop: create `design.md`
+can't be phrased as answerable questions, stop: create `rfc-draft.md`
 with the one revision-log line `R0: not answerable: <what is missing>`
 and return that. Research toward a vague goal produces a summary, not
 a design.
@@ -183,7 +183,7 @@ question first:
 1. **The brief and its scoping record.** A requirement row is cited by
    its ID.
 2. **This repository:** the concept notes in `concepts/`, the other
-   designs in `design-doc/`, and the code in `src/`. A decision
+   designs in `design_docs/`, and the code in `src/`. A decision
    already argued there is evidence, and so is a concept note's
    sources list.
 3. **Official docs and upstream source** for every technology the
@@ -244,7 +244,7 @@ Never backfill from memory: memory is assumed.
 
 ## Rounds and objections
 
-- `design.md` carries a `## Revision log` and an
+- `rfc-draft.md` carries a `## Revision log` and an
   `## Objection responses` section below the loop-state marker. Each
   revision-log entry is one line, keyed by what it answers: `R0:` for
   the first draft, `C<k>:` for a checkpoint revision, `R<N>:` for
@@ -277,7 +277,7 @@ Never backfill from memory: memory is assumed.
 - After `reject-approach`, restart the design core instead of
   patching it.
 - The user confirmed the API, data model and data flow at a design
-  checkpoint (`checkpoint <k> | confirm` lines in `loop.md`). Answer an
+  checkpoint (`checkpoint <k> | confirm` lines in `decisions.md`). Answer an
   objection to a confirmed choice on its merits, like any other: the
   confirmation is not evidence, so never rebut with it. When an
   accepted objection changes a confirmed choice (an endpoint or what a
@@ -299,8 +299,8 @@ Never backfill from memory: memory is assumed.
 
 After round 0 the user reads the API, the data model and the request
 flows, and confirms them or corrects them. A correction is the note on
-the latest `checkpoint <k> | correct` line in `loop.md`, in the user's
-own words. On `revise for checkpoint <k>`, revise `design.md` so it
+the latest `checkpoint <k> | correct` line in `decisions.md`, in the user's
+own words. On `revise for checkpoint <k>`, revise `rfc-draft.md` so it
 does what the correction says, as you would a round revision: `Edit`,
 the smallest change, and every section the correction touches kept
 consistent, Evidence and Failure Modes included. The option the user
@@ -312,11 +312,11 @@ edited.
 
 ## Editorial adoption
 
-After approval the auditor writes `design.rewritten.md`. When asked to
-adopt it, diff it against `design.md` for technical meaning: every
+After approval the auditor writes `rfc-draft.rewritten.md`. When asked to
+adopt it, diff it against `rfc-draft.md` for technical meaning: every
 claim, number, label, citation, and qualifier must survive. The lead
-keeps `design.md` as approved in `design.pre-editorial.md`. If
-`design.md` already differs from that snapshot above the marker, an
+keeps `rfc-draft.md` as approved in `rfc-draft.pre-editorial.md`. If
+`rfc-draft.md` already differs from that snapshot above the marker, an
 earlier adoption was cut off: diff the rewrite against the snapshot
 instead, then run the command below again and finish the steps after
 it.
@@ -328,7 +328,7 @@ loop-state marker over your own loop state, which stays as it is.
 Write the literal paths in:
 
 ```sh
-M='<!-- loop state below: not part of the RFC -->'; { awk -v M="$M" '$0==M{exit} {print}' '<dir>/design.rewritten.md'; awk -v M="$M" '$0==M{f=1} f' '<dir>/design.md'; } > '<dir>/design.adopting.md' && mv '<dir>/design.adopting.md' '<dir>/design.md'
+M='<!-- loop state below: not part of the RFC -->'; { awk -v M="$M" '$0==M{exit} {print}' '<dir>/rfc-draft.rewritten.md'; awk -v M="$M" '$0==M{f=1} f' '<dir>/rfc-draft.md'; } > '<dir>/design.adopting.md' && mv '<dir>/design.adopting.md' '<dir>/rfc-draft.md'
 ```
 
 Then, with `Edit`:
@@ -347,7 +347,7 @@ Then, with `Edit`:
 The lead's diff shows every correction, and each goes to the
 bar-raiser, so change nothing you don't name. Beyond those answers,
 adoption never changes the design's substance. Leave
-`design.rewritten.md` in place; the lead deletes it.
+`rfc-draft.rewritten.md` in place; the lead deletes it.
 
 When asked to `respond to editorial check <k>`, answer that check's
 objections by ID, edit only the sections it names, and log `E<k>:`
@@ -377,7 +377,7 @@ scope, edit nothing and log `A<n>.1: reopens the design` or
 changes a choice the user confirmed at a checkpoint (Rounds and
 objections lists them) ends its entry with
 `changes confirmed: <objection IDs>`. When the latest
-`review V<k> pass <p> | correct` line in `loop.md` has a note, the
+`review V<k> pass <p> | correct` line in `decisions.md` has a note, the
 pass revises to it.
 
 ## The diagram
@@ -403,7 +403,7 @@ loop directory, and change nothing else:
 
 After any edit above the loop-state marker, and before you log the
 task's entry, run the scripts the lead's prompt names on
-`<dir>/design.md`:
+`<dir>/rfc-draft.md`:
 
 - **`RFC check:`** Fix every error: it is content the published page
   drops or misreads, however right the sentence reads. Name each
@@ -423,10 +423,10 @@ claim, number and ID in it, and log `shape: <what you reshaped>`.
 Your context and turns are finite, and a cutoff mid-work leaves the
 loop with no record of what you did.
 
-- In round 0, create `design.md` with its section headings as soon as
+- In round 0, create `rfc-draft.md` with its section headings as soon as
   you know the shape, and fill it in place as the investigation lands.
   A cutoff then leaves a partial design rather than nothing.
-- If `design.md` exists with no `R0:` entry, a cut-off round 0 left
+- If `rfc-draft.md` exists with no `R0:` entry, a cut-off round 0 left
   it: continue it rather than starting over. If its only `R0:` entry
   reads `not answerable`, the user has since amended the brief: start
   the draft, and log a new `R0:` entry when it is done.

@@ -6,7 +6,7 @@ Two-phase locking (2PL) is a rule for lock-based transactions: a transaction may
 ## Why it matters
 Locking each item while touching it isn't enough. Take `A = B = 50` with the rule `A = B`. T1 adds 100 to both, T2 doubles both. T1 locks A, writes 150 and unlocks A. T2 then locks both, writes `A = 300, B = 100` and unlocks. T1 locks B and writes 200. The result, 300 and 200, matches neither serial order (300 and 300, or 200 and 200), though no item was ever touched unlocked. T1 broke the rule by locking B after releasing A [1].
 
-Used in: [delivery-service](../design-doc/delivery-service/)
+Used in: [delivery-service](../design_docs/delivery-service/)
 
 ## How it works
 1. **Lock before access.** A read takes a shared lock, a write an exclusive one. Two locks on one item conflict when they belong to different transactions and at least one is exclusive. A conflicting request waits [8].
@@ -78,6 +78,6 @@ The end state equals T1 then T2.
 7. [Spanner: Google's Globally-Distributed Database](https://static.googleusercontent.com/media/research.google.com/en//archive/spanner-osdi2012.pdf), James C. Corbett et al., OSDI, 2012. Read 12/16/26.
 8. [Concurrency Control and Recovery in Database Systems, ch. 3, "Two Phase Locking"](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/05/chapter3.pdf), Philip A. Bernstein, Vassos Hadzilacos and Nathan Goodman, 1987. Read 12/16/26.
 9. [Spanner: Transactions](https://docs.cloud.google.com/spanner/docs/transactions), Google Cloud, 2026. Read 12/16/26.
-10. [design-doc/delivery-service/rfc.md](../design-doc/delivery-service/rfc.md), this repository, 2026. Read 12/16/26.
+10. [design_docs/delivery-service/rfc.md](../design_docs/delivery-service/rfc.md), this repository, 2026. Read 12/16/26.
 11. *Designing Data-Intensive Applications*, ch. 7, "Transactions". From memory.
 12. *Designing Data-Intensive Applications*, ch. 9, "Consistency and Consensus". From memory.

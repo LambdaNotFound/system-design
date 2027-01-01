@@ -3,7 +3,7 @@
 # requirement spec has required since 12/06/26, with the interview answer behind its one row.
 set -eu
 "$(dirname "$0")/../../../../../evals/fixtures/place.sh" mid-sweep final-check-twice
-python3 - design-doc/rate-limiter <<'PY'
+python3 - design_docs/rate-limiter <<'PY'
 import sys
 d = sys.argv[1]
 
@@ -13,7 +13,7 @@ def patch(name, old, new):
     assert s.count(old) == 1, (name, old)
     open(p, "w").write(s.replace(old, new))
 
-patch("requirement.md", "## Low-level Design Preferences\n",
+patch("requirements.md", "## Low-level Design Preferences\n",
       "## Edge Cases\n\n| ID | Edge case |\n| --- | --- |\n"
       "| EC1 | One client's requests reach several limiter instances at once: they all count against that client's one limit. |\n\n"
       "## Low-level Design Preferences\n")
@@ -23,5 +23,5 @@ patch("scoping-interview.md", "## Round 3 of 3: Trade-offs and walk-back\n",
       "## Round 3 of 3: Trade-offs and walk-back\n")
 patch("scoping-interview.md", "operator-set limits, fail open with an alert.",
       "operator-set limits, one count shared across instances, fail open with an alert.")
-patch("scoping.md", "| Correctness bar | settled | NFR4 |", "| Correctness bar | settled | NFR4, EC1 |")
+patch("scoping-record.md", "| Correctness bar | settled | NFR4 |", "| Correctness bar | settled | NFR4, EC1 |")
 PY

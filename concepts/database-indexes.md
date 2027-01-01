@@ -6,7 +6,7 @@ An index is a second, sorted copy of some columns of a table, with a pointer fro
 ## Why it matters
 A table holds 100 million posts of 500 bytes, 50 GB in all. Without an index, "the newest 20 posts of user 42" reads all 50 GB, which takes about 50 seconds on a disk that reads 1 GB a second. With the right index it reads four or five pages of 8 KB and answers in a few milliseconds. With the wrong one, on `created_at` alone, it may read millions of entries from everybody before it has found 20 by user 42. The query looks the same in all three cases, and only the third gets slower as other users post.
 
-Used in: [delivery-service](../design-doc/delivery-service/), [news-feed](../design-doc/news-feed/), [youtube](../design-doc/youtube/) (`channel_id` with `created_at`, and partial indexes over waiting jobs), [uber](../design-doc/uber/) (unique indexes that stop a driver from getting two rides)
+Used in: [delivery-service](../design_docs/delivery-service/), [news-feed](../design_docs/news-feed/), [youtube](../design_docs/youtube/) (`channel_id` with `created_at`, and partial indexes over waiting jobs), [uber](../design_docs/uber/) (unique indexes that stop a driver from getting two rides)
 
 ## How it works
 Rows sit in pages of a fixed size, 8 KB in PostgreSQL, in no useful order. The usual index is a **B-tree**: a wide, shallow, sorted tree whose own nodes are pages.
@@ -71,5 +71,5 @@ At ten times the data a B-tree gains less than one level, so reads by key barely
 3. [PostgreSQL: Index-Only Scans and Covering Indexes](https://www.postgresql.org/docs/current/indexes-index-only-scans.html), PostgreSQL project, undated. Read 12/31/26.
 4. [PostgreSQL: Index Types](https://www.postgresql.org/docs/current/indexes-types.html), PostgreSQL project, undated. Read 12/31/26.
 5. [MyRocks: A space- and write-optimized MySQL database](https://engineering.fb.com/2016/08/31/core-infra/myrocks-a-space-and-write-optimized-mysql-database/), Facebook, 2016. Read 12/31/26.
-6. [Uber RFC](../design-doc/uber/rfc.md), this repository. Read 12/31/26.
+6. [Uber RFC](../design_docs/uber/rfc.md), this repository. Read 12/31/26.
 7. [Database Indexing](https://www.hellointerview.com/learn/system-design/core-concepts/db-indexing), Hello Interview, undated. Read 12/31/26.

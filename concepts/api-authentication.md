@@ -6,7 +6,7 @@ Authentication establishes who is calling, and authorization decides what that c
 ## Why it matters
 An endpoint `GET /orders/1001` checks that the caller is signed in and returns the order. A user changes the number to 1002 and reads a stranger's address. Authentication worked, and the authorization check for that one order was never written. The choice of credential has its own trap. A company that signs tokens valid for 30 days finds out on the day of a theft that it has no way to cancel one.
 
-Used in: [netflix](../design-doc/netflix/) (a signed 12-hour grant that edge servers check without asking anyone), [ticketmaster](../design-doc/ticketmaster/) (a signed pass for a place in line), [chatgpt](../design-doc/chatgpt/) (every storage key starts with the signed-in person)
+Used in: [netflix](../design_docs/netflix/) (a signed 12-hour grant that edge servers check without asking anyone), [ticketmaster](../design_docs/ticketmaster/) (a signed pass for a place in line), [chatgpt](../design_docs/chatgpt/) (every storage key starts with the signed-in person)
 
 ## How it works
 **Session.** At sign-in the server makes a random ID of at least 64 bits, stores `id -> user, expiry`, and sends the ID in a cookie [1]. Each request looks it up. Deleting the row signs the user out at once.
@@ -73,6 +73,6 @@ At ten times the services, the signing key is the risk: whoever has it is everyo
 3. [RFC 9700: Best Current Practice for OAuth 2.0 Security](https://www.rfc-editor.org/rfc/rfc9700), IETF, 2025. Read 12/31/26.
 4. [Behind GitHub's new authentication token formats](https://github.blog/engineering/platform-security/behind-githubs-new-authentication-token-formats/), GitHub, 2021. Read 12/31/26.
 5. [JWT authorizers for HTTP APIs](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html), Amazon Web Services, undated. Read 12/31/26.
-6. [Netflix RFC](../design-doc/netflix/rfc.md), this repository. Read 12/31/26.
+6. [Netflix RFC](../design_docs/netflix/rfc.md), this repository. Read 12/31/26.
 7. [RFC 7519: JSON Web Token](https://www.rfc-editor.org/rfc/rfc7519), IETF, 2015. Read 12/31/26.
 8. [API Design](https://www.hellointerview.com/learn/system-design/core-concepts/api-design), Hello Interview, undated. Read 12/31/26.

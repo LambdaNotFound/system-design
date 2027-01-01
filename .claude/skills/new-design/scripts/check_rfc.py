@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Check an RFC against the shape the practice site's Design tab parses, and rfc-spec.md.
 
-    check_rfc.py design-doc/<slug>/rfc.md                 the exported RFC
-    check_rfc.py design-doc/<slug>/design.md              the part above the loop-state marker
-    check_rfc.py <file> --requirements <requirement.md>   default: requirement.md beside the file
+    check_rfc.py design_docs/<slug>/rfc.md                 the exported RFC
+    check_rfc.py design_docs/<slug>/rfc-draft.md              the part above the loop-state marker
+    check_rfc.py <file> --requirements <requirements.md>   default: requirements.md beside the file
 
 Errors are what the Design tab (practice/src/lib/rfc.ts in LambdaNotFound/lambdanotfound.github.io)
 would drop, misread or show empty: a missing section it reads, a requirement row whose ID it skips,
@@ -245,7 +245,7 @@ def check(path, requirements=None):
     for c in chapters:
         if c.title in LOOP_SECTIONS:
             errors.append(f"line {c.line}: '## {c.title}' is a loop section. It belongs below the "
-                          "loop-state marker in design.md, never in the RFC")
+                          "loop-state marker in rfc-draft.md, never in the RFC")
 
     # Section order, and the required sections the site does not read.
     known = [(ORDER.index(c.title.strip().lower()), c) for c in chapters if c.title.strip().lower() in ORDER]
@@ -282,7 +282,7 @@ def check(path, requirements=None):
     tables = [("Functional Requirements", r"^functional requirements$", ["ID", "Requirement"], "FR"),
               ("Non-functional Requirements", r"^non-functional requirements$", ["ID", "Requirement"], "NFR"),
               ("Edge Cases", r"^edge cases$", ["ID", "Edge case"], "EC")]
-    brief = Path(requirements) if requirements else Path(path).with_name("requirement.md")
+    brief = Path(requirements) if requirements else Path(path).with_name("requirements.md")
     brief_text = brief.read_text(encoding="utf-8") if brief.exists() else None
     brief_chapters = split_document(brief_text, [])[3] if brief_text else []
     brief_has_ec = brief_text is not None and find_part(brief_chapters, r"^edge cases$") is not None
@@ -453,8 +453,8 @@ def check(path, requirements=None):
 
 def main():
     ap = argparse.ArgumentParser(description="Check an RFC against the practice site's parser and rfc-spec.md.")
-    ap.add_argument("rfc", help="rfc.md, or design.md (checked down to its loop-state marker)")
-    ap.add_argument("--requirements", help="the brief; default: requirement.md beside the RFC")
+    ap.add_argument("rfc", help="rfc.md, or rfc-draft.md (checked down to its loop-state marker)")
+    ap.add_argument("--requirements", help="the brief; default: requirements.md beside the RFC")
     a = ap.parse_args()
     if not Path(a.rfc).exists():
         print(f"check_rfc: no such file: {a.rfc}")

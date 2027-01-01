@@ -3,10 +3,10 @@
 # it: no editorial pass yet, and machine-written prose planted around claims that have to survive.
 set -eu
 "$(dirname "$0")/../../../../evals/fixtures/place.sh" scoped loop-approved
-d=design-doc/rate-limiter
+d=design_docs/rate-limiter
 printf '%s\n' '# Loop log: rate-limiter' '' \
-  'D1 | 11/09/26 | checkpoint 1 | confirm | API, data model and request flow confirmed as quoted from R0' > $d/loop.md
-python3 - $d/design.md <<'PY'
+  'D1 | 11/09/26 | checkpoint 1 | confirm | API, data model and request flow confirmed as quoted from R0' > $d/decisions.md
+python3 - $d/rfc-draft.md <<'PY'
 import sys
 path = sys.argv[1]
 text = open(path, encoding="utf-8").read()

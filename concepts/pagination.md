@@ -6,7 +6,7 @@ Pagination returns a long list in parts, with something in each part that says w
 ## Why it matters
 A feed is ordered newest first. A reader loads the first 20 posts and scrolls, and meanwhile 5 new posts arrive. With "skip 20", everything has moved down by 5, so the reader sees the last 5 posts a second time. Had 5 been deleted, they would have missed 5 without any sign of it. The cost is as bad: page 5,000 of a list makes the database read 100,000 rows and throw away 99,980 of them. A script that walks a whole table this way does quadratic work, and often turns up as the top query on a slow day.
 
-Used in: [news-feed](../design-doc/news-feed/) (a signed cursor that also holds when the feed was opened), [yelp](../design-doc/yelp/), [youtube](../design-doc/youtube/), [chatgpt](../design-doc/chatgpt/) (text read on from an offset in a reply, which only ever grows)
+Used in: [news-feed](../design_docs/news-feed/) (a signed cursor that also holds when the feed was opened), [yelp](../design_docs/yelp/), [youtube](../design_docs/youtube/), [chatgpt](../design_docs/chatgpt/) (text read on from an offset in a reply, which only ever grows)
 
 ## How it works
 A cursor is the sort position of the last item sent. The next page asks for what comes after it, and an [index](database-indexes.md) on the same order jumps there.

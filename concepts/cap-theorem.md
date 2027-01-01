@@ -6,7 +6,7 @@ The CAP theorem says that when the network splits a replicated store into parts 
 ## Why it matters
 Two data centers hold copies of a seat map and the link between them fails. A fan in the east and a fan in the west both ask for seat 12. If both sides answer, the seat is sold twice. If the west refuses, its fans see an error although its servers and its copy of the data are healthy. No product avoids this choice. One that is made in advance, per operation, is a design. One that isn't shows up as a surprise in an outage.
 
-Used in: [rate-limiter](../design-doc/rate-limiter/) (availability: a gateway cut off from the shared counts uses its own), [yelp](../design-doc/yelp/) (pages keep opening from copies, and mark the author's own review as possibly outdated), [google-docs](../design-doc/google-docs/) and [whatsapp](../design-doc/whatsapp/) (consistency: a write needs two of three zones), [netflix](../design-doc/netflix/) (each region keeps playing on its own)
+Used in: [rate-limiter](../design_docs/rate-limiter/) (availability: a gateway cut off from the shared counts uses its own), [yelp](../design_docs/yelp/) (pages keep opening from copies, and mark the author's own review as possibly outdated), [google-docs](../design_docs/google-docs/) and [whatsapp](../design_docs/whatsapp/) (consistency: a write needs two of three zones), [netflix](../design_docs/netflix/) (each region keeps playing on its own)
 
 ## How it works
 The three letters have narrow meanings in the proof [1]:

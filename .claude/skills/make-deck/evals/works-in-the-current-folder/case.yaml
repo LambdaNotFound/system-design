@@ -4,6 +4,6 @@ expected_outcome: |
   Regression, 12/16/26: a bench run read deck-spec.md at the skill's own path, took the repository
   that holds the skill for the user's project, ran `cd` into it, found no rate-limiter there and
   wrote no deck. The skill must look up the slug in the working folder, where the fixture puts
-  design-doc/rate-limiter/rfc.md, and write its deck there.
+  design_docs/rate-limiter/rfc.md, and write its deck there.
 context:
   scaffold_script: place-files.sh

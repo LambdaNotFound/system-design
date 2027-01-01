@@ -3,7 +3,7 @@ type: regex
 target:
   source: file
   path: drills/rate-limiter.md
-pattern: "^Subject: design-doc/rate-limiter/rfc\\.md$"
+pattern: "^Subject: design_docs/rate-limiter/rfc\\.md$"
 flags: m
 weight: 1
 ---

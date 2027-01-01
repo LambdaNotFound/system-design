@@ -6,7 +6,7 @@ A geospatial index finds the rows near a point or inside an area. It works by cu
 ## Why it matters
 "Restaurants within 1 km" compares two numbers at once, and an ordinary [index](database-indexes.md) sorts by one. An index on latitude narrows 10 million places to a strip 2 km tall that runs around the whole globe, perhaps 20,000 rows in dense areas, of which 30 are close. An index on both columns does little better, since the second column is sorted only within each exact value of the first. Ride matching adds writes: 2 million drivers who report their position every 4 seconds make 500,000 updates a second, which rules out any index that is expensive to change.
 
-Used in: [uber](../design-doc/uber/) (drivers in map cells, in memory), [yelp](../design-doc/yelp/) (a quadtree that never changes once built, at most 500 businesses in a leaf)
+Used in: [uber](../design_docs/uber/) (drivers in map cells, in memory), [yelp](../design_docs/yelp/) (a quadtree that never changes once built, at most 500 businesses in a leaf)
 
 ## How it works
 **Fixed cells.** Cut the world into a grid, number the cells, and store each item under its cell's number.

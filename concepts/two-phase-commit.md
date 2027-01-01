@@ -6,7 +6,7 @@ Two-phase commit (2PC) makes a transaction whose writes sit on several participa
 ## Why it matters
 An order takes stock on shard North and inserts its row on shard South. Committed one shard at a time, a crash between the two commits leaves the stock gone and no order. 2PC closes that gap and opens another: a participant that has voted yes can't decide alone, so if the coordinator dies it holds its locks until the coordinator returns. In PostgreSQL a prepared transaction left open also stalls `VACUUM` and, in the extreme, forces a shutdown to avoid transaction ID wraparound [1].
 
-Used in: [delivery-service](../design-doc/delivery-service/), [url-shortener v2](https://github.com/LambdaNotFound/system-design/blob/11c71137501525d8cb257c0ed65781e211e60a16/design-doc/url-shortener/rfc.md) (archived at tag `url-shortener-v2`)
+Used in: [delivery-service](../design_docs/delivery-service/), [url-shortener v2](https://github.com/LambdaNotFound/system-design/blob/11c71137501525d8cb257c0ed65781e211e60a16/design-doc/url-shortener/rfc.md) (archived at tag `url-shortener-v2`)
 
 ## How it works
 In the R* description [5]:
@@ -95,7 +95,7 @@ A saga gives up isolation too. Other transactions see the steps that committed b
 8. [15.3.8.3 Restrictions on XA Transactions](https://dev.mysql.com/doc/refman/8.4/en/xa-restrictions.html), Oracle, MySQL 8.4 Reference Manual, 2024. Read 12/16/26.
 9. [Transaction Layer](https://docs.cockroachlabs.com/docs/stable/architecture/transaction-layer), Cockroach Labs, v26.4, 2026. Read 12/16/26.
 10. [Parallel Commits: An atomic commit protocol for globally distributed transactions](https://www.cockroachlabs.com/blog/parallel-commits/), Nathan VanBenschoten, Cockroach Labs, 2019. Read 12/16/26.
-11. [design-doc/delivery-service/rfc.md](../design-doc/delivery-service/rfc.md), this repository, 2026. Read 12/16/26.
+11. [design_docs/delivery-service/rfc.md](../design_docs/delivery-service/rfc.md), this repository, 2026. Read 12/16/26.
 12. [design-doc/url-shortener/rfc.md at tag `url-shortener-v2`](https://github.com/LambdaNotFound/system-design/blob/11c71137501525d8cb257c0ed65781e211e60a16/design-doc/url-shortener/rfc.md), this repository, 2026. Read 12/16/26.
 13. *Designing Data-Intensive Applications*, ch. 9, "Consistency and Consensus". From memory.
 14. *System Design Interview*, vol. 2, ch. 12, "Digital Wallet". From memory.

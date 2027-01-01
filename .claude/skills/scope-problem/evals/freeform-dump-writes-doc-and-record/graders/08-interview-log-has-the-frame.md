@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/scoping-interview.md
+  path: design_docs/rate-limiter/scoping-interview.md
 pattern: "^### F1\\s*\\nQuestion: .+\\n(?:.*\\n)*?Answer: (?!open)\\S"
 flags: m
 match: contains

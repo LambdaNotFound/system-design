@@ -20,7 +20,7 @@ A copy of slow data in a fast place [1].
 ## Why it matters
 Without it, the database answers 20,000 reads a second and falls over.
 
-Used in: [shop](../design-doc/shop/)
+Used in: [shop](../design_docs/shop/)
 
 ## How it works
 {FILLER}
@@ -71,7 +71,7 @@ class CheckNote(unittest.TestCase):
     def run_on(self, text=GOOD, index=INDEX):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "design-doc" / "shop").mkdir(parents=True)
+            (root / "design_docs" / "shop").mkdir(parents=True)
             (root / "concepts").mkdir()
             (root / "concepts" / "other.md").write_text("# Other\n", encoding="utf-8")
             if index is not None:
@@ -99,7 +99,7 @@ class CheckNote(unittest.TestCase):
         self.assertEqual(self.run_on()[:2], ([], []))
 
     def test_a_code_line_under_the_title_is_allowed(self):
-        text = self.swap("# Thing cache\n", "# Thing cache\n\n**Code:** [crate](../design-doc/shop/)\n")
+        text = self.swap("# Thing cache\n", "# Thing cache\n\n**Code:** [crate](../design_docs/shop/)\n")
         self.assertEqual(self.run_on(text)[:2], ([], []))
 
     def test_other_text_under_the_title(self):
@@ -120,12 +120,12 @@ class CheckNote(unittest.TestCase):
 
     def test_used_in(self):
         self.expect_error("0 `Used in:` lines", self.swap("Used in: [shop]", "See [shop]"))
-        self.expect_error("links no design", self.swap("[shop](../design-doc/shop/)", "the shop"))
-        text = self.swap("[shop](../design-doc/shop/)", "no design yet.")
+        self.expect_error("links no design", self.swap("[shop](../design_docs/shop/)", "the shop"))
+        text = self.swap("[shop](../design_docs/shop/)", "no design yet.")
         self.assertEqual(self.run_on(text)[:2], ([], []))
 
     def test_used_in_may_link_an_archived_design(self):
-        text = self.swap("](../design-doc/shop/)", "](https://github.com/o/r/blob/abc/design-doc/shop/rfc.md)")
+        text = self.swap("](../design_docs/shop/)", "](https://github.com/o/r/blob/abc/design-doc/shop/rfc.md)")
         self.assertEqual(self.run_on(text)[:2], ([], []))
 
     def test_links(self):
