@@ -59,8 +59,7 @@ Loads (NFR1) and 150 B an edit are assumed.
 - **Edits.** 5M/s × 3 rows × 3 replicas ÷ 346,000 rows/s a server (assumed) = 130; × 3/2 to outlive a zone: build 201.
 - **One document.** 100 editors × 2 edits/s × 99 others = 19,800 messages/s: one machine.
 - **History.** 5M/s ÷ 4 on average × 86,400 s × 150 B = 16.2 TB a day, 5.9 PB a year: object storage.
-- **Two days offline.** 20 others × 2 days × 4 h × 2/s = 1.15M edits a merge mustn't read.
-- **A lost zone.** 8.3M sessions ÷ (100 gateways × 1,500 logins/s, assumed) = 55 s: recently edited documents, 2.5M, go first, in 17 s.
+- **Memory.** 0.45 MB an open document, with IDs and a month's deletions (assumed) × 20M ÷ 134 servers, a zone gone = 67 GB each. At worst, 2 million characters and 100 people's month of typing: 4.8 GB.
 
 ## Proposed Solution
 
@@ -68,22 +67,22 @@ Loads (NFR1) and 150 B an edit are assumed.
 
 This RFC defines an editor where one machine at a time, a document's home, orders and saves its edits, which name characters by permanent IDs. Sharing pauses about 6 s when a home dies (assumed). For 30 days, offline stretches merge without reading what they missed. Viewers lag up to 10 s.
 
-*Diagram: apps, gateways, access service and relay, homes with a replica per zone, archive workers, object storage; edits, changes, patches, reports, blocks, snapshots between them.*
+*Diagram: apps, gateways, access service, relay, homes and replicas by zone, archive workers, object storage, and their flows.*
 
-Deep dives, for their risk: Merging Edits (lost words), Document Home (two orders).
+Deep dives: Merging Edits (lost words), Document Home (two orders).
 
 ### API
 
 A device's tabs share an outbox of unsaved edits, numbered, sent one at a time.
 
-- `create(doc)`: the app draws the ID, the access service learns the owner.
+- `create(doc)`: the app draws the ID; confirmed once the access service has the owner (assumed).
 - `open(doc, tab, rev, sum)` returns the device's last saved number, then text and live `change`s to editors with a place, a reader's text and `patch`es to others. `close(tab)`.
-- `edit(doc, device, n, sync, ops)`: `saved(rev)` or `refused(reason)`; repeats get the first answer. `sync` is our signed time of last contact (FR4).
+- `edit(doc, device, n, sync, ops)`: `saved(rev)` or `refused(reason)`. `sync` is our signed time of last contact (FR4).
 - `cursor(doc, char)`: relayed, never saved.
 - `history(doc, before)`: changed minutes and named versions, 100 a page. `version(doc, minute | rev)`, `name(doc, rev, name)`. Restoring is an `edit`.
 - `delete(doc)`, `reopen(doc)`: owners only.
 
-All repeat safely. Refusals: `NO_ACCESS`, `DELETED`, `LATE`, `DIFFERS`, `OLD_FORMAT`, `INVALID`, `FULL`: from 1 million characters for edits lengthening the text, past 2 million for all (LLD4).
+Repeats get the first answer. Refusals: `NO_ACCESS`, `DELETED`, `LATE`, `DIFFERS`, `OLD_FORMAT`, `INVALID`, `FULL`: from 1 million characters for edits lengthening the text, past 2 million for all (LLD4).
 
 ### Data model and storage
 
@@ -97,6 +96,7 @@ erDiagram
         int length
         state state "OPEN or DELETED"
         time deleted_at
+        bool in_use "someone has it open"
     }
     edits {
         id doc PK
@@ -136,12 +136,17 @@ erDiagram
         time last_at
         bool snapshot "one taken at last_rev"
     }
+    copies["copies of open documents: every replica's disk"] {
+        id doc PK
+        bytes snapshot "the latest, with its graves"
+        bytes blocks "those sealed since"
+    }
     block_files["edit blocks: object storage"] {
         bytes edits "256 KB or less, never changed"
     }
     snapshot_files["snapshots: object storage"] {
         bytes text "characters, IDs, authors, styles"
-        bytes graves "the same, and the edit that deleted each"
+        bytes graves "the same, and the edit that deleted each. Only the newest snapshot keeps them"
     }
     reports["reports: access relay"] {
         int position PK
@@ -150,8 +155,9 @@ erDiagram
         change change "role, deleted or reopened"
     }
     documents ||--o{ edits : "not yet sealed"
+    documents ||--o| copies : "while in use"
     documents ||--o{ devices : "remembers"
-    documents ||--o{ places : "up to 100"
+    documents ||--o{ places : "up to 100, freed ones to the longest waiting"
     documents ||--o{ versions : "named"
     documents ||--o{ blocks : "sealed"
     edits }o--|| blocks : "move to"
@@ -160,7 +166,7 @@ erDiagram
     reports }o--|| documents : "close or reopen"
 ```
 
-Documents hash onto 8,192 partitions, each a Raft group with a replica in every zone (LLD1); a write counts once two hold it. Rows sit in RocksDB, a library keeping sorted keys on local disk. Added servers take replicas (NFR1).
+Documents hash onto 8,192 partitions, each a Raft group with a replica in every zone (LLD1); a write counts once two hold it. Rows sit in RocksDB, a library keeping sorted keys on local disk. Each replica also copies an open document's latest snapshot and later blocks, 42 GB a server, so a lost zone needs no object storage (NFR3). Added servers take replicas (NFR1).
 
 ### Merging Edits
 
@@ -174,7 +180,7 @@ Style    {ids, property, value, if_set_by?: EditId}
 CharId = {run, offset}   // run: typed without moving the cursor
 ```
 
-**Placing.** Text lands right after its left neighbour, even a grave: a deleted character, hidden but in place. It first passes any of that neighbour's run its author hadn't seen, so no growing word splits (EC1):
+**Placing.** Text lands right after its left neighbour, past what its author hadn't seen of that neighbour's run, so no growing word splits (EC1). A neighbour may be a grave: a deleted character, hidden but in place:
 
 ```mermaid
 flowchart TB
@@ -194,15 +200,15 @@ flowchart TB
     one ~~~ two ~~~ three
 ```
 
-**Copies.** An app shows the saved text with its outbox placed on top by the same rule. Saved edits arrive as positions to replay in order, so copies agree even where an app guessed wrong (FR1). In 12,700 simulated edits all did.
+**Copies.** Apps place their outbox on top of the saved text by the same rule. Saved edits arrive as positions to replay in order, so copies agree even where an app guessed wrong (FR1).
 
-**Undo** works only where its edit had the last word: if two people delete a sentence, only the deletion that took effect can be undone. Styles apply in arrival order, to graves too.
+**Undo** works only where its edit had the last word: of two deletions, only the first can be undone. Styles apply in arrival order, to graves too.
 
 **Saved** means an empty outbox; a refusal empties it into a "Not saved" panel (FR2).
 
 **Differing copies (EC2).** Each edit stores a checksum of the text after it, which apps check every 30 s and before merging.
 
-**Offline (FR4).** Graves stay 30 days after the deletion or, for undo, after its app last connected, so all a returning copy showed is still in place. Placing 57,600 edits among 1.15 million runs took one core 0.15 s.
+**Offline (FR4).** Graves stay 30 days after the deletion or, for undo, after its app last connected, so all a returning copy showed is still in place.
 
 ```mermaid
 sequenceDiagram
@@ -225,13 +231,14 @@ sequenceDiagram
         Note over P: without access, the document leaves the device
     else
         P->>H: edit 41, the whole stretch, no place needed
-        H->>H: load graves, place it
+        H->>H: load graves, place it: 0.15 s on one core in a test
+        Note over H: unread: the 1.15M edits it missed,<br/>20 people × 2 days × 4 h × 2/s (assumed)
         H->>H: one commit: edit 9407, and a version at 9406, "before an offline merge"
         H-->>P: saved as 9407, and the latest text
     end
 ```
 
-**Pros:** one rule, live or offline. **Cons:** IDs load too, and a moved paragraph leaves words typed in it meanwhile behind.
+**Pros:** one rule, live or offline. **Cons:** IDs and graves take 20 times the text's memory, and words typed meanwhile in a moved paragraph stay behind.
 
 ### Document Home
 
@@ -257,7 +264,7 @@ sequenceDiagram
     H1--xA: saved, but the reply is lost
     Note over H1: pauses
     Note over H2,H3: 3 s without a word, then<br/>an election, about 2 s (assumed)
-    H2->>H2: new home, loads the document when first asked
+    H2->>H2: new home, loads the document from its own disk when first asked,<br/>or from object storage if it was opened only seconds before
     B->>H2: I have 813
     A->>H2: edit 41 again
     H2-->>A: saved as 813, not applied twice
@@ -270,26 +277,27 @@ sequenceDiagram
 
 **One order (NFR3).** A replaced home can't commit, nor pass off old text as the latest: opens first commit a place, reads a marker.
 
-**Time** never runs backwards. Showing a past minute first commits a later-dated marker, so no edit joins it afterwards (FR5).
+**Time** never runs backwards: showing a past minute first commits a later-dated marker, if no later edit exists (FR5).
 
 **Sealing:**
 
 ```mermaid
 flowchart LR
-    t(["256 KB of edits,<br/>or 10 quiet minutes"]) --> w["Archive worker writes<br/>the edits as a block, and<br/>a snapshot once edits since<br/>the last outweigh the text"]
+    t(["256 KB of edits,<br/>or 10 quiet minutes"]) --> w["Archive worker writes<br/>the edits as a block, and<br/>a snapshot once edits since<br/>the last outweigh it"]
     w --> v["Reads both back, replays<br/>from the previous snapshot"]
     v --> q{"Checksums<br/>match?"}
-    q -->|yes| c["Home, in one commit:<br/>add the block's row,<br/>drop the edits' rows"]
+    q -->|yes| c["Home, in one commit:<br/>add the block's row,<br/>drop the edits' rows.<br/>Open documents' copies<br/>keep the block"]
+    c --> d["For those, each replica<br/>fetches any new snapshot,<br/>then drops what it replaces"]
     q -->|no| s["Keep the rows, alert,<br/>stop any rollout"]
 ```
 
-So any version, the latest too, is a snapshot plus edits no larger than its text and 512 KB (NFR2).
+Any version is a snapshot plus edits no larger than it and 512 KB (NFR2).
 
 **Pros:** one mechanism orders and replicates. **Cons:** replica repair is ours to build.
 
 ### Gateways and readers
 
-Gateways admit sessions from one line, recently edited documents first, and homes put live edits before opens (EC4). Every 3 s a home sends each gateway with readers the net change in visible text: 100,000 readers cost it at most 150 messages, and no deleted text leaves (EC5, FR5). Freed places go to the longest waiting.
+Gateways admit sessions from one line, recently edited documents first, and homes put live edits before opens (EC4). Every 3 s a home sends each gateway with readers the net change in visible text: 100,000 readers cost it at most 150 messages, and no deleted text leaves (EC5, FR5).
 
 ### Access and deletion
 
@@ -315,13 +323,13 @@ flowchart LR
     classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
 ```
 
-So a cut-off machine silences itself, and deleting needs no home (NFR4, NFR5). An app without access keeps only refused edits; a viewer's, the reader's text too (EC3).
+A cut-off machine silences itself, and deleting needs no home (NFR4, NFR5). An app without access keeps only refused edits; a viewer's, the reader's text too (EC3).
 
 ### History and formats
 
-Workers rebuild versions from stored results, not merge rules, and check their sums, so new code can't change one (NFR4). Restoring diffs by ID with the editor's copy.
+Workers rebuild versions from stored results, not merge rules, checking sums, so new code can't change one (NFR4).
 
-Homes convert old formats for 60 days. Apps learn on contact when typing ends, and carry styles they can't show (LLD5).
+Homes convert old formats for 60 days, and tell apps when typing ends (LLD5).
 
 ## Alternatives Considered
 
@@ -329,37 +337,36 @@ Homes convert old formats for 60 days. Apps learn on contact when typing ends, a
 
 **Chosen:** Permanent character IDs, placed in one server order.
 
-- **Operational transformation, as in Google Docs.** Pro: no IDs stored or sent. Con: a position can't tell who is continuing a word, so any fixed tie rule can give "wor!!ld", and an undone deletion returns as new text, which a style set offline misses (EC1).
-- **A CRDT such as Yjs, merging in any order.** Pro: no home to lose. Con: refusals still need one decider (FR2, LLD4), and without one no deleted ID is safe to drop, so opens slow with age (NFR2).
+- **Operational transformation, as in Google Docs.** Pro: memory holds little beyond the text. Con: two days offline transform past 1.15M missed edits in 5 s (NFR2), or need summaries prebuilt. An undone deletion returns as new text, which a style set offline misses (EC1). Split words ("wor!!ld") have a patch: edits that name the run they continue.
+- **A CRDT such as Yjs, merging in any order.** Pro: no home to lose. Con: refusals still need one decider (FR2, LLD4), and without one deleted IDs stay forever, slowing opens (NFR2).
 
 ### Document Home
 
 **Chosen:** A Raft leader; history sealed into object storage.
 
-- **Homes over CockroachDB, a distributed SQL database.** Pro: replication and repair come ready. Con: 15M rows/s ÷ 13,300 = 1,128 nodes, and a lost zone takes 35 s, as in job-scheduler (NFR3).
-- **Partitions that keep all history.** Pro: no sealing. Con: each server gains 88 TB a year, a day to replace at 1 GB/s (NFR1).
+- **Homes over CockroachDB, a distributed SQL database.** Pro: replication and repair come ready. Con: 15M rows/s ÷ 13,300 = 1,128 nodes, and a lost zone takes 35 s (NFR3).
+- **Replicas that keep only unsealed edits.** Pro: 42 GB less a server. Con: a lost zone needs 100,000 loads a second from object storage, or nothing opens (NFR3).
 
 ## Failure Modes and Observability
 
 Five failure modes matter:
 
-- **A home dies or pauses.** Its documents wait 6 s.
-- **A zone is lost.** Its 2 million recently edited documents reload in 20 s.
-- **Commits slow down.** Past 1 s, the leader hands over.
-- **Object storage slows or dies.** Documents not in memory don't open; live editing fills 240 GB a server daily.
+- **A home dies, pauses or slows.** Its documents wait 6 s. Past 1 s a commit, it hands over.
+- **A zone is lost.** Its 2 million recently edited documents reload from local disks in 3 s.
+- **The access relay is lost or slow.** After 8 s nobody, anywhere, gets text or saves; edits wait on devices (NFR5). Losing a machine or zone costs 5 s, stopping nobody. Releases shadow it for a day, answers compared, then replace one replica a day.
+- **Object storage slows or dies.** Closed documents and past versions don't open. Open ones work, even through a lost zone, filling 240 GB a server daily.
 - **A bad release damages documents.** Workers run the previous one: failed seals or differing copies stop the rollout. Repair replays edits as sent and saves the difference. Faults in both go unseen.
 
 Metrics that track:
 
-- Differing copies and failed seals by release, oldest unsealed edit, takeover time.
+- Differing copies and failed seals by release, oldest unsealed edit, oldest relay answer in use, takeover time.
 
 ## Open Questions
 
-1. **Do 10% of open sessions type, twice a second?** Current design: assumed. At 30%, servers triple.
+1. **Do 10% of open sessions type, twice a second?** Current design: assumed. At 30%, servers and memory triple.
 2. **Do recently edited documents hold 30% of sessions?** Current design: assumed. If all, a lost zone takes 60 s (NFR3).
 3. **Will lone viewers accept text 10 s old?** Current design: assumed. If not, add a live path.
-4. **Are 346,000 rows/s a server and 1,500 logins/s a gateway real?** Current design: assumed. At half, both counts double.
-5. **Can object storage load 100,000 documents a second?** Current design: assumed. If not, replicas keep them.
+4. **Can a server write 346,000 rows/s, a gateway take 1,500 logins/s?** Current design: assumed. At half, both counts double.
 
 ## Work Breakdown
 
@@ -367,10 +374,9 @@ Metrics that track:
 | --- | --- | --- | --- |
 | 1 | Merging Edits | Placing, undo (FR1, FR2, FR4, EC1, EC2, LLD4). | none |
 | 2 | Document Home | Partitions, takeover (NFR1, NFR2, NFR3). | Task 1 |
-| 3 | Archive | Sealing, versions, erasing (FR5, NFR4). | Task 2 |
+| 3 | Archive | Sealing, versions, erasing, format conversion (FR5, NFR4, LLD5). | Task 2 |
 | 4 | Gateways | Places, readers, logins (FR3, EC4, EC5). | Task 2 |
 | 5 | Access relay | Reports, deletes (NFR5, EC3). | Task 4, **access service** (external, reports) |
-| 6 | Formats | Conversion both ways (LLD5). | Task 3 |
 
 ## Appendix
 
@@ -379,7 +385,8 @@ Metrics that track:
 ```text
 machine   silence 3 s + election 2 s + load 1 s             6 s of 10
 zone      the same 5 s, while apps notice dead connections,
-          then 17 s of logins beside 20 s of loads         25 s of 30
+          then 2.5M logins ÷ (100 gateways × 1,500/s, assumed) = 17 s,
+          beside 3 s of loads                              22 s of 30
 ```
 
 **Gateways.** 25M sessions ÷ 250,000 each (assumed) × 3/2 = 150.
@@ -396,16 +403,17 @@ day 29   last recovery copies of files expire, of 30
 
 **Graves** load with a document's first edit; opens skip them.
 
-**Restoring** deletes what is extra and puts back what is missing, each after its left neighbour in the version, under its old ID and author. In 1,440 simulated restores the text was exact.
+**Restoring** deletes what is extra and puts back what is missing, each after its left neighbour in the version, under its old ID and author.
 
-**An open** carries the relay position its gateway had read before asking the access service, so no report slips between.
+**An open** carries the relay position its gateway read before asking the access service: no report slips between.
 
 **Device IDs** stay out of phone backups: a restored app would reuse edit numbers.
 
-**Large edits** go to object storage first and the commit points to them, so a big paste holds up no other document.
+**Large edits** go to two replicas' disks first and the commit points to them, so big pastes hold up no other document.
 
 **Minor rivals.**
 
+- Partitions that keep all history: no sealing, but 88 TB more a server each year, a day to replace (NFR1).
 - Eg-walker, positions plus a graph of edits: memory holds only text, but a merge reads the 173 MB missed.
 - Any server commits if the revision is unchanged: no takeover, but at 10 ms a commit a document takes 100 edits/s, and a full one sends 200 (NFR2).
 - Live edits to viewers: no lag, but crowds load the home and deleted words leave (FR5).
@@ -435,7 +443,14 @@ Scripts named here ran in the session's scratch folder and aren't in the reposit
 | 16.2 TB a day, 5.9 PB a year | NFR1: 5M ÷ 4 × 86,400 × 150 B; × 365. The factor 4 and 150 B are the scoping record's guesses | assumed |
 | 1.15M missed edits, 173 MB | 20 people × 2 days × 14,400 s × 2/s; × 150 B (scoping interview, 2.7) | assumed |
 | 8.3M sessions after a zone, 2.5M on recent documents, 17 s and 55 s | NFR1: 25M ÷ 3; × 30% (scoping record); ÷ (100 × 1,500/s). 1,500 logins/s is half of what whatsapp assumes, none yet: load test after Task 4 | assumed |
-| 2M documents to reload in 20 s, 100,000/s | NFR1: 20M open × 30% ÷ 3 = 2M; ÷ 20 s; 750/s for each of 134 servers left | assumed |
+| 2M documents reload in 3 s from local disks | NFR1: 20M open × 30% ÷ 3 = 2M; ÷ 134 servers left = 15,000 each; × 0.14 MB = 2.1 GB, 2.1 s at 1 GB/s (a guess); building them, 0.1 µs a piece (`merge.cc`) × 5,800 pieces × 15,000 = 9 s of one core, under 1 s on 16. Settled by the failover drill in Task 2 | assumed |
+| A document opened seconds before its home is lost may have no copy yet | the replicas copy it after the first open commits; until then the new home loads it from object storage, as any closed document | inferred |
+| A lost zone without copies needs 100,000 loads a second | 2M ÷ 20 s, what the 30 s of NFR3 leave | assumed |
+| An average open document: 5,800 pieces, 0.45 MB in memory, 71 KB packed | `mem.cc`, a made-up document: 14,600 older characters in pieces of 20, then 5,400 edits of 2.5 characters, 70% of them typing; 74 to 75 B a piece in memory, 8 B packed, plus text. 5,400 edits: 108B a day ÷ 1.2B opens = 90 an open (scoping record) × 2 opens a day × 30 days, a guess. A piece is a stretch of one run with one edit, style and state. Pieces older than 30 days merge, since no returning copy saw less. Settled by sampling real documents after Task 1 | assumed |
+| 67 GB of memory a server with a zone gone, 45 GB otherwise | 20M × 0.45 MB ÷ 134, ÷ 201; every open document counted as if edited, and the other memory uses left out | assumed |
+| 42 GB of copies on each server's disk | 20M × 3 × 0.14 MB ÷ 201; 0.14 MB is the 71 KB snapshot and as much again in blocks, the most the sealing rule lets gather on average | assumed |
+| The worst document: 4.8 GB in memory, 0.87 GB packed | `mem.cc`: 2 million characters in pieces of one, then 100 people × 4 h × 3,600 s × 2/s × 30 days = 86.4M edits, half of them deleting; 70M pieces of 68 B. Loading it after a failure takes about 8 s beyond the takeover (0.87 GB at 1 GB/s, and 70M × 0.1 µs), so it falls in the 1% NFR3 leaves | assumed |
+| Graves' text stays out of memory | undoing a deletion reads it from the home's own copy; `mem.cc` counts living text only | inferred |
 | The placing rule makes all copies agree, applies each edit once and splits no run | `sim.py 100`: 5 clients, 100 random runs, 12,724 edits, with lost replies, repeats, offline authors, undo and styles; copies equal to the server's, each character there once, 0 split runs; also replaying the stored results gives every past text. Without the skip for unseen text: 119 split runs | observed |
 | An author who clicks back into their own run can split it themselves | `sim.py`, excluded from the count; accepted in scoping interview 1.2 | observed |
 | A restore gives the version exactly, also after graves are dropped, and leaves text typed unseen whole | `restore.py`: 1,440 restores | observed |
@@ -446,6 +461,7 @@ Scripts named here ran in the session's scratch folder and aren't in the reposit
 | Everything a returning copy showed is still there as text or grave | a character its copy showed died after its last contact, which was at most 30 days ago (FR4); graves are kept 30 days from death | inferred |
 | Google Docs uses OT (Jupiter) | [Eg-walker paper](https://raw.githubusercontent.com/josephg/egwalker-paper/master/eg-walker.tex), line 130 | observed |
 | An OT server transforms an edit past each one it missed | [ot.js server](https://raw.githubusercontent.com/Operational-Transformation/ot.js/master/lib/server.js), `receiveOperation` | observed |
+| Two days offline are too slow for OT without summaries | `ot.cc`: 576 edits past 1.15M took 2.8 s on one core, so 57,600 take about 280 s, against NFR2's 5 s. Merging the stretch into fewer edits first, or the missed ones into prebuilt summaries, cuts that. The Eg-walker paper, line 136, has a real document that took OT an hour | observed |
 | Yjs keeps the IDs of deleted text, dropping only the content | [Yjs internals](https://raw.githubusercontent.com/yjs/yjs/main/INTERNALS.md), Deletions. That opens slow with age follows, unmeasured | inferred |
 | Eg-walker replays the edits concurrent with a merge | the paper, its graph-walk section | observed |
 | A replaced Raft leader can't commit, a read can be made safe, leadership can be handed over | [etcd raft README](https://raw.githubusercontent.com/etcd-io/raft/main/README.md) (read index, leadership transfer) and `raft.go` (`MsgTimeoutNow`); the majority rule is from memory of the Raft paper, whose host is blocked | assumed |
@@ -456,13 +472,15 @@ Scripts named here ran in the session's scratch folder and aren't in the reposit
 | 88 TB a server each year, a day to copy | 5.9 PB × 3 ÷ 201; ÷ 1 GB/s (a guess) = 88,000 s | assumed |
 | 240 GB a server each day while nothing is sealed | 16.2 TB × 3 ÷ 201 = 242 GB | assumed |
 | Text stops within 10 s of a report (NFR5) | a pull starting just before the report stays valid 8 s, by the puller's own clock; a relay election takes about 5 s, under 8, so it stops nobody | inferred |
+| Losing the relay stops everyone | NFR4 and NFR5: without its answers nobody can know who lost access or what was deleted | inferred |
 | Erased by day 29 | NFR4: 14 days to bring back, files erased at once with 14-day recovery copies, Raft logs within a day | inferred |
-| The access service can be told who owns a new document | none yet: LLD2 says it knows the owner, not who tells it; ask its team before Task 5 | assumed |
+| The access service can be told who owns a new document, and `create` confirms only then | LLD2 says it knows the owner, not who tells it; accepted as an assumption at checkpoint 1. Ask its team before Task 5 | assumed |
 | 60 days of old formats | LLD5's 30 days of typing and FR4's 30 to arrive | inferred |
-| A snapshot plus edits no larger than the text and 512 KB | the sealing rule: a snapshot is due once sealed edits since the last outweigh the text, plus one 256 KB block that crossed it, plus up to 256 KB unsealed | inferred |
+| A snapshot plus edits no larger than it and 512 KB | the sealing rule: a snapshot is due once sealed edits since the last outweigh it, plus one 256 KB block that crossed it, plus up to 256 KB unsealed. Weighing against the snapshot, not the text, keeps a document with many graves from rewriting them every few edits | inferred |
 
 ## Revision log
 
 - R0: first draft.
+- C1: to the staff engineer's correction. (a) Alternatives, Merging Edits: the OT bullet leads with two days offline, then undo, and names the patch for split words. (b) Data model and storage, Document Home (both diagrams), Failure Modes, Appendix: every replica keeps an open document's latest snapshot and the blocks since on its own disk; a zone takes 22 s, and the copies 42 GB a server. Replicas that keep only unsealed edits moved to Alternatives, and keeping all history to the Appendix's minor rivals. So that many graves aren't rewritten every few edits, a snapshot is now due once edits outweigh the last snapshot, not the text, and only the newest keeps graves. Large edits wait on two replicas' disks, not in object storage. (c), (g): unchanged. (d) Estimates, Merging Edits' cons: 0.45 MB on average, 4.8 GB at worst, 67 GB a server with a zone gone. (e) Failure Modes: closed documents don't open without object storage. (f) Document Home: the marker only when no later edit exists. (h) API: `create` confirms once the access service has the owner. Missing: Failure Modes has the access relay and its releases, and slow commits joined the home's bullet. Shortened: Placing, formats, restoring. Open Questions: object storage's load rate is closed by (b). Estimates: a lost zone's logins moved to the Appendix, two days offline into the offline diagram. Work Breakdown: formats joined the archive. No requirement breaks.
 
 ## Objection responses
