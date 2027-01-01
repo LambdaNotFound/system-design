@@ -48,3 +48,15 @@ People writing one document together in a browser or a phone want to type at the
 | LLD3 | Every edit goes through the server, which can read the text: no peer-to-peer editing. |
 | LLD4 | A document holds text, character and paragraph styles and lists, an image is a reference that takes one character's place, and once an edit, taken whole, has brought a document to 1 million characters, it takes only edits that leave it no longer, and undos and restores, and nothing takes it past 2 million, as an exception to FR1, FR4 and FR5 (assumed). |
 | LLD5 | After the edit format changes, an app still on the old one works as before for 30 days, and then, offline too, can read but not type until it is updated, while what it typed in those 30 days is still converted when it arrives within FR4's 30 days, as an exception to FR1, FR4 and FR5 (assumed). |
+
+## Amendment 01/01/27
+
+Made by the staff engineer, on the user's delegation, during the design loop and before any approval; the user has not read it.
+
+**NFR5.** It now reads:
+
+| ID | Requirement |
+| --- | --- |
+| NFR5 | **Access.** We send no text to a person, and save no edit of theirs, later than 10 seconds after the access service reports that they may not have it or make it, or while the service hasn't confirmed for 5 minutes that its reports are complete, when edits wait on the device as if offline, and while it doesn't answer, nobody can create a document, or open one that device hasn't had open in the last hour, as an exception to FR1, FR3, FR4, FR5, NFR2, NFR3, EC2, EC4 and EC5 (assumed). |
+
+Why: only the access service can say what a newcomer may do, so while it doesn't answer, a first open or a new document has to wait, and the signed row promised both for the first 5 minutes. People who had the document open within the last hour come back on a signed role, checked against the reports since. The cost: new opens fail while the service is down.
