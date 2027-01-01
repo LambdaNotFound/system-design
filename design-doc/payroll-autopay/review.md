@@ -31,3 +31,40 @@ Spot-checks:
 - Estimates | recomputed | held; 3,200 pairs/s unchecked
 
 Verdict: revise
+
+## Round 2
+
+01/01/27 · design: `design-doc/payroll-autopay/design.md`
+
+Summary: All six round 1 objections are resolved, and nothing blocking is left. Each state change now checks the state it leaves, one stuck payment can't stop a run, and a missing calendar row is reported weeks ahead. Three should-fix gaps remain. Two rules disagree about a pay day changed before the first run, which leaves that wage blocked. Two slow dependencies have no answer. Kafka is rejected in a weaker form than the user's own answer gave it.
+
+Derivation, unchanged:
+
+- One payment per schedule and period, under a unique key (FR2, EC1).
+- A committed mark locks the request before it is sent, under the schedule's lock (EC2, EC5).
+- A new key needs the old one refused or dead; unclear ones repeat, then are held (NFR3).
+- Independent checks cover missing payments and the bank's list (EC1, EC2).
+
+Closed: R1-1, R1-2, R1-3, R1-4, R1-5, R1-6, all resolved.
+
+Objections:
+
+- R2-1 | should-fix | Created 5 January with pay day 5, a schedule starts in February. Changed to 25, Pay days picks January, but the guard blocks periods before `first_period` (FR2). Moving `first_period` freely would repay months the script paid. | Say which rule wins, and when `first_period` may move.
+- R2-2 | should-fix | The bank details system has no answer for down or slow: no gate covers it, and a timeout mustn't read as "no bank details" (EC4). "Or it slows" for the primary names no response either. | Give each one sentence.
+- R2-3 | should-fix | Kafka loses because one slow call blocks its partition, but LLD2's own separate queue takes such payments out. | Name a cost that remains with that queue; cite LLD2 in Proposed Solution.
+- R2-4 | nit | The guard serves no row, and the RFC never says why it exists. | Add its reason in a few words.
+
+Spot-checks:
+
+- Search: the design, two `prepare` variants, a bank that breaks its word | reran | held
+- Stuck payment and gates | reran | held
+- Changed pay day, 172,800 changes | reran | held, but leaves out `first_period`; my script with it found R2-1
+- Guard, 744 payments | reran | held
+- Quorum commit, no failure detection, partition keys | PostgreSQL 16 docs | held
+- Two of three voters | `concepts/zookeeper.md` | held
+- Slow call blocks a partition | `concepts/kafka.md` | held for the plain form
+- Estimates | recomputed | held
+- 3,200 pairs/s | not rerun | unchecked; 16 times the need
+- Scripts, word counts, rows | run | held
+
+Verdict: revise
