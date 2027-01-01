@@ -65,7 +65,40 @@ After a crash, the payroll team reruns the script and risks paying twice, or sto
 
 This RFC defines a service that pays each owed wage at most once while the bank keeps LLD3's promises, and late when an answer stays unclear, from three zones.
 
-*Diagram: admins, API servers, pass, workers, watcher, PostgreSQL and a voter per zone, tax service, bank details system, bank with its daily list.*
+Every payment passes through one database:
+
+```mermaid
+flowchart TB
+  admins(["Payroll admins<br/>and payroll team"]):::external
+  api("API servers")
+  pass("Pass<br/>each minute")
+  db[("PostgreSQL primary<br/>schedules, payments,<br/>attempts, work")]:::store
+  voters("Three voters<br/>one a zone")
+  standby[("Two standbys<br/>in other zones")]:::store
+  workers("Workers")
+  lookup["Tax service,<br/>bank details system"]:::external
+  bank["Bank"]:::external
+  watcher("Watcher")
+
+  admins -->|schedules,<br/>resend, close| api
+  api --> db
+  pass ==>|1: payments due,<br/>with work rows| db
+  voters -.->|two agree:<br/>promote| standby
+  db -->|either one confirms<br/>each commit| standby
+  db <==>|2: claim,<br/>4: mark, 6: record| workers
+  db -.->|owed, unpaid,<br/>unclear| watcher
+  workers -->|3: tax,<br/>account| lookup
+  workers ==>|5: pay, one key<br/>an attempt| bank
+  bank -.->|daily list| watcher
+  watcher -.->|alerts| admins
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+```
+
+- **Blue:** servers. **Green:** stores. **Gray:** outside.
+- **Thick:** a payment's path, numbered. **Dashed:** checking and recovery.
 
 Deep dives: Paying Once, where wages double, and Runs That Skip Nobody, where they vanish.
 
@@ -385,6 +418,7 @@ go back only between periods
 - R2: answers round 2, with D5 B's formula in Evidence. Runs That Skip Nobody (when a changed pay day moves `first_period`; the change that creates an old payment, shortened); Paying Once (`prepare` refuses only on an answer); Gates and Appendix (the tax gate also covers bank details, one rate for all outside calls); Failure Modes (bank details system, with a known NFR2 miss; a slow primary); Alternatives Considered (Kafka with its second queue); Data model and storage (LLD2 cited); Appendix (the guard's reason; the launch steps, moved from Task 5, now load the script's payments as locked). To pay for the words, moved without change of meaning: the calendar check to Watcher (now without "hourly"), the low restart to the Appendix. Cut: the sentence that a late schedule is paid within a minute (the pass says every minute, FR1), and the Appendix's line on a bank that accepts what it refused (Failure Modes and Evidence keep it). Shortened: Background, Overview, API, search text. No requirement broken; EC3 doesn't name the bank details system (brief correction). 1,499 words. changes confirmed: R2-1, R2-2
 - C5: wording edits from D6, and EC3 as amended 01/01/27, verbatim. Requirements (EC3); Failure Modes (the known NFR2 miss cut, since EC3 now names the bank details system); Alternatives Considered (Kafka's wait is behind another country's run, FR2 cited); Appendix (Launch: the loaded payments are checked against the bank's list); Evidence. Launch sits in the Appendix, which was at its own 300-word cap, so the words that D6 frees in the body couldn't pay for it: the sentence that one country's failures can shut a gate for all moved, unchanged, from the Appendix to Gates. D6's A asks for no new words: Pay days already says it. This replaces the known miss in R2-2's response. No requirement broken. 1,498 words, Appendix 297.
 - editorial: adopted with corrections. R3-1: Launch depends on Task 4 too (Work Breakdown). Round 3's residual risk on the bank's list and the script's payments: new question 5 (Open Questions). Unclear phrases settled: "one standby reachable" (Data model and storage); 3,200 counts mark-and-record pairs, against 100 a second needed, which replaces "2 commits = 200/s" (Estimates); a wrong holiday fools "pass and check" (Runs That Skip Nobody); "if runs get only 2.8 h" (Open Questions, 2). Shortened to pay for these, without change of meaning: "sends it to the bank" (Background); "from three zones" (Overview); "the owner", the payroll owner of NFR5 (API); "finds `SENT`", a change that wins the schedule's lock, "one-payment search" (Paying Once); `429` for "too many requests" (Gates); the Chosen lines of Runs That Skip Nobody and Work queue (Alternatives Considered); the modes' lead, and "an outside service" for the bank, the tax service and the bank details system, which EC3 names (Failure Modes). Evidence: the rows on the bank's list and on 3,200 pairs. The auditor's own six edits kept the meaning. 1,500 words, Appendix 299.
+- diagram: embedded (Mermaid, from diagrams/architecture.md). 1,500 words.
 
 ## Objection responses
 

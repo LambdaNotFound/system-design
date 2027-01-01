@@ -65,7 +65,40 @@ After a crash, the payroll team reruns the script and risks paying twice, or sto
 
 This RFC defines a service that pays each owed wage at most once while the bank keeps LLD3's promises, and late when an answer stays unclear, from three zones.
 
-*Diagram: admins, API servers, pass, workers, watcher, PostgreSQL and a voter per zone, tax service, bank details system, bank with its daily list.*
+Every payment passes through one database:
+
+```mermaid
+flowchart TB
+  admins(["Payroll admins<br/>and payroll team"]):::external
+  api("API servers")
+  pass("Pass<br/>each minute")
+  db[("PostgreSQL primary<br/>schedules, payments,<br/>attempts, work")]:::store
+  voters("Three voters<br/>one a zone")
+  standby[("Two standbys<br/>in other zones")]:::store
+  workers("Workers")
+  lookup["Tax service,<br/>bank details system"]:::external
+  bank["Bank"]:::external
+  watcher("Watcher")
+
+  admins -->|schedules,<br/>resend, close| api
+  api --> db
+  pass ==>|1: payments due,<br/>with work rows| db
+  voters -.->|two agree:<br/>promote| standby
+  db -->|either one confirms<br/>each commit| standby
+  db <==>|2: claim,<br/>4: mark, 6: record| workers
+  db -.->|owed, unpaid,<br/>unclear| watcher
+  workers -->|3: tax,<br/>account| lookup
+  workers ==>|5: pay, one key<br/>an attempt| bank
+  bank -.->|daily list| watcher
+  watcher -.->|alerts| admins
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+```
+
+- **Blue:** servers. **Green:** stores. **Gray:** outside.
+- **Thick:** a payment's path, numbered. **Dashed:** checking and recovery.
 
 Deep dives: Paying Once, where wages double, and Runs That Skip Nobody, where they vanish.
 
