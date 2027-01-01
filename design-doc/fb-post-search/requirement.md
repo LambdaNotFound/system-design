@@ -45,3 +45,15 @@ People on Facebook want to find posts by the words in them, and a scan can't do 
 | --- | --- |
 | LLD1 | No ready-made search engine, such as Elasticsearch, and no database's built-in text index. |
 | LLD2 | [Hello Interview's solution](https://www.hellointerview.com/learn/system-design/problem-breakdowns/fb-post-search) is the starting point, and the design leaves it only where a row here can't be met: two inverted indexes in Redis, one by time and one by likes, split by word, with rarely searched words and pairs on cheaper storage; writes through Kafka; indexed word pairs for phrases; like counts written to the index only when they double; results cached at the edge. |
+
+## Amendment 01/01/27
+
+Made by the staff engineer, on the user's delegation, during the design loop and before any approval; the user has not read it.
+
+**EC1.** It now reads:
+
+| ID | Edge case |
+| --- | --- |
+| EC1 | A search has three or more words: every result contains them as FR4 says, and it finds at least the matches among the 10,000 posts that NFR4 gives for the pair of neighboring words that fewest posts contain, but may miss others, and a search of more than 10 words may be refused, as an exception to FR4 and NFR3 (assumed). |
+
+Why: each extra word adds a list to read, so without a limit no worst-case time can be given for NFR5's 5 seconds. The cost: a long quoted sentence is refused.
