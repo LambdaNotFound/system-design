@@ -24,7 +24,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 | [YouTube Top K](design_docs/youtube-top-k/rfc.md) | Reviewed | 12/31/26 | — |
 | [Google Docs](design_docs/google-docs/rfc.md) | Reviewed | 01/01/27 | — |
 | [Facebook Post Search](design_docs/fb-post-search/rfc.md) | Reviewed | 12/31/26 | — |
-| [Payroll Autopay](design_docs/payroll-autopay/) | Drafting | 12/31/26 | — |
+| [Payroll Autopay](design_docs/payroll-autopay/rfc.md) | Reviewed | 12/31/26 | — |
 
 **Status:** Scoping → Scoped (requirements settled) → Drafting (the design loop is running) → Reviewed (the bar-raiser approved, or you accepted what it left open) → Implemented (core mechanism built and tested)
 
