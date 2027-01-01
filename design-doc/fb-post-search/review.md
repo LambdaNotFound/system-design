@@ -37,3 +37,42 @@ Spot-checks:
 - Rows, scripts, drawings | run | held
 
 Verdict: revise
+
+## Round 2
+
+01/01/27 · design-doc/fb-post-search/design.md
+
+Summary: Nothing is blocking. Reading lists from the top fixes round 1's flaw, and the paging simulation reruns clean.
+The read limit is higher than stated, one recovery time overruns the minute, and creating a post crosses two clusters.
+What happens when Redis slows down, or a word is in most posts, isn't said.
+
+Derivation, standing, unchanged:
+
+- Words and pairs are keys, each with two lists, in powers of two (FR5, NFR4).
+- Only bucket changes reach the index (FR2, EC3).
+- Answers check for deletes (EC4); results keep 10 minutes (EC5).
+- Long phrases check 10,000 candidates (EC1).
+- Confirmed data lives in two zones (NFR5).
+
+Objections:
+
+- R2-1 | should-fix | "At most 22,000 entries" is false. With NFR1's 10 likes a post, 10,500 to 100,000 posts in ten days give up to 36,000. Checkpoint 3's "no hard bound" and its failure mode are absent. | Correct the number and sums that use it; add checkpoint 3's edits.
+- R2-2 | should-fix | Failure Modes gives writers 30 s to take over; the minute's sum leaves 10 s. With 30 s, a lost zone makes new posts up to 75 s late (NFR3, NFR5). | Use one takeover time that fits the minute.
+- R2-3 | should-fix | `requests` splits by author and `posts` by post, over eight clusters, so one transaction can't write both. A crash between them leaves a retry undefined (FR1). | Say the order of the two writes and what a retry does.
+- R2-4 | should-fix | "From Redis to Cassandra" when Redis is slow sends up to ten times the reads Cassandra is sized for, and could stop index writes too (NFR5). | Limit that fallback and say what the rest get.
+- R2-5 | should-fix | A word in most posts puts up to 40,000 rows/s on the same three machines during a backlog, on top of their 95,000 share; the guessed limit is 100,000 (EC4). | Say how the busiest words' writes fit or spread.
+
+Closed: R1-1 to R1-6, all resolved; R1-1's bound continues as R2-1.
+
+Spot-checks:
+
+- 0 missed, 0 repeated, controls fail | `sim3.py`, 12 of 60 seeds | held
+- At most 22,000 entries | `sim4.py` with other rates | failed (R2-1)
+- Lowest floor, top-down read | derived | held
+- Estimates | recomputed | held
+- Cassandra timestamps and markers, Redis expiry, 256 nodes | pinned copies | held
+- 30 s to the index | Failure Modes | failed (R2-2)
+- Redis speeds, 315M pairs | none | unchecked
+- Rows, scripts, drawings | run, looked at | held
+
+Verdict: revise
