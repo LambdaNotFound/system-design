@@ -81,7 +81,52 @@ All assumed. Writes peak at twice the average; an hour's backlog doubles that (E
 
 This RFC defines two inverted indexes, by time and by likes, holding NFR4's 10,000 posts for every word and pair: all in Cassandra, popular ones also in Redis (LLD2). Each search is matched once and saved. Posts are checked when shown, so deletes never wait for the index.
 
-*Diagram: the write and search flows, over three zones, with Kafka twice and the edge cache.*
+Two flows share the stores:
+
+```mermaid
+flowchart TB
+  app(["App"]):::external
+  edge("Edge cache<br/>pages for 10 s"):::external
+
+  subgraph region [One region, three zones]
+    search("Search service")
+    posts("Post service")
+    likes("Like service")
+    k1[/"Kafka<br/>likes"/]:::store
+    counter("Like Counter")
+    saved[("Saved lists, Redis<br/>two zones, 11 minutes")]:::store
+    db[("CockroachDB<br/>posts and likes, the truth")]:::store
+    k2[/"Kafka<br/>changes"/]:::store
+    writer("Index writers")
+    redis[("Redis<br/>popular lists, two zones")]:::store
+    cass[("Cassandra<br/>every list")]:::store
+  end
+
+  app -->|search| edge
+  edge --> search
+  app ==>|post, delete| posts
+  app ==>|like| likes
+  likes ==> k1
+  k1 ==> counter
+  counter ==>|new likes,<br/>their number| db
+  posts ==>|post or delete| db
+  db ==>|change feed| k2
+  k2 ==> writer
+  writer ==>|new place| cass
+  writer ==>|if the list<br/>is there| redis
+  search -->|1: one list| redis
+  search -.->|1: if Redis<br/>lacks it| cass
+  search -->|2: save,<br/>then read| saved
+  search -->|3: check 20<br/>posts| db
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** servers. **Green:** stores. **Gray:** outside.
+- **Thick:** writes. **Thin:** searches. **Dashed:** fallback.
 
 Deep dives: Index Lists, where two stores must agree, and Search and Paging, where lists move.
 
@@ -109,7 +154,7 @@ CockroachDB (SQL) and Cassandra (sorted within a term) confirm in two of three z
 
 ### Posts and Likes
 
-Unlike LLD2, posts reach the database before Kafka, a durable log, because deletes must work with Kafka stopped (EC4). One transaction writes a post and its unique `(author_id, request_id)`, whose hash picks the shard that `post_id` carries; a retry finds both (FR1).
+Unlike LLD2, posts reach the database before Kafka, a durable log, because deletes must work with Kafka stopped (EC4). One transaction writes a post and its unique `(author_id, request_id)`, whose hash picks the shard that `post_id` carries (FR1).
 
 One transaction inserts up to 10,000 waiting likes of a post and counts the new ones (FR2): at 50 ms per 1,000 (guess), twice EC3's rate. Posts run in parallel, so a hot one delays only itself.
 
@@ -181,13 +226,13 @@ sequenceDiagram
 
 ### Search and Paging
 
-**Finding.** One or two words read one list to its 10,000th post: by likes, one query a bucket, all at once, down to the recorded floor, as filling and cuts do. A post moving up meanwhile is met at its old place, kept a minute; the higher one counts. Above the floor, old places belong to posts still higher, so a query meets at most 10,000, plus 10,000 posts.
+**Finding.** One or two words read one list to its 10,000th post: by likes, one query a bucket, down to the recorded floor, as filling and cuts do. A post moving up meanwhile is met at its old place, kept a minute; the higher one counts. Above the floor, old places belong to posts still higher, so a query meets at most 10,000, plus 10,000 posts.
 
 Three or more words (EC1) read the list with the lowest floor: a match contains every pair, so that list holds every match the others do. Recorded floors lag, so Search compares again.
 
-`near`, one-byte hashes of the two words either side of the pair, settles four words.
+`near`, one-byte hashes of the two words either side of the pair, settles four words; texts settle repeated pairs and longer phrases.
 
-**Saving (EC5).** Results are stored in two zones first, for 11 minutes.
+**Saving (EC5).** Results are stored in two zones first.
 
 **Speed.** One word's first page from Redis: 75 ms of NFR2's 500 at the edge; ten words from Cassandra: 1.0 s, or 3.5 s past five dead machines (NFR5).
 

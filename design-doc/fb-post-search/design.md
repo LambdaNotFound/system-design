@@ -81,7 +81,52 @@ All assumed. Writes peak at twice the average; an hour's backlog doubles that (E
 
 This RFC defines two inverted indexes, by time and by likes, holding NFR4's 10,000 posts for every word and pair: all in Cassandra, popular ones also in Redis (LLD2). Each search is matched once and saved. Posts are checked when shown, so deletes never wait for the index.
 
-*Diagram: the write and search flows, over three zones, with Kafka twice and the edge cache.*
+Two flows share the stores:
+
+```mermaid
+flowchart TB
+  app(["App"]):::external
+  edge("Edge cache<br/>pages for 10 s"):::external
+
+  subgraph region [One region, three zones]
+    search("Search service")
+    posts("Post service")
+    likes("Like service")
+    k1[/"Kafka<br/>likes"/]:::store
+    counter("Like Counter")
+    saved[("Saved lists, Redis<br/>two zones, 11 minutes")]:::store
+    db[("CockroachDB<br/>posts and likes, the truth")]:::store
+    k2[/"Kafka<br/>changes"/]:::store
+    writer("Index writers")
+    redis[("Redis<br/>popular lists, two zones")]:::store
+    cass[("Cassandra<br/>every list")]:::store
+  end
+
+  app -->|search| edge
+  edge --> search
+  app ==>|post, delete| posts
+  app ==>|like| likes
+  likes ==> k1
+  k1 ==> counter
+  counter ==>|new likes,<br/>their number| db
+  posts ==>|post or delete| db
+  db ==>|change feed| k2
+  k2 ==> writer
+  writer ==>|new place| cass
+  writer ==>|if the list<br/>is there| redis
+  search -->|1: one list| redis
+  search -.->|1: if Redis<br/>lacks it| cass
+  search -->|2: save,<br/>then read| saved
+  search -->|3: check 20<br/>posts| db
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** servers. **Green:** stores. **Gray:** outside.
+- **Thick:** writes. **Thin:** searches. **Dashed:** fallback.
 
 Deep dives: Index Lists, where two stores must agree, and Search and Paging, where lists move.
 
@@ -109,7 +154,7 @@ CockroachDB (SQL) and Cassandra (sorted within a term) confirm in two of three z
 
 ### Posts and Likes
 
-Unlike LLD2, posts reach the database before Kafka, a durable log, because deletes must work with Kafka stopped (EC4). One transaction writes a post and its unique `(author_id, request_id)`, whose hash picks the shard that `post_id` carries; a retry finds both (FR1).
+Unlike LLD2, posts reach the database before Kafka, a durable log, because deletes must work with Kafka stopped (EC4). One transaction writes a post and its unique `(author_id, request_id)`, whose hash picks the shard that `post_id` carries (FR1).
 
 One transaction inserts up to 10,000 waiting likes of a post and counts the new ones (FR2): at 50 ms per 1,000 (guess), twice EC3's rate. Posts run in parallel, so a hot one delays only itself.
 
@@ -181,13 +226,13 @@ sequenceDiagram
 
 ### Search and Paging
 
-**Finding.** One or two words read one list to its 10,000th post: by likes, one query a bucket, all at once, down to the recorded floor, as filling and cuts do. A post moving up meanwhile is met at its old place, kept a minute; the higher one counts. Above the floor, old places belong to posts still higher, so a query meets at most 10,000, plus 10,000 posts.
+**Finding.** One or two words read one list to its 10,000th post: by likes, one query a bucket, down to the recorded floor, as filling and cuts do. A post moving up meanwhile is met at its old place, kept a minute; the higher one counts. Above the floor, old places belong to posts still higher, so a query meets at most 10,000, plus 10,000 posts.
 
 Three or more words (EC1) read the list with the lowest floor: a match contains every pair, so that list holds every match the others do. Recorded floors lag, so Search compares again.
 
-`near`, one-byte hashes of the two words either side of the pair, settles four words.
+`near`, one-byte hashes of the two words either side of the pair, settles four words; texts settle repeated pairs and longer phrases.
 
-**Saving (EC5).** Results are stored in two zones first, for 11 minutes.
+**Saving (EC5).** Results are stored in two zones first.
 
 **Speed.** One word's first page from Redis: 75 ms of NFR2's 500 at the edge; ten words from Cassandra: 1.0 s, or 3.5 s past five dead machines (NFR5).
 
@@ -449,6 +494,8 @@ Total 1.04 s; with five waits of 500 ms, 3.54. One word: floor 30, list 200 (Red
 - R2: answers round 2 and adds D3's wording edits. R2-1: a read by likes meets about 50,000 entries, not 22,000, with no hard bound; the sums for ten words, Cassandra's reads and cuts follow; the failing read at 100,000 entries and its alert are in Failure Modes (Index Lists, Search and Paging, Failure Modes, Appendix, a new simulation). R2-2: one takeover time, 10 s, inside the 30 s to the index (Search and Paging, Failure Modes, Task 4). R2-3: the `requests` table is gone; a unique pair on `posts` picks the shard, so one transaction writes both (Data model, Posts and Likes, first diagram). R2-4: Cassandra takes at most 15,000 list reads/s (API, search diagram, Failure Modes, Open Question 4, Appendix). R2-5: `by_time` of a term in over a tenth of posts has ten parts (Data model, Index Lists, first and third diagrams). D3: A's two edits, C's "measure early" (Open Question 4), E's hot post in Task 4. Dropped for space: the Simulations note in the Appendix and the prose on filling and leases that the diagram already shows. changes confirmed: R2-3, R2-4, R2-5
 - C4: revised to D4's correction. B: a list by likes is read from Cassandra with one query a bucket, all at once, down to the recorded floor, by searches, Redis filling and cuts alike, so a query meets at most 10,000 old places and 10,000 posts at any number of likes (Search and Paging, the filling and first-page diagrams, Appendix). Conditions met: posts that move between bucket queries are simulated, 0 missed and 0 repeated, with controls that fail; at 1,000 likes a post, one word takes 0.3 s, or 2.3 s past four dead machines, and ten words 1.04 s, or 3.54 s past five. One after another, ten words would take 5.96 s with five waits, which is why the queries go out at once. No stored key changes. The single query for a whole list moved to Alternatives. Cut: the failing read at 100,000 entries, "failed reads", the 70,000 alert and "no hard bound" (Failure Modes, Search and Paging). C: "target; the defaults miss it" (Failure Modes). F: Open Question 6. Also cut for space: the cost of cutting, now in Evidence only (Index Lists), and a few words in Problem Statement, Index Lists, Search and Paging, Alternatives and Failure Modes. No conflict with a requirement.
 - editorial: adopted with corrections. The rewrite kept the meaning everywhere; these are the additions. R3-1: the cost of cuts among the cons (Index Lists). R3-2: CockroachDB's 1,674 machines (Estimates). R3-3: what people do today (Background). Three unclear phrases, settled from Evidence: the 75 ms is a one-word first page from Redis, not a cache hit, out of NFR2's 500 ms, which count at the edge (Search and Paging, Speed); 3.5 is in seconds (same sentence); `post_id` carries the shard, not the hash (Posts and Likes). Cut to pay for the words, each said elsewhere: "so posts are filed under words and pairs", now only in Terminologies and the Overview, with "entries" made "index entries" (Problem Statement); "merged by Search", now only in the first-page diagram (Index Lists, Busy terms); "Longer phrases and repeated pairs need texts", now only in the same diagram (Search and Paging, Finding); "Terms Redis lacks go first", now only in the same diagram (Failure Modes). 1,500 words; Appendix 298.
+- E1: E1-1, the exception is back (Search and Paging, Finding). Cut to pay for it and for the diagram's lead-in and legend, each said elsewhere: "a retry finds both", now in the API and the posts and likes diagram (Posts and Likes); "all at once", now in the first-page diagram and the Appendix (Finding); "for 11 minutes", now in the architecture and first-page diagrams, with 660 s in Estimates (Saving). 1,500 words; Appendix 298.
+- diagram: embedded (Mermaid, from diagrams/architecture.md), with a lead-in and a two-line legend (Overview). 1,500 words.
 
 ## Objection responses
 
@@ -474,3 +521,7 @@ Total 1.04 s; with five waits of 500 ms, 3.54. One word: floor 30, list 200 (Red
 - R3-1: accepted. Index Lists' cons now say that cuts read up to five Cassandra entries for each one filed. Evidence keeps the share a machine, 95,000/s at most, and Open Question 6 says there is no write margin while a backlog clears.
 - R3-2: accepted. Estimates' machine line has CockroachDB's 1,674, from the Appendix.
 - R3-3: accepted. Background says what people do today: they read posts in their feed, and can't find an older one by its words. It stays at two sentences, for the word budget.
+
+### Editorial check 1
+
+- E1-1: accepted. Finding now says that `near` settles four words, and that texts settle repeated pairs and longer phrases, as the first-page diagram does (EC1).
