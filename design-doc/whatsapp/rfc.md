@@ -378,6 +378,8 @@ flowchart TB
     wait["<b>Confirm the ask only</b><br/>This device may lack a tick.<br/>If the message itself comes<br/>later, answer then"]
     enc["<b>Encrypt it again</b><br/>same place in the chat"]
     no["<b>Decline</b><br/>a changed phone gets no<br/>delivered message"]
+    m["<b>Held unsent by a backup</b><br/>A restored app marks such a message. Every later backup and restore keeps the mark, even once the message is sent. Without the mark, a second restore could hand a delivered message to whoever holds Bob's number now"]
+    m -.-> q2
     u --> q0
     q0 --> q1
     q1 -->|no| wait
