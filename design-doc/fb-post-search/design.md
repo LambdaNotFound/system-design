@@ -63,17 +63,17 @@ Scanning 3.6 PB per search is hopeless, so posts are filed under their words and
 
 ## Estimates
 
-All are assumed. Writes peak at twice the average; clearing an hour's backlog in an hour doubles that (EC4).
+All assumed. Writes peak at twice the average; an hour's backlog doubles that (EC4).
 
 | Per second | Peak | With backlog |
 | --- | --- | --- |
 | List entries | 25M | 50M |
 | Cassandra rows, three copies | 125M | 251M |
-| Posts read, 20 a search | 2M | 2M |
+| Posts read | 2M | 2M |
 
-- **Entries.** 20,000 posts × 199 words and pairs × 2 orders = 8M, plus 85,000 bucket changes (Appendix) × 199 = 17M moves, two Cassandra rows each. An upper bound: moves that floors skip aren't subtracted.
-- **Machines (Appendix).** 2,640 for Cassandra, 500 for Redis. With a zone lost, searches missing Redis, 10%, read 250,000 entries/s from each Cassandra machine.
-- **Saved lists.** 100,000/s × 660 s × 80 KB = 5.3 TB a copy; 14 TB for two, with a third more for expired lists.
+- **Entries.** 20,000 posts × 199 words and pairs × 2 orders = 8M, plus 85,000 bucket changes (Appendix) × 199 = 17M moves, two Cassandra rows each. An upper bound: floors skip some moves.
+- **Machines.** 2,640 for Cassandra, 500 for Redis.
+- **Saved lists.** 100,000/s × 660 s × 80 KB = 5.3 TB a copy; 14 TB for two, expired lists included.
 
 ## Proposed Solution
 
@@ -81,7 +81,7 @@ All are assumed. Writes peak at twice the average; clearing an hour's backlog in
 
 This RFC defines two inverted indexes, by time and by likes, holding NFR4's 10,000 posts for every word and pair: all in Cassandra, popular ones also in Redis (LLD2). Each search is matched once and saved. Posts are checked when shown, so deletes never wait for the index.
 
-*Diagram: the write and search flows below, over three zones, with Kafka twice and the edge cache.*
+*Diagram: the write and search flows, over three zones, with Kafka twice and the edge cache.*
 
 Deep dives: Index Lists, where two stores must agree, and Search and Paging, where lists move.
 
@@ -90,7 +90,7 @@ Deep dives: Index Lists, where two stores must agree, and Search and Paging, whe
 - `POST /posts {request_id, text}`: `201`, `post_id`; a retry returns the same post (FR1).
 - `DELETE /posts/{id}`: `204`, even repeated; `403` unless the author's.
 - `PUT /posts/{id}/like`: `202`; a repeat changes nothing (FR2). `503` while Kafka is stopped.
-- `GET /search?q&sort=newest|likes&cursor`: 20 posts, next cursor, `partial` if some can't be read (FR3, FR4, FR5). `400` unless 1 to 10 words (EC1), `410` once the saved list is gone, `503` after 5 s.
+- `GET /search?q&sort=newest|likes&cursor`: 20 posts, next cursor, `partial` if some can't be read (FR3, FR4, FR5). `400` unless 1 to 10 words (EC1), `410` once the saved list is gone, `503` after 5 s or over a limit.
 
 ### Data model and storage
 
@@ -98,19 +98,20 @@ Access patterns: a post; a like, once; a whole list; 20 saved places.
 
 | Store | Key: contents | Split by | Size | Copies | Role |
 | --- | --- | --- | --- | --- | --- |
-| CockroachDB `posts` | post_id (time-ordered): author_id, text, deleted, likes, bucket | post_id, hashed | 3.6 PB | 3 | truth |
-| `likes` | post_id, person_id | post_id | 1.8 PB | 3 | truth |
-| `requests` | author_id, request_id: post_id | author_id | 0.2 PB | 3 | truth |
+| CockroachDB `posts` | post_id (time, shard): author_id, request_id, text, deleted, likes, bucket | shard | 3.8 PB | 3 | truth |
+| `likes` | post_id, person_id | shard | 1.8 PB | 3 | truth |
 | Kafka | post_id: likes, changes | post_id | 5 TB a day | 3 | truth until counted |
-| Cassandra `by_time`, `by_likes` | term, (bucket,) post_id, highest first: near | term | 3.5 PB | 3 | rebuilt from `posts` |
-| Redis | term: both lists, if popular | term | 2.4 TB | 2 | rebuilt from Cassandra |
+| Cassandra `by_time`, `by_likes` | term, (bucket,) post_id, highest first: near | term, part | 3.5 PB | 3 | rebuilt from `posts` |
+| Redis | term: both lists, if popular | term, part | 2.4 TB | 2 | rebuilt from Cassandra |
 | Saved lists, other Redis servers | list ID: post IDs | list ID | 5.3 TB | 2 | temporary |
 
 CockroachDB (SQL) and Cassandra (sorted within a term) confirm in two of three zones. Cassandra holds every list: Redis replicas can lack confirmed writes (NFR5). The lists are our own (LLD1).
 
 ### Posts and Likes
 
-Unlike LLD2, posts reach the database before Kafka, a durable log: deletes must work with Kafka stopped (EC4). Likes enter Kafka first. One transaction takes up to 10,000 waiting likes of a post, inserts their (post, person) rows and adds the number of new ones (FR2). At 50 ms per 1,000 (guess), that's twice EC3's rate. Posts run in parallel, one transaction each, so a hot one delays only itself.
+Unlike LLD2, posts reach the database before Kafka, a durable log: deletes must work with Kafka stopped (EC4). One transaction writes a post and its unique (author_id, request_id), whose hash picks the shard and is part of `post_id`; a retry finds both (FR1).
+
+One transaction takes up to 10,000 waiting likes of a post, inserts them and counts the new ones (FR2): at 50 ms per 1,000 (guess), twice EC3's rate. Posts run in parallel, so a hot one delays only itself.
 
 ```mermaid
 sequenceDiagram
@@ -122,17 +123,18 @@ sequenceDiagram
     participant W as Index writer
     participant S as Cassandra
     participant R as Redis
-    A->>DB: new post, or delete, through the Post service
-    DB-->>A: 201 or 204, held in two zones
+    A->>DB: through the Post service: new post with its request_id<br/>in one transaction, or a delete
+    DB-->>A: 201 or 204, held in two zones. A retry meets<br/>the same pair and gets the same post_id
     A->>L: PUT like
     L->>K: like (post, person)
     K-->>L: held in two zones
     L-->>A: 202
-    K->>C: likes waiting for one post, up to 10,000
-    C->>DB: one transaction: insert new rows, add their number, set bucket
+    K->>C: likes waiting for one post,<br/>up to 10,000
+    C->>DB: one transaction: insert new rows,<br/>add their number, set bucket
     DB->>K: change feed: new post, or bucket changed
     K->>W: 5 s of changes, grouped by term
-    W->>S: one write: the new place, and the old one expires in a minute
+    Note over W,S: a busy term's post goes to one<br/>of its ten parts, each filed, cut<br/>and filled like a term of its own
+    W->>S: one write: the new place,<br/>the old one expires in a minute
     S-->>W: two of three zones
     W->>R: same entries, kept only where the list exists
     W->>K: done up to here
@@ -140,11 +142,11 @@ sequenceDiagram
 
 ### Index Lists
 
-Index writers skip places below the recorded floor. A late or repeated change loses: in Cassandra the bucket is the write's timestamp, in Redis the highest bucket wins.
+Index writers skip places below the recorded floor. A late or repeated change loses: the highest bucket wins, in Cassandra as the write's timestamp.
 
-**Filling Redis.** A term's second search in an hour loads its lists on two servers in two zones, so a lost zone adds nothing to Cassandra (NFR5). They leave after an hour unsearched.
+**Busy terms.** A word in most posts would add 40,000 rows/s to three machines already at 95,000 of a guessed 100,000. So a term in over a tenth of posts keeps `by_time` in ten parts, merged by Search: at most 4,000 each (EC4).
 
-**Unreachable Redis.** A server answers only under a 10-second lease, which a writer that can't reach it waits out.
+**Redis.** A term's lists sit in two zones, so a lost zone adds nothing to Cassandra (NFR5).
 
 ```mermaid
 sequenceDiagram
@@ -153,7 +155,7 @@ sequenceDiagram
     participant C as Cassandra
     participant W as Index writer
     participant DB as CockroachDB
-    Note over S,C: Filling
+    Note over S,C: Filling, at a term's second search in an hour
     Note over R: a nearly full server takes no new term
     S->>R: create both lists, marked filling
     Note over R: searches use the other copy, or Cassandra
@@ -163,6 +165,7 @@ sequenceDiagram
     S->>C: both lists, top 10,000 posts
     C-->>S: entries
     S->>R: merge, highest bucket wins, mark ready
+    Note over R: dropped after an hour unsearched
     Note over R,DB: Unreachable
     R->>DB: renew the lease, 10 s
     W-xR: changes, refused for 5 s
@@ -172,25 +175,25 @@ sequenceDiagram
     R->>DB: back: start empty
 ```
 
-**Cutting.** One filed entry in 10,000, at random, has its writer cut the list: record the floor, then delete below it a minute later, when open reads have ended. That reads two entries per entry filed. Floors only rise: deleted posts keep their places (NFR4).
+**Cutting.** One filed entry in 10,000, at random, has its writer record the list's floor, and delete below it a minute later, after open reads. That reads up to five entries per one filed. Floors only rise: deleted posts keep their places (NFR4).
 
 **Pros:** losing Redis loses nothing. **Cons:** popular lists are written three times.
 
 ### Search and Paging
 
-**Finding.** One or two words read one list, from the top to its 10,000th post: at most 22,000 entries (simulated), however late the cut. A post moving up behind the read is still met at its old place, kept a minute; the higher place counts.
+**Finding.** One or two words read one list from the top to its 10,000th post: about 50,000 entries in simulation at ten likes a post, however late the cut, but with no hard bound. A post moving up behind the read is met at its old place, kept a minute; the higher one counts.
 
-Three or more words (EC1) read the list with the lowest floor: a match contains every pair, so that list holds every match the others do. Recorded floors lag, so Search compares again afterwards.
+Three or more words (EC1) read the list with the lowest floor: a match contains every pair, so that list holds every match the others do. Recorded floors lag, so Search compares again.
 
-`near`, one-byte hashes of the two words either side of the pair, settles four words. Longer phrases and repeated pairs need texts. Deleted posts and chance matches leave gaps.
+`near`, one-byte hashes of the two words either side of the pair, settles four words. Longer phrases and repeated pairs need texts.
 
-**Saving (EC5).** Two zones hold the result before the first page goes out, for 11 minutes: ten, the edge's 10 s, and time to answer.
+**Saving (EC5).** Two zones hold the result for 11 minutes, before the first page goes out.
 
-**Speed (Appendix).** At the edge, 75 ms from Redis (NFR2); ten words from Cassandra 1.1 s, or 3.6 s past five dead machines (NFR5).
+**Speed.** At the edge, 75 ms from Redis (NFR2); ten words from Cassandra 1.6 s, or 4.1 s past five dead machines (NFR5).
 
 **Edge.** Caches keep pages 10 s and merge equal requests (EC2).
 
-**The minute (NFR3).** 30 s to the index (target), 15 s until a cut-off Redis stops, 10 s at the edge. Deletes take 20 s.
+**The minute (NFR3).** 30 s to the index (target, 10 for replacing a dead writer), 15 s for a cut-off Redis's lease, 10 s at the edge. Deletes take 20 s.
 
 The first page:
 
@@ -206,13 +209,13 @@ sequenceDiagram
     A->>E: GET /search?q
     Note over E: page under 10 s old: answered here
     E->>S: one request for all who wait
-    Note over I: Cassandra answers if the term<br/>isn't in Redis, or its lease ended
+    Note over I: Cassandra answers if the term isn't in Redis,<br/>or both copies are slow or out, up to 15,000 lists/s.<br/>Terms Redis lacks go first. Over the limit: 503
     alt one or two words
-        S->>I: the term's list from the top, 10,000 posts
+        S->>I: the term's list from the top, 10,000 posts,<br/>or a busy term's ten parts, merged
         I-->>S: post IDs in order
     else ten words, nine pairs
         S->>I: nine floors
-        I-->>S: recorded floors. None counts as lowest
+        I-->>S: recorded floors. A missing one counts as lowest
         S->>I: the list with the lowest floor, from the top
         I-->>S: up to 10,000 posts, with near
         opt its 10,000th post is above another's floor
@@ -236,7 +239,7 @@ sequenceDiagram
     end
     end
     S->>DB: the first 20 posts, unless just read,<br/>from any copy at most 10 s behind, else the leader
-    DB-->>S: posts, deleted ones and chance matches are dropped
+    DB-->>S: posts, deleted ones and chance matches are dropped,<br/>which leaves gaps
     S-->>E: page, cursor (list ID, place 20)
     E-->>A: page, cursor
 ```
@@ -262,7 +265,7 @@ sequenceDiagram
         L2-->>S: the same 20 post IDs
     end
     S->>DB: 20 posts, from any copy at most 10 s behind
-    DB-->>S: posts, deleted ones and chance matches are dropped
+    DB-->>S: posts, deleted ones and chance matches are dropped,<br/>which leaves gaps
     S-->>E: page, cursor (list ID, place 40)
     E-->>A: page, cursor
 ```
@@ -276,7 +279,7 @@ sequenceDiagram
 **Chosen:** Every list in Cassandra, popular ones also in Redis.
 
 - **Cassandra alone.** Pro: no filling or leases. Con: a popular word's searches all read three machines (LLD2).
-- **No `by_likes` for lists under 10,000 posts.** Pro: they're complete, so Search can sort them, halving the index. Con: buckets read from `posts` fill CockroachDB at 1,470 such searches/s (NFR5); buckets kept in `by_time` lose likes if a writer misjudges when a list fills (FR5).
+- **No `by_likes` for lists under 10,000 posts.** Pro: they're complete, so Search can sort them, halving the index. Con: buckets read from `posts` fill CockroachDB at 1,470 such searches/s (NFR5); kept in `by_time`, they lose likes if a writer misjudges when a list fills (FR5).
 
 ### Search and Paging
 
@@ -288,25 +291,25 @@ sequenceDiagram
 
 Five modes:
 
-- **A machine or zone is lost.** Two zones go on; other writers take over within 30 s.
-- **A saved list loses both copies, one a zone.** Its readers get `410`: a known miss of EC5. Full servers refuse new lists (`503`).
-- **A store is slow or busy.** After 500 ms, a call goes to another copy, or from Redis to Cassandra. Page reads come first: long phrases over the limit get `503`.
-- **The feed stops (EC4).** Searches, posts and deletes go on. If Kafka is down, a like gets an error, isn't confirmed, and is safe to retry (FR2).
-- **One of eight CockroachDB clusters is down.** 93% of pages come back `partial`, uncached; asked again later, they're whole.
+- **A machine or zone is lost.** Other writers take over within 10 s (target).
+- **A saved list loses both copies.** Readers get `410`: a known miss of EC5. Full servers refuse new lists (`503`).
+- **A store is slow or busy.** After 500 ms of silence, a call tries another copy, then, for Redis, Cassandra: at most 15,000 lists/s, so index writes keep room. Terms Redis lacks go first; the rest get `503`, as do long phrases when page reads need CockroachDB. A list whose posts each climbed about ten buckets could reach 100,000 entries, where Cassandra fails the read.
+- **The feed stops (EC4).** Searches, posts and deletes go on. With Kafka down, likes get an error, unconfirmed and safe to retry (FR2).
+- **One of eight CockroachDB clusters is down.** 93% of pages come back `partial`, uncached.
 
-These `503`s and `partial` pages count against NFR5.
+`503`s, failed reads and `partial` pages count against NFR5.
 
 Metrics that track:
 
-- Index lag, slow and `partial` searches, entries and texts read, Redis's share, saved-list memory (alert before it fills).
+- Index lag, slow and `partial` searches, the longest read (alert at 70,000 entries), texts read, Redis's share, saved-list memory (alert before it fills).
 
 ## Open Questions
 
 1. **How many entries are of rare pairs?** Current design: assumed 30%. Each 10% more adds 3.4 PB.
-2. **What is a word?** Current design: assumed Unicode's. Languages without spaces need a splitter.
+2. **What is a word?** Current design: assumed Unicode's rules; some languages need a splitter.
 3. **Is the write peak twice the average?** Current design: assumed. If higher, the feed grows.
-4. **Do a million terms in Redis answer 90% of searches?** Current design: assumed. At 80%, Cassandra's reads double.
-5. **How many searches check 10,000 texts?** Current design: assumed under 0.9%, the limit with a zone lost; otherwise 1.5% (guess). If more, `near` grows.
+4. **Do a million terms in Redis answer 90% of searches?** Current design: assumed; check search logs first. At 80%, Cassandra's limit must rise.
+5. **How many searches check 10,000 texts?** Current design: assumed under 0.9%, the limit with a zone lost. If more, `near` grows.
 6. **How many rows/s can a Cassandra machine write?** Current design: assumed 100,000. At half, 5,020 machines.
 
 ## Work Breakdown
@@ -315,8 +318,8 @@ Metrics that track:
 | --- | --- | --- | --- |
 | 1 | Index Lists | Writing, filling, leases, cutting (NFR4, NFR5, LLD1, LLD2). | none |
 | 2 | Search and Paging | The two flows (FR3, FR4, FR5, NFR2, EC1, EC2, EC5). | Task 1 |
-| 3 | Posts and Likes | Tables, counter, feed (FR1, FR2, EC3). | none |
-| 4 | Load test | List reads and text checks with a zone lost, then the peak (NFR1, NFR3, NFR5, EC4). | Tasks 1, 2, 3 |
+| 3 | Posts and Likes | Shards, counter, feed (FR1, FR2, EC3). | none |
+| 4 | Load test | A zone killed at the peak, list reads at the limit, text checks, a hot post (NFR1, NFR3, NFR5, EC3, EC4). | Tasks 1, 2, 3 |
 | 5 | Old posts | Sorted files: the feed needs 3.8 years (NFR4). | Task 1 |
 
 ## Appendix
@@ -331,7 +334,8 @@ Redis         1M popular terms × 20,000 × 121 B   = 2.4 TB
 CockroachDB   3.6 PB + 36T likes × 50 B + 3.6T requests × 50 B = 5.6 PB
 
 Cassandra     10.6 PB ÷ 4 TB = 2,640; 251M ÷ 100,000 rows/s = 2,510 (guesses)
-  searches    10,000 × 22,000 entries × 2 copies ÷ 2,640 = 167,000/s
+  lists/s     10% of 100,000 searches miss Redis, and half more = 15,000
+  zone lost   15,000 × 30,000 entries × 2 copies ÷ 1,760 = 511,000/s
 Redis         50M × 2 ÷ 250,000/s + 100,000 ÷ 1,500/s = 467 (measured)
 CockroachDB   5.6 PB × 3 ÷ 10 TB = 1,674; tested to 256 a cluster, so eight
 ```
@@ -343,15 +347,13 @@ CockroachDB   5.6 PB × 3 ÷ 10 TB = 1,674; tested to 256 a cluster, so eight
 | Step | Work | ms |
 | --- | --- | --- |
 | Floors | nine rows | 30 |
-| Lowest list | 22,000 entries | 220 (guess) |
-| Second look | eight more, in parallel | 220 (guess) |
+| Lowest list | 50,000 entries | 500 (guess) |
+| Second look | eight more, in parallel | 500 (guess) |
 | Compare | 90,000 posts | under 1 |
 | Texts | 10,000, about 20 from one machine | 600 |
 | Save | 80 KB, twice | 10 |
 
-Total 1.08 s; with five waits of 500 ms, 3.58. One word from Redis: list 5, save 10, posts 60.
-
-**Simulations.** 32,476 searches, while posts move and lists are cut, miss 0 and repeat 0. Deleting old places at once misses 412.
+Total 1.64 s; with five waits of 500 ms, 4.14. One word from Redis: list 5, save 10, posts 60.
 
 ## References
 
@@ -383,13 +385,15 @@ Total 1.08 s; with five waits of 500 ms, 3.58. One word from Redis: list 5, save
 | 110T entries an order, 10.6 PB | 315M × 10,000 + 3.6T × 99 × 30%; 110T × 2 × 16 B × 3; the 30% and the 16 B (13 bytes of data: ID 8, bucket 1, `near` 4, plus overhead) are none yet, measure on a sample of posts loaded into Cassandra | assumed |
 | 121 bytes an entry in a Redis sorted set | Probe: redis-server 7.0.15, 200 sets of 10,000 entries with 12-byte members, `used_memory` growth ÷ entries = 121.1 (`MEMORY USAGE`: 113.1) | observed |
 | 2.4 TB a copy for a million popular terms | 1M × 20,000 × 121 B; the million is none yet, measure from search logs | assumed |
-| Searches that miss Redis read 167,000 entries/s from each Cassandra machine, 250,000 with a zone lost | 10% of 100,000 searches/s (the share is none yet, measure from search logs) × 22,000 entries × 2 copies read = 440M ÷ 2,640 or 1,760. At the guess of 10,000 entries in 100 ms for one read, about two cores of a machine, on top of the writes; Task 4 measures both together. Second looks of phrases come on top. Filling a term costs one such search | assumed |
-| One Redis copy isn't enough | A lost zone would move a third of Redis's searches, 30,000/s, to Cassandra: 30,000 × 22,000 × 2 ÷ 1,760 = 750,000 more entries/s a machine, four times the normal load (NFR5) | inferred |
+| Cassandra takes at most 15,000 list reads/s, 511,000 entries/s a machine with a zone lost | 10% of 100,000 searches/s miss Redis (the share is none yet, measure from search logs), and half more for fills, second looks and Redis's slow spells. A list is 10,000 entries by time and at most about 50,000 by likes; with half the searches each way (assumed), 30,000: 15,000 × 30,000 × 2 copies read = 900M ÷ 2,640 or 1,760 machines = 341,000 or 511,000. At the guess of 10,000 entries in 100 ms for one read, that is 3.4 or 5.1 cores a machine, on top of the writes; Task 4 measures both together | assumed |
+| The limit holds when all of Redis slows down | Each Search server keeps its own count of lists it may read from Cassandra a second: 15,000 ÷ the live Search servers. So no central counter is asked, and a stale server count is off for seconds only. A term Redis says it doesn't hold goes first, since nothing else can answer it: 10,000/s at the peak. Calls that timed out on both Redis copies get what is left, 5,000/s at the peak, and the rest `503`. Without the limit, 100,000 lists/s would be 6.7 times the size, and index writes share those machines. After all of Redis is lost, the million terms' two lists need at least 2M ÷ 15,000 = 133 s of the whole limit to come back | inferred |
+| One Redis copy isn't enough | A lost zone would move a third of Redis's searches, 30,000/s, to Cassandra, twice its whole limit, so at least 15,000 searches/s would get `503` (NFR5) | inferred |
 | A list can be dropped an hour after its last search, however often it is written | Redis `EXPIRE` page, lines 6 to 13 and 46 to 52, https://github.com/redis/redis-doc/blob/1044224477fceacc5af56a636b0a7495d19e533c/commands/expire.md, read 01/01/27: changing a key's value leaves its timeout alone, and asking again renews it. Redis's own least-recently-used eviction wouldn't do: writes count as use. New terms are refused before memory fills, because a full server refuses writes too, which would look like a lost one | observed |
 | One Redis server adds about 250,000 entries/s through an "add if the list exists" script | Same probe, scripts of 200 entries, 251,244/s and 253,193/s in two runs; shows that Redis can take every entry and drop what it doesn't hold. 50M × 2 copies ÷ 250,000 = 400 | observed |
 | One Redis server reads 1,500 whole lists of 10,000 a second, each in 0.6 ms when idle | `redis-benchmark`, redis-server 7.0.15 on the same 4-core machine, `ZRANGE 0 -1 REV`: 1,540/s with 20 clients, p50 0.63 ms with one; one floor 0.09 ms. 100,000 ÷ 1,500 = 67. With 500 servers and a third lost, each of the 333 left does 100M ÷ 500 ÷ 250,000 = 80% of its writes' limit and 100,000 ÷ 333 ÷ 1,500 = 20% of its reads' | observed |
 | One Redis server saves 24,800 lists of 80 KB a second and reads 122,500 pages of 20 IDs | Same machine, `SET` with an expiry and `GETRANGE`; a saved list takes 82 KB of memory. 100,000 saves/s need 5 servers' commands a copy, so memory and network set their number | observed |
-| 5.6 PB of posts, likes and request IDs, 1,674 machines, eight clusters | NFR1: 3.6T × 1 KB; (10 likes + 1 request ID) × 3.6T × 50 B (assumed); × 3 ÷ CockroachDB's advised 10 TiB a node, and its 256-node test: https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v25.4/performance.md#L38, read 01/01/27. The first draft left out the request IDs | assumed |
+| 5.6 PB of posts, likes and request IDs, 1,674 machines, eight clusters | NFR1: 3.6T × 1 KB; (10 likes + 1 request ID) × 3.6T × 50 B (assumed), the request ID being the unique index on `posts`, so 3.6 + 0.2 = 3.8 PB there; × 3 ÷ CockroachDB's advised 10 TiB a node, and its 256-node test: https://github.com/cockroachdb/docs/blob/27e64c5d4481a3c888f8f1f61c540fcba37e0594/src/current/v25.4/performance.md#L38, read 01/01/27 | assumed |
+| A post and its request ID can't come apart | A transaction can't span two clusters. The shard is a hash of (author_id, request_id) alone, so a retry goes to the same cluster, where the unique pair finds the first post or nothing; of two tries at once, one commits and the other reads it. There is no moment between two writes to crash in. Shards are a fixed number, far above eight, and move between clusters whole, posts, likes and index together, so adding a cluster changes no hash. Reads and likes find the shard in `post_id` | inferred |
 | 5 TB a day in Kafka | 86,400 s × (10,000 posts × 1 KB + 42,500 bucket changes × 1 KB of text + 100,000 likes × 50 B) = 5.0 TB; a day is kept, against EC4's hour | assumed |
 | Filling loses no entry if writers go to Cassandra first and the list is created before the read | Exhaustive simulation: 3 two-step writes against a 4-step load, 18,900 interleavings: 0 lost; controls: Redis first 8,460, read before create 3,060 | observed |
 | A search over one or several lists misses nothing it owes and repeats nothing | Simulation `sim3.py`, 60 seeds for each order, phrases of 2 to 5 words, lists of 60, each like landing in each list after its own delay of 1 to 9 ticks, lists read from the top in three steps while they change, old places lasting 8 ticks after a move, cuts at random (one filed entry in 60) that delete 8 ticks later: 32,476 searches, 393,318 posts owed (in the rarest pair's top 60 whichever recent likes count), 0 missed, 0 repeated, 0 false; the longest list had 462 entries, and no read met more than 74. Later pages read the saved list | observed |
@@ -400,8 +404,9 @@ Total 1.08 s; with five waits of 500 ms, 3.58. One word from Redis: list 5, save
 | Floors only rise | Counts never fall (out of scope: taking back a like), and NFR4 lets a deleted post keep its place | inferred |
 | The list with the lowest floor holds every match that any other pair's list holds | A match contains every pair. If it lies at or above floor r, and floor j is at or below floor r, it lies above floor j, and list j holds every post with pair j above floor j. So EC1's matches in the rarest pair's 10,000 are in list j, and come first in its order | inferred |
 | A stale floor can't hide a match | Floors only rise, so a recorded floor is a lower bound, and a list with none recorded counts as lowest. Once the 10,000th post of the list read is at or below every other recorded floor, it is lowest; any list with a lower recorded floor is read in the second look, in parallel. A floor computed from one copy that lacks some changes is only lower | inferred |
-| A read meets at most about 22,000 entries, old and expired places included | A place above the floor belongs to a post still above it, since posts only move up, so a read meets each of its 10,000 posts once for each bucket it has passed above the floor. Simulation `sim4.py`, lists of 10,000, 12 cases: a word in 1% of posts in its first hour and first day, and one post a second for 10 days, with likes heavy-tailed (exponent 1.1 to 2.5) and arriving over 5 minutes to a day: 10,691 to 21,810 entries. The first draft's read, from the recorded floor upward, met every entry added since the last cut (R1-1). No hard bound: 10,000 posts that each climbed 10 buckets above the floor would make 100,000, the number of markers at which Cassandra fails a read: https://github.com/apache/cassandra/blob/22adc0f21c319a5dcea7b0e57b2b6f9f7014c355/conf/cassandra.yaml#L1842, read 01/01/27. The metric for the longest read watches it | observed |
-| Cuts at random, one for 10,000 filed entries, cost two entries read for each filed | A cut reads from the top to the 10,000th post, at most 22,000 entries, from one copy: at most 2.2 × 50M = 110M/s ÷ 2,640 = 42,000/s a machine, less by what floors skip. Lists then hold about 10,000 entries too many: 315M × 2 × 10,000 × 16 B × 3 = 0.3 PB, 3% of the index. A batch cuts a list once. Reads don't depend on cuts, so a late one costs space only. A full pass instead would read 6.3T entries for the full lists alone | assumed |
+| A read by likes meets about 50,000 entries at ten likes a post, old and expired places included, with no hard bound | A place above the floor belongs to a post still above it, since posts only move up, so a read meets each of its 10,000 posts once for each bucket it has passed above the floor. NFR1's average, 10 likes, is at most 4.25 changes, so a list that has just reached 10,000 such posts holds at most 52,500 places. Simulation `sim5.py`, lists of 10,000 to 1,000,000 posts over ten days, likes even or heavy-tailed (exponent 1.1 to 5), arriving over 5 minutes to a day, looked at 200 times each, 120 cases: 10,751 to 50,281. Round 1's 21,810 (`sim4.py`) came from lists with far more or far fewer posts, or with few likes yet (R2-1). By time, a post has one place, so a read meets 10,000 | observed |
+| A list of much-liked posts can reach 100,000 entries, where Cassandra fails the read | Same simulation with a mean of 100 likes a post: up to 79,993; with 1,000: up to 112,609. 100,000 is the number of markers at which Cassandra fails a read: https://github.com/apache/cassandra/blob/22adc0f21c319a5dcea7b0e57b2b6f9f7014c355/conf/cassandra.yaml#L1842, read 01/01/27. Searches for such a word by likes fail until its floor rises, and count against NFR5. The alert at 70,000 comes first. The way out, if it fires: read `by_likes` one bucket at a time. A post has at most one place in a bucket, so above the floor no such query meets more than 10,000 old places | observed |
+| Cuts at random, one for 10,000 filed entries, cost up to five entries read for each filed | A cut reads from the top to the 10,000th post, at most about 50,000 entries, from one copy: at most 5 × 50M = 250M/s ÷ 2,640 = 95,000/s a machine, less by what floors skip, and by time a fifth of that. Lists then hold about 10,000 entries too many: 315M × 2 × 10,000 × 16 B × 3 = 0.3 PB, 3% of the index. A batch cuts a list once. Reads don't depend on cuts, so a late one costs space only. A full pass instead would read 6.3T entries for the full lists alone | assumed |
 | Floors skip most moves | `sim4.py`: of a 1% word's changes, 11% to 100% are filed in its first hour and about 1% over its first day. 315M terms × 2 floors × 17 B = 11 GB, which the writers hold in memory | observed |
 | Ordering short lists at search time halves the index but lost | Saves 107T × 16 B × 3 = 5.1 PB, so 1,356 machines by disk. Buckets from `posts`: of the 10,000 searches/s that miss Redis, half by likes, 5,000/s, have 14.7M ÷ 5,000 = 2,900 posts each before CockroachDB is full, and phrases' text checks share that room. Buckets kept in `by_time` avoid those reads, but the write bound then decides: (1.99M + 1.69M + 2 × 7.20M + 1.26M) × 3 × 4 = 232M rows/s, 2,320 machines, 12% fewer; and a writer must know exactly when a list fills, where a stale floor now costs only a wasted write. Worth another look if Task 4 shows that floors skip most writes | assumed |
 | One post can take 20,000 likes/s, twice EC3's | 1,000 inserts and one update in 50 ms: none yet, a guess from a commit of 5 to 15 ms (`concepts/capacity-numbers.md:22`), measure in Task 4. Batches grow with the queue, so a slow spell is absorbed by fewer, larger commits. Likes are deduplicated by their key, so those replayed after a crash don't count twice; Kafka is marked done only up to the oldest unfinished like, so none is lost | assumed |
@@ -416,10 +421,14 @@ Total 1.08 s; with five waits of 500 ms, 3.58. One word from Redis: list 5, save
 | Kafka confirms a like once two copies in two zones hold it | `concepts/kafka.md:14` | observed |
 | Edge caches merge equal requests | `concepts/content-delivery-networks.md:25` and `concepts/cache-stampedes.md:14` | observed |
 | A database read takes 5 to 30 ms from disk | `concepts/capacity-numbers.md:21` | observed |
-| A 10,000-entry read from Cassandra takes 100 ms, so 22,000 take 220, and eight in parallel the same | none yet; a guess, measure in Task 4. Past 500 ms another copy is asked | assumed |
-| Ten words take 1.08 s, and 3.58 s with a dead machine at every step (NFR5's 5 s) | Floors 30 + list 220 + second look 220 + texts 600 + save 10. Texts: 10,000 over 1,674 machines is 6 each, and about 17 on the fullest by chance; 20 × 30 ms, one after another; 10 MB is 8 ms at 10 Gbit/s. Comparing 90,000 entries took 0.05 ms and scanning 10,000 near-miss texts 2.8 ms (`scan.c`). Five calls in a row × 500 ms | assumed |
+| A 10,000-entry read from Cassandra takes 100 ms, so 50,000 take 500, and eight lists in parallel the same | none yet; a guess, measure in Task 4. A list comes in pieces of 10,000, and a copy silent for 500 ms is left for another, so a long list isn't taken for a dead copy | assumed |
+| Ten words take 1.64 s, and 4.14 s with a dead machine at every step (NFR5's 5 s) | Floors 30 + list 500 + second look 500 + texts 600 + save 10. Texts: 10,000 over 1,674 machines is 6 each, and about 17 on the fullest by chance; 20 × 30 ms, one after another; 10 MB is 8 ms at 10 Gbit/s. Comparing 90,000 entries took 0.05 ms and scanning 10,000 near-miss texts 2.8 ms (`scan.c`). Five calls in a row × 500 ms | assumed |
 | 75 ms for a first page from Redis (NFR2's 500 ms) | List 5 (0.6 measured, plus network), save 10 (under 1 measured, plus 1 to 2 between zones), posts two rounds × 30 | assumed |
-| 30 s from a commit to the index | none yet; a target: 5 s of batching twice for likes, the feed's delay, and up to 10 s for another writer to take over; measure in Task 4 | assumed |
+| 30 s from a commit to the index, 55 s to the reader | 5 s of batching twice for likes, 10 s for the change feed and writing, 10 s for a dead writer's successor; then 15 s to cut off a Redis server (5 refused, 10 of lease) and 10 s at the edge: 30 + 15 + 10 = 55, under NFR3's 60. A target, none yet: measure in Task 4, which kills a zone at the peak. The successor needs no state: with no floors loaded it files entries it could have skipped. The post that waits longest is the first one missed; the feed is built for twice the peak, so the queue only shrinks after it | assumed |
+| A successor within 10 s is faster than the products' defaults | Kafka's consumers count as dead after 45 s, and its brokers accept 6 s and more: https://github.com/apache/kafka/blob/3.9.0/clients/src/main/java/org/apache/kafka/clients/consumer/ConsumerConfig.java#L409 and https://github.com/apache/kafka/blob/3.9.0/group-coordinator/src/main/java/org/apache/kafka/coordinator/group/GroupCoordinatorConfig.java#L55. A CockroachDB change feed whose leading node dies waits up to 40 s for that node's session to end and up to 30 s for another to pick the job up: https://github.com/cockroachdb/cockroach/blob/v25.4.0/pkg/sql/sqlliveness/slbase/slbase.go#L20 and https://github.com/cockroachdb/cockroach/blob/v25.4.0/pkg/jobs/config.go#L31, all read 01/01/27. Both must be shortened; if the change feed can't be, a second one led from another zone covers it, since repeats lose | observed |
+| No list adds more than 4,000 rows/s to a machine | After a backlog 40,000 posts/s are filed (NFR1's 10,000 × 2 × 2), so a term in under a tenth of posts gets under 4,000, and a tenth of a word in every post is 4,000; 95,000 + 4,000 is under the guessed 100,000. The list by likes of such a term needs no parts: its floor, the 10,000th most liked of billions of posts, skips nearly every change (1% filed for a word in 1% of posts after one day, `sim4.py`, and less later). The ten parts go to ten places on the ring, and in Redis to ten servers | inferred |
+| About 94 words, and fewer pairs, are in over a tenth of posts | `hot.py`: if the word of rank r is 0.1/r of all words (the usual rough law for English), 94 words are in over a tenth of 100-word posts, 27 a post. None yet for real posts: count a sample. A term that grows busy, which is rare, is filed both ways for a minute before Search reads the parts: its 10,000 newest arrive in under 10 s | assumed |
+| Ten parts give the same answer as one list | Each part keeps its own 10,000 newest, and a post among the term's 10,000 newest is among its part's. `hotsim.py`, 50 seeds, also with most posts in one part: 0 missed; control, parts that keep a tenth each: 68,944 missed. For the lowest floor, the highest recorded floor of the parts counts: each part's floor is at or below the merged list's 10,000th post | observed |
 | 5.3 TB a copy, 10.6 TB in two zones, 8 GB/s of writes a copy for saved lists | NFR1's peak of 100,000/s × 660 s × 10,000 IDs × 8 B, if every search is a first page, distinct and full. The first draft's 480 TB was wrong by a thousand: at the average rate it is 480 GB. Expired lists wait for Redis's clean-up, up to a quarter of the keys (Redis `EXPIRE` page, https://github.com/redis/redis-doc/blob/1044224477fceacc5af56a636b0a7495d19e533c/commands/expire.md#how-redis-expires-keys, read 01/01/27), so plan a third more: 10.6 × 4/3 = 14.1 TB | inferred |
 | 11 minutes cover EC5's ten | Save, then up to 5 s to answer, 10 s at the edge, 600 s, 5 s for the last page = 620 s, under 660 | inferred |
 | Saved-list servers refuse new lists when full, if nothing may be evicted | Redis eviction page, https://github.com/redis/redis-doc/blob/1044224477fceacc5af56a636b0a7495d19e533c/docs/reference/eviction/index.md, line 49, read 01/01/27 | observed |
@@ -432,6 +441,7 @@ Total 1.08 s; with five waits of 500 ms, 3.58. One word from Redis: list 5, save
 - R0: first draft.
 - C1: revised to the staff engineer's correction. A, B, C: the live cursor is gone; the first page matches once, keeps the higher place of a post met twice, and saves the IDs in two zones for 11 minutes before it answers (Overview, API, Data model, Search and Paging with two new diagrams, Alternatives, Failure Modes, Work Breakdown). The 15-minute late cutting is gone; a cut now waits one run of its job, because a list being read must keep its 10,000 (Index Lists). D: the nine lists' 90,000 texts are replaced by one list, the one with the lowest floor, so at most 10,000 texts, 0.84 s or 3.34 s with a dead machine at every step (Search and Paging, Appendix). B's two lists therefore never meet in one result; within a list the higher place stays. E: rates and Cassandra's count by disk and by writes (Estimates, Appendix). F: one table of stores replaces the schema sketch (Data model). G: the reason for every list in Cassandra is stated there. H: the departure from LLD2's order is stated (Posts and Likes). I: EC1 copied from the amendment. Also: request IDs are now counted in CockroachDB's size, Open Question 5 is new, a slow store is left after 500 ms instead of 1 s, and the two rivals for counting likes moved from the Appendix to Evidence for space. The rival that counts places from the top is dropped, also for space. No conflict with a requirement.
 - R1: answers round 1 and adds D2's wording edits. R1-1: both orders are read from the top to the 10,000th post, an old place outlives its move by a minute, and cuts are triggered by writes (Index Lists, Search and Paging, three of the four flow diagrams, Appendix, two new simulations). R1-2: Redis holds two copies in two zones and drops a term after an hour unsearched; Cassandra's search load is stated (Estimates, Data model, Index Lists, Open Question 4, Appendix). R1-3: the rival and its kill reason are in Alternatives. R1-4: `partial` pages (API, Failure Modes). R1-5: batches of up to 10,000 likes, posts in parallel (Posts and Likes). R1-6: every edit of D2 (Estimates, API, Search and Paging's cons, Failure Modes, Open Question 6, Task 4). Dropped for space: the rivals "split by post" and "read every pair's list", and the arithmetic of the machine counts moved to the Appendix. changes confirmed: R1-1, R1-2, R1-4, R1-5
+- R2: answers round 2 and adds D3's wording edits. R2-1: a read by likes meets about 50,000 entries, not 22,000, with no hard bound; the sums for ten words, Cassandra's reads and cuts follow; the failing read at 100,000 entries and its alert are in Failure Modes (Index Lists, Search and Paging, Failure Modes, Appendix, a new simulation). R2-2: one takeover time, 10 s, inside the 30 s to the index (Search and Paging, Failure Modes, Task 4). R2-3: the `requests` table is gone; a unique pair on `posts` picks the shard, so one transaction writes both (Data model, Posts and Likes, first diagram). R2-4: Cassandra takes at most 15,000 list reads/s (API, search diagram, Failure Modes, Open Question 4, Appendix). R2-5: `by_time` of a term in over a tenth of posts has ten parts (Data model, Index Lists, first and third diagrams). D3: A's two edits, C's "measure early" (Open Question 4), E's hot post in Task 4. Dropped for space: the Simulations note in the Appendix and the prose on filling and leases that the diagram already shows. changes confirmed: R2-3, R2-4, R2-5
 
 ## Objection responses
 
@@ -443,3 +453,11 @@ Total 1.08 s; with five waits of 500 ms, 3.58. One word from Redis: list 5, save
 - R1-4: accepted. A page shows the posts it can check, says `partial`, and isn't cached; asked again later, it's whole. These count against NFR5.
 - R1-5: accepted. 50 ms per 1,000 likes (guess, in Task 4), batches of up to 10,000, so a post takes twice EC3's rate. Different posts of a Kafka partition run in parallel, so the others pass the hot one.
 - R1-6: accepted. All six are in: `503` for long phrases over the limit, after page reads; a like's error while Kafka is stopped; `410` as a known miss of EC5; 14 TB with an alert before it fills; 251M as an upper bound; the write rate as Open Question 6, with 5,020 machines at half.
+
+### Round 2
+
+- R2-1: accepted, and the true number is higher than yours. At NFR1's ten likes a post, a list that has just reached 10,000 posts holds up to 52,500 places; `sim5.py` finds up to 50,281 over 120 cases. The RFC says about 50,000, in simulation, with no hard bound. Ten words now take 1.64 s, or 4.14 s past five dead machines, still under NFR5's 5 s. Cuts read up to five entries per one filed. Posts of about 1,000 likes each pass 100,000, where Cassandra fails the read: it's in Failure Modes, counted against NFR5, with an alert at 70,000.
+- R2-2: accepted. One takeover time, 10 s, inside the 30 s to the index: 30 + 15 + 10 = 55 s. It's a target. Kafka's and CockroachDB's defaults are slower, so Evidence says what must be shortened and the fallback, and Task 4 kills a zone.
+- R2-3: accepted. There is no longer an order of two writes. The request ID is a column of `posts`, unique with the author, and the hash of that pair picks the shard. One transaction in one cluster writes both, so a crash leaves both or neither, and a retry goes to the same cluster and finds the post or creates it. `post_id` carries the shard for reads and likes.
+- R2-4: accepted. Search sends Cassandra at most 15,000 list reads/s, each Search server holding its share, and that is what Cassandra is sized for, with a zone lost. Terms that Redis says it lacks go first; calls that timed out on both Redis copies get the rest of the limit, then `503`, counted against NFR5.
+- R2-5: accepted. A term in over a tenth of posts keeps `by_time` in ten parts, each with its own 10,000 newest, merged by Search. So no list adds over 4,000 rows/s to a machine: 99,000 with the 95,000 share, against the guessed 100,000. `by_likes` needs no parts, since its floor skips nearly every change of such a term.
