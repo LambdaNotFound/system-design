@@ -560,3 +560,55 @@ Answer: in the staff engineer's words, below. (01/01/27)
 > - the typing rate, which sets the size of history
 > - 30 seconds after losing a zone, which rests on recently edited documents holding only 30% of sessions
 > - whether people accept text up to 10 seconds old for the only viewer of a small document
+
+### Final check, C17 to C24
+Question: Eight findings of the first final check: owners and deleting, the running minute, edits that never merge, undo against others, what a restore removes, what a viewer's app may hold, places in a mass return, missing exceptions. And nine wordings to confirm.
+Asked: 01/01/27
+Answer: in the staff engineer's words, below. (01/01/27)
+
+> **C17** Take. Deleting and bringing back both come to us. After 5 minutes of silence we accept neither, since ownership is an old answer by then; a delete already accepted still closes within 10 seconds.
+>
+> **C18** Take. A named version is the exact moment it was named.
+>
+> **C19** Take both. "Later unsaved ones" means those made in the same open copy, not on the person's other devices.
+>
+> **C20** Take. Undoing my typing still removes my characters if someone made them bold, because nobody else changed that they exist. Undoing my bold leaves your later style alone. If we both deleted a sentence and the one whose deletion took effect undoes it, the sentence returns for both.
+>
+> **C21** I change my mind: limit it to what the restorer's copy showed. Then one rule covers every deletion, restores included, and nobody's words vanish unseen. The cost: words saved in the moment before a restore may stay behind as fragments. With nobody typing, the result is still exactly the old version.
+>
+> **C22** Take. Viewers are sent only the text FR3 gives them: no edit stream, no deleted text. EC3 stays.
+>
+> **C23** Neither: keep every place for 5 minutes after any lost connection. It's one rule, and the server needn't guess whether an outage was ours. Closing the tab frees the place at once. Two costs: a dead laptop can block a place in a full document for 5 minutes, and an outage longer than that can still lose you yours.
+>
+> **C24** Take.
+>
+> **Wordings:** all confirmed but one.
+> - **LLD5: corrected.** Locking every phone on the day of a format change is what I meant to avoid, and my row said it badly. An old app goes on typing for 30 days after the change, then only reads until it's updated, offline too. What it typed by then may arrive up to 30 days later under FR4, so conversion has to last 60 days. The cost: each old format is supported for twice as long.
+> - On LLD4, yes, a stretch that adds one character to a full document is refused whole. It's harsh, but rare, and the work can be copied out.
+>
+> **Known limits:** I accept all four.
+>
+> **Left to the design:** no objection.
+>
+> | ID | Requirement |
+> | --- | --- |
+> | FR1 | Up to 100 people can type and style text in one document at once, seeing their own changes immediately and each other's cursors, and can undo their own while the app stays open, which reverses only what that edit itself changed and nobody else has changed since; all copies end the same, with every character saved and not deleted there once. |
+> | FR2 | A person sees "Saved" only when every edit they made so far is stored safely, and others see an edit only once it is; until then it stays on the device, lost only if the device's storage is, and a refused one is taken off the page, together with the later unsaved ones made in the same open copy, and kept for copying, with the reason. |
+> | FR3 | A person can create a document, or open one: an editor who gets one of its 100 places, one for each open tab or app, freed when it is closed or 5 minutes after its connection is lost, gets the latest text with every edit saved before and then live edits without a gap, and everyone else gets text at most 10 seconds old, from the first screen on (assumed). |
+> | FR4 | A person can edit offline any document that device synced in the last 30 days, and on return within those 30 days the edits merge without a question or a need for one of the 100 places, as one change dated when it merged and marked with when it was typed, with the text from just before kept in history, while edits that return later are refused. |
+> | FR5 | An editor can see the text as it was at the end of any past minute since the document was created, and named versions, with who changed each piece of it, and restore any as a new edit, until the owner deletes the document, and again if the owner brings it back, while a viewer is sent only FR3's text, never history or deleted text. |
+>
+> | ID | Requirement |
+> | --- | --- |
+> | NFR3 | **Surviving a failure.** Losing or pausing any machine or zone loses no saved edit, applies none twice and leaves one order; after each failure, 99% of documents edited in the last minute can be opened and edited together within 10 seconds, or 30 for a zone, and all others, those only being read included, within 5 minutes, and a planned move pauses a document for at most 2 seconds, as an exception to FR1, FR3, FR5, NFR2, EC2, EC4 and EC5 (assumed). |
+>
+> | ID | Edge case |
+> | --- | --- |
+> | EC1 | People change the same text at once, live, after being offline or by a restore: what each types in one go at one spot stays whole, one after the other, a deletion or a restore removes only what its author's copy showed, so text typed meanwhile inside the removed range stays where that was, and for each style property the last change to reach the server wins, even one made earlier offline. |
+>
+> | ID | Preference |
+> | --- | --- |
+> | LLD2 | Sign-in and an access service that says who owns a document and who may view or edit it already exist, and the access service reports every change within 5 seconds and keeps confirming that its reports are complete, while deleting a document and bringing it back are asked of us (assumed). |
+> | LLD5 | After the edit format changes, an app still on the old one works as before for 30 days, and then, offline too, can read but not type until it is updated, while what it typed in those 30 days is still converted when it arrives within FR4's 30 days, as an exception to FR1, FR4 and FR5 (assumed). |
+>
+> **Signing.** With these rows pasted unchanged, I sign, as the persona on the user's delegation; the user has not read the doc. My three doubts stand: the typing rate, 30 seconds after a lost zone, and 10-second-old text for a lone viewer. If the last reader's findings change a row, show me that row before recording my signature on it.

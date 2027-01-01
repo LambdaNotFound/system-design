@@ -49,6 +49,13 @@ Left to the design, by the answer that says so:
 - a refused edit takes that person's later unsaved ones with it; the "Not saved" panel lasts 30 days (1.3)
 - signing out removes the device's copies, after a warning (1.6)
 
+Known limits, accepted by the staff engineer at the final check:
+
+- a device that never connects again keeps its copy
+- an editor added today can read everything ever deleted from the document
+- edits saved from a differing copy in its last minute may sit in the wrong place, and only history shows it
+- a moved paragraph is a delete and an insert, so words typed in it meanwhile stay at the old spot
+
 ## Evidence
 
 This environment's network blocks many hosts. The persona read [1] to [4] through a summarizing fetch and saw the other pages as search excerpts; the lead opened none, so every claim that rests on an outside page is assumed.
@@ -98,6 +105,8 @@ This environment's network blocks many hosts. The persona read [1] to [4] throug
 - Ambiguities, to the sweep: whose last answer counts in NFR5, edits held or refused meanwhile, how fresh a reader's open is, what a place is, whether waiting for a place counts as offline, what EC3 calls unsaved.
 - Left to the design: how a run typed "in one go" is recognised, how the access service is asked, who is next for a place, what the app shows while it can't save, an edit's identity across resends, the device's clock.
 
+01/01/27, final check 1. A second fresh reader would build the right system. To the staff engineer, C17 to C24: how deleting relates to the access service, the minute still running in history, edits after day 30 and after a refused one, undo of what others also changed, what a restore removes, what a viewer's device may hold, places during a mass return, and exceptions missing from NFR3 and LLD5.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
@@ -118,6 +127,14 @@ This environment's network blocks many hosts. The persona read [1] to [4] throug
 | C14 | FR3 | a reader's first screen: latest text, or up to 10 seconds old | latest, or from a cache | up to 10 seconds old from the first screen on | 01/01/27 |
 | C15 | FR1, FR3, EC5 | what one of the 100 places is | person, device or tab | an open tab or app, kept a minute after a lost connection; typing offline to get round it is accepted | 01/01/27 |
 | C16 | EC3, FR2 | unsaved at the server, or not known to be saved | either | the server's view; the app learns it on its next connection | 01/01/27 |
+| C17 | NFR4, NFR5, LLD2 | who owns a document, and deleting while the access service is silent | the access service names the owner; the delete comes to us | both; after 5 minutes of silence no delete is accepted, one accepted earlier still closes the document | 01/01/27 |
+| C18 | FR5, NFR4 | the running minute changes after it was shown | finished minutes only, or the moment viewed | the end of any past minute | 01/01/27 |
+| C19 | FR2, FR4 | edits back after day 30, and edits made after a refused one | merge, or refuse and keep for copying | refused and kept; a refused edit takes the later unsaved ones of the same open copy with it | 01/01/27 |
+| C20 | FR1 | undo of what others changed or deleted too | restore it, or leave it | undo reverses only what that edit itself changed and nobody else has changed since | 01/01/27 |
+| C21 | EC1 | a restore removes words saved a moment before that the restorer never saw | keep, or limit to what the copy showed | limited, like every deletion; changes 1.8 | 01/01/27 |
+| C22 | FR5, EC3 | what a viewer's app may be sent | the edit stream, or only the current text | only FR3's text | 01/01/27 |
+| C23 | FR3, EC4 | a place is kept a minute, a mass return takes five | longer in an outage, accept it, or 5 minutes always | 5 minutes after any lost connection, freed at once when closed | 01/01/27 |
+| C24 | NFR3, LLD5 | exceptions missing: EC2 and EC4, FR5 | name them | named; an old app types on for 30 days | 01/01/27 |
 
 ## Humanizer
 
