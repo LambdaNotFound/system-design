@@ -34,6 +34,9 @@ venv/
 # The user's recall record (/drill): private, one file per note or design
 /drills/
 
+# The user's mock interview records (system-design-coach): private
+/mocks/
+
 # Eval run output (scripts/eval-skills)
 **/evals/results/
 
