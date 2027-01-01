@@ -34,7 +34,7 @@ Edits move each other's positions, so copies applying "insert at 120" as receive
 | NFR2 | **Speed.** Measured at the server, 99% of edits are saved, confirmed and on their way to the other editors within 200 ms, and 99% of opens are answered within 1 second, of past versions within 3, and of offline stretches merged within 5, or a minute if over two days long, whatever the document's age (assumed). |
 | NFR3 | **Surviving a failure.** Losing or pausing any machine or zone loses no saved edit, applies none twice and leaves one order; after each failure, 99% of documents edited in the last minute can be opened and edited together within 10 seconds, or 30 for a zone, and all others, those only being read included, within 5 minutes, and a planned move pauses a document for at most 2 seconds, as an exception to FR1, FR3, FR5, NFR2, EC2, EC4 and EC5 (assumed). |
 | NFR4 | **Keeping and erasing.** Every saved edit is kept as long as its document, and a version once shown always shows the same text and authors, through every change of format; a document can be deleted even while it can't be edited, and is then closed to everyone within 10 seconds of our confirming it, through any failure, can be brought back by its owner for 14 days, and is erased everywhere we store it, backups included, within 30 (assumed). |
-| NFR5 | **Access.** We send no text to a person, and save no edit of theirs, later than 10 seconds after the access service reports that they may not have it or make it, or while the service hasn't confirmed for 5 minutes that its reports are complete, when edits wait on the device as if offline, as an exception to FR1, FR3, FR4, FR5, NFR2, NFR3, EC2, EC4 and EC5 (assumed). |
+| NFR5 | **Access.** We send no text to a person, and save no edit of theirs, later than 10 seconds after the access service reports that they may not have it or make it, or while the service hasn't confirmed for 5 minutes that its reports are complete, when edits wait on the device as if offline, and while it doesn't answer, nobody can create a document, or open one that device hasn't had open in the last hour, as an exception to FR1, FR3, FR4, FR5, NFR2, NFR3, EC2, EC4 and EC5 (assumed). |
 
 ### Edge Cases
 
@@ -59,13 +59,13 @@ Loads (NFR1), 150 B an edit and the Appendix's latency budget are assumed.
 - **Edits.** 5M/s × 3 rows × 3 replicas ÷ 346,000 rows/s a server (assumed) = 130; × 3/2 to outlive a zone: build 201.
 - **History.** 5M/s ÷ 4 on average × 86,400 s × 150 B = 16.2 TB a day, 5.9 PB a year: object storage.
 - **Memory.** 0.45 MB an open document, with IDs and a month's deletions (assumed) × 20M ÷ 134 servers, a zone gone = 67 GB each. At worst 4.8 GB: 2 million characters, 100 people typing all month.
-- **Access changes.** 5,000/s (assumed) × 100 B × 351 machines = 176 MB/s, 16 times that at fourfold load: 16 groups.
+- **Access changes.** 5,000/s (assumed) × 100 B × 351 machines = 176 MB/s, 16 times that at fourfold load: 16 groups. Each machine keeps 65 minutes in memory: × 3,900 s = 2 GB.
 
 ## Proposed Solution
 
 ### Overview
 
-This RFC defines an editor where one machine at a time, a document's home, orders and saves its edits, which name characters by permanent IDs. Sharing pauses about 6 s when a home dies (assumed). For 30 days, offline stretches merge without reading what they missed. Viewers lag up to 10 s.
+This RFC defines an editor where one machine at a time, a document's home, orders and saves its edits, which name characters by permanent IDs. Sharing pauses about 6 s when a home dies (assumed).
 
 *Diagram: apps, gateways, access service, relay, homes and replicas by zone, archive workers, object storage, and their flows.*
 
@@ -76,13 +76,13 @@ Deep dives: Merging Edits (lost words), Document Home (two orders).
 A device's tabs share an outbox of unsaved edits, numbered, sent one at a time.
 
 - `create(doc)`: the app draws the ID; confirmed once the access service has the owner (assumed).
-- `open(doc, tab, rev, sum)` returns the device's last saved number, then text and live `change`s to editors with a place, a reader's text and `patch`es to others. `close(tab)`.
+- `open(doc, tab, rev, sum, role)` returns the device's last saved number and a signed role, renewed each minute, then text and live `change`s to editors with a place, a reader's text and `patch`es to others. `close(tab)`.
 - `edit(doc, device, n, sync, ops)`: `saved(rev)` or `refused(reason)`. `sync` is our signed time of last contact (FR4).
 - `cursor(doc, char)`: relayed, never saved.
 - `history(doc, before)`: changed minutes and named versions, 100 a page. `version(doc, minute | rev)`, `name(doc, rev, name)`.
 - `delete(doc)`, `reopen(doc)`: owners only.
 
-Repeats get the first answer, as a device's row outlives the 30 days until `LATE` (NFR3). Refusals: `NO_ACCESS`, `DELETED`, `LATE`, `DIFFERS`, `OLD_FORMAT`, `INVALID`, `FULL`: from 1 million characters for edits lengthening the text, except `Undelete` and `Restore`, which carry none; past 2 million for all (LLD4).
+Repeats get the first answer, as a device's row outlives the 30 days until `LATE` (NFR3). `TRY_LATER` (access service silent, NFR5) leaves edits waiting. Refusals: `NO_ACCESS`, `DELETED`, `LATE`, `DIFFERS`, `OLD_FORMAT`, `INVALID`, `FULL`: from 1 million characters for edits lengthening the text, except `Undelete` and `Restore`, which carry none; past 2 million for all (LLD4).
 
 ### Data model and storage
 
@@ -154,10 +154,10 @@ erDiagram
     }
     reports["reports: access relay"] {
         int group PK "one of 16, by partition"
-        int position PK "kept an hour, and until its partition has applied it"
+        int position PK "kept 65 minutes, and until its partition has applied it"
         id doc
         id person
-        change change "role, deleted or reopened"
+        change change "role, deleted, reopened or, for the whole group, complete so far"
     }
     partitions ||--o{ documents : "hold"
     documents ||--o{ edits : "not yet sealed"
@@ -183,7 +183,7 @@ Insert   {after: CharId, run, text, seen: Rev}
 Delete   {ids}
 Undelete {ids, if_deleted_by: EditId}   // undo
 Style    {ids, property, value, if_set_by?: EditId}
-Restore  {version: Rev, shown: ids}   // text from our own copy
+Restore  {version: Rev, seen: Rev}   // own edits count as seen
 CharId = {run, offset}   // run: typed without moving the cursor
 ```
 
@@ -223,8 +223,8 @@ sequenceDiagram
     participant G as Gateway
     participant X as Access service
     participant H as Home
-    P->>G: open at edit 812, its checksum
-    G->>X: may this person edit?
+    P->>G: open at edit 812, its checksum, its signed role
+    G->>X: that role is over 65 minutes old: may this person edit?
     X-->>G: the person's role
     G->>H: open
     H->>H: compare with the checksum stored with edit 812
@@ -272,8 +272,8 @@ sequenceDiagram
     Note over H1: pauses
     Note over H2,H3: 3 s without a word, then<br/>an election, about 2 s (assumed)
     H2->>H2: new home, applies the relay's reports since its partition's stored position,<br/>then loads the document from its own disk when first asked,<br/>or from object storage if it was opened only seconds before
-    B->>H2: I have 813
-    A->>H2: edit 41 again
+    B->>H2: open again from 813, with his role
+    A->>H2: open again, with her role, and edit 41 again
     H2-->>A: saved as 813, not applied twice
     Note over H1: wakes
     H1->>H3: store change 814
@@ -310,14 +310,14 @@ Whoever sends text or saves edits pulls from the access relay (LLD2):
 
 ```mermaid
 flowchart LR
-    svc["Access service<br/>reports each change, and<br/>that its reports are complete"]:::external
+    svc["Access service<br/>reports each change, and,<br/>group by group, that its<br/>reports are complete"]:::external
     del(["Owner's delete<br/>or reopen"]):::external
     relay[("Access relay<br/>16 Raft groups, each<br/>confirms the deletes of<br/>its documents")]
     gw["Every gateway<br/>sends all text"]
     hm["Every home<br/>saves all edits. A new one<br/>first applies what its<br/>partition missed"]
     act["Close deleted documents.<br/>Drop whoever lost access:<br/>their app keeps only<br/>refused edits, a viewer's<br/>also the reader's text (EC3)"]
-    stop["Stop sending or saving a<br/>group's documents if its<br/>last answered pull began<br/>over 8 s ago, or the service<br/>last confirmed over<br/>5 minutes ago. Edits<br/>wait in outboxes"]
-    svc -->|changes to their group,<br/>completeness to all| relay
+    stop["Stop sending or saving a<br/>group's documents if its<br/>last answered pull began<br/>over 8 s ago, or the service<br/>last confirmed that group<br/>over 5 minutes ago. Edits<br/>wait in outboxes"]
+    svc -->|changes and completeness,<br/>each to its group| relay
     del --> relay
     relay <-->|pull each second| gw
     relay <-->|pull each second| hm
@@ -328,7 +328,42 @@ flowchart LR
     classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
 ```
 
-A cut-off machine silences itself, and deleting needs no home: a new one first applies the reports its partition missed, so a delete confirmed mid-takeover holds (NFR4, NFR5).
+A signed role lets all but newcomers open without the access service (NFR5):
+
+```mermaid
+sequenceDiagram
+    participant P as App
+    participant G as Gateway
+    participant X as Access service
+    participant H as Home
+    Note over G: lets anyone in only while its pulls and the<br/>service's confirmations for this group are recent, as above
+    P->>G: open, with the role we last signed for this person,<br/>device and document: editor, as of relay position 700
+    alt the role's position is within the 65 minutes in memory
+        G->>G: apply the reports on this person or document since 700,<br/>the last one wins
+    else a first open: no role, or an older one
+        Note over G: notes its own position, 950, before asking
+        G->>X: what may this person do?
+        alt the service answers
+            X-->>G: the role
+            G->>G: apply the reports since 950
+        else it doesn't
+            G-->>P: TRY_LATER, and the open ends here:<br/>edits stay in the outbox
+        end
+    end
+    G->>H: open, with the role and its position
+    H->>H: apply the reports since that position, from its own memory
+    alt no access is left (EC3)
+        H-->>P: NO_ACCESS, and this device's last saved edit number
+    else
+        H-->>P: text, then live changes
+        loop each minute while connected, and at each change of role
+            G-->>P: the role as of the last position applied, signed
+        end
+        Note over P: keeps it after closing, good for an hour
+    end
+```
+
+Deleting needs no home: a new one first applies the deletes its partition missed (NFR4).
 
 ### History and formats
 
@@ -356,7 +391,7 @@ Homes convert old formats for 60 days and tell apps when typing ends; old apps c
 Four failure modes matter:
 
 - **A home or zone is lost or slow.** A home's documents wait 6 s; a zone's 2 million recently edited ones reload in 3 s. Past 1 s a commit, a home hands over.
-- **The access service or relay fails.** Without the service, opens fail at once, and after 5 minutes everything stops (NFR5); a slow one delays only opens. A relay group silent for 8 s stops its sixteenth of documents; losing a machine or zone costs 5 s, stopping nobody. Releases shadow the relay a day, then replace a replica daily.
+- **The access service or relay fails.** Without the service, first opens and `create` fail at once, signed roles work, and after 5 minutes everything stops (NFR5); a slow one delays only newcomers. A relay group silent for 8 s stops only its sixteenth of documents; losing a machine or zone costs 5 s, stopping nobody. Releases shadow the relay a day, then replace a replica daily.
 - **Object storage slows or dies.** Closed documents and past versions don't open; open ones work, filling 240 GB a server daily.
 - **A bad release damages documents.** Workers run the previous one: failed seals or differing copies stop the rollout. Repair replays edits as sent. Faults in both go unseen.
 
@@ -370,7 +405,6 @@ Metrics that track:
 2. **Do recently edited documents hold 30% of sessions?** Current design: assumed. If all, a lost zone takes 60 s (NFR3).
 3. **Will lone viewers accept text 10 s old?** Current design: assumed. If not, add a live path.
 4. **Can a server write 346,000 rows/s, a gateway take 1,500 logins/s?** Current design: assumed. At half, double them.
-5. **Can the access service answer a lost zone's 150,000 checks/s, triple NFR1's opens?** Current design: assumed. If not, apps carry signed roles.
 
 ## Work Breakdown
 
@@ -380,7 +414,7 @@ Metrics that track:
 | 2 | Document Home | Partitions, takeover (NFR1, NFR2, NFR3). | Task 1 |
 | 3 | Archive | Sealing, versions, erasing, formats (FR5, NFR4, LLD5). | Task 2 |
 | 4 | Gateways | Places, readers, logins (FR3, EC4, EC5). | Task 2 |
-| 5 | Access relay | Reports, deletes, a takeover drill within 8 s (NFR4, NFR5, EC3). | Task 4, **access service** (external, reports) |
+| 5 | Access relay | Reports, signed roles, deletes, a takeover drill within 8 s (NFR4, NFR5, EC3). | Task 4, **access service** (external, reports by group) |
 
 ## Appendix
 
@@ -390,7 +424,7 @@ Metrics that track:
 machine   silence 3 s + election 2 s + load 1 s             6 s of 10
 zone      the same 5 s, then
           2.5M logins ÷ (100 gateways × 1,500/s, assumed) = 17 s,
-          beside 3 s of loads                              22 s of 30
+          beside 3 s loading                               22 s of 30
 ```
 
 **Speed (NFR2)**, 99th percentile, ms, assumed:
@@ -411,22 +445,21 @@ day 14   reopening ends; rows, files and, within a day, Raft logs erased
 day 29   last recovery copies expire, of 30
 ```
 
-**The checksum** adds up, modulo 2^64, a hash of each visible character with its left neighbour and styles, so an edit updates few terms.
+**The checksum** adds up a hash of each visible character with its left neighbour and styles.
 
 **Graves** load after an editor's open, so its first edit rarely waits.
 
-**Restoring** puts missing text back after its left neighbour, under its old ID and author.
-
-**An open** carries the relay position its gateway read before asking the access service: no report slips between.
+**Restoring** replays the device's own edits on the text at `seen`, removes only what that showed, and returns missing text under its old ID and author.
 
 **Device IDs** stay out of phone backups: a restored app would reuse numbers.
 
-**Large edits** go to two replicas' disks before the commit that points to them, so pastes hold up no other document. A new home without one fetches it from the other replica before serving.
+**Large edits** reach two replicas' disks before the commit pointing to them, so pastes delay no other document. A new home without one first fetches it from the other.
 
 **Minor rivals.**
 
 - Eg-walker, positions plus an edit graph: memory holds only text, but a merge reads the 173 MB missed.
 - Any server commits if the revision is unchanged: no takeover, but 10 ms commits cap a document at 100 edits/s, half a full one's (NFR2).
+- Asking the access service at every open: nothing signed, but 150,000 checks/s after a lost zone, and outages block returns.
 
 ## References
 
@@ -482,17 +515,22 @@ Scripts named here ran in the session's scratch folder and aren't in the reposit
 | The latency budget: 75 of 200 ms for an edit, 650 of 1,000 for an open, 1,500 of 3,000 for a version | NFR2. Sums of guesses at each step's 99th percentile, none measured; object storage at 400 ms is twice the slow end of its stated usual range. Settled by load tests in Tasks 2 to 4 | assumed |
 | A first edit rarely waits for graves | 1 edit in 90 is an open's first (scoping record: 108B edits ÷ 1.2B opens), 1.1%, over NFR2's 1% if every one waited; loading starts with the open, so only one typed in the load's first 400 ms or so waits. The worst document's 0.87 GB takes about 9 s, inside the 1% | assumed |
 | The worst past version reads 50 MB | `mem.cc`: 0.87 GB ÷ 70M pieces = 12.4 B a piece; × 2 million living ones = 25 MB of text snapshot, and by the sealing rule as much again in edits, and 0.5 MB. With only one kind of snapshot, graves included, the rule let 0.87 GB of edits gather | assumed |
-| The access service gets 150,000 checks/s after a lost zone, three times the peak of opens | 100 gateways left × 1,500 logins/s, against NFR1's 50,000 opens/s. None yet: ask its team before Task 5. If it can't, a role we signed with its relay position is checked against the reports since, which the relay keeps an hour | assumed |
+| If every open asked the access service, a lost zone would send it 150,000 checks/s, three times the peak of opens | 100 gateways left × 1,500 logins/s, against NFR1's 50,000 opens/s. With signed roles, only first opens ask. After a network cut of over an hour (EC4) no role is fresh: 8.3M sessions ÷ 300 s = 28,000 checks/s, within NFR1's opens | assumed |
+| A signed role adds no staleness | `role.py`, 300 random runs of 6 hours, one document, gateways up to 8 s behind, reports up to 5 s late: 35,540 opens on a signed role, 0 let in against a report over 10 s old; without checking the reports since, 22,180. The role is bound to the person, device and document, and the sign-in is checked as at any open | observed |
+| Whoever had the document open in the last hour gets in while the access service is silent, until NFR5's 5 minutes are over | roles are renewed each minute and a pull can lag 8 s, so one may be 61 minutes and 8 s old at the hour's end, and 65 minutes cover it. `role.py` with the service down: 0 failed at 65 minutes, 3 at 60 | observed |
+| 2 GB of reports in each machine's memory, 7.8 GB at four times the load | 5,000/s × 100 B × 3,900 s = 1.95 GB; an index on top is left out. Every gateway and home already pulls them all, so this adds memory, not traffic. A machine that starts loads them from the relay first | assumed |
+| Renewing roles costs a gateway 4,200 signatures a second | NFR1: 25M sessions ÷ 60 s = 417,000/s; ÷ 100 gateways, a zone gone. A keyed hash each, none measured | assumed |
 | 240 GB a server each day while nothing is sealed | 16.2 TB × 3 ÷ 201 = 242 GB | assumed |
 | Text stops within 10 s of a report (NFR5) | a pull starting just before the report stays valid 8 s, by the puller's own clock, kept for each relay group; a group's election takes about 5 s and the next pull 1 s, under 8, so it stops nobody. Both are guesses: the drill in Task 5 measures them | assumed |
 | 176 MB/s of reports, 16 times that at four times the load | 5,000/s = NFR1's 50,000 opens/s ÷ 10, a guess; × 100 B, a guess; × (201 homes + 150 gateways) = 175.5 MB/s. Changes and machines both grow fourfold: 2.8 GB/s, 22 Gbit/s, too much for one leader. By 16 groups: 11 MB/s each now, 176 MB/s each then. 8,192 partitions ÷ 16 = 512 a group, so a partition reads one group | assumed |
-| A lost relay group stops its sixteenth of the documents | NFR4 and NFR5: without its answers nobody can know who lost access to them or which were deleted. A group out for over 5 minutes may keep the access service from confirming, since its reports can't be delivered, and then everything stops | inferred |
+| A lost relay group stops its sixteenth of the documents, however long it's out | NFR4 and NFR5: without its answers nobody can know who lost access to them or which were deleted. The access service confirms each group by a report in that group, so the other 15 stay confirmed. LLD2 promises confirmations, not that they come by group: ask its team before Task 5. If they don't, a group out for 5 minutes stops everything | assumed |
 | No confirmed delete or reopening is lost by replacing a home | `takeover.py`: 300 random runs with homes dying before and after their commits and the relay trimming; position committed with the change: 0 documents left wrong; position not stored: 811 | observed |
-| The relay can keep every report until its partition applied it | 5,000/s × 100 B × 86,400 s = 43 GB a day, 2.7 GB a group, if a partition has no home for a day. Homes store their position with each change and once a minute, so a new one reads back a minute at most. A gateway more than an hour behind drops its sessions and starts afresh | assumed |
-| With the access service down, opens fail at once | each open asks it (LLD2); people already in stay until NFR5's 5 minutes are over. Gateways cap the checks in flight, so a slow service makes opens queue and holds up no edit | inferred |
+| The relay can keep every report until its partition applied it | 5,000/s × 100 B × 86,400 s = 43 GB a day, 2.7 GB a group, if a partition has no home for a day. Homes store their position with each change and once a minute, so a new one reads back a minute at most. A gateway more than 65 minutes behind drops its sessions and starts afresh | assumed |
+| With the access service down, `create` and first opens fail at once | only it can say what a newcomer may do (LLD2, NFR5); people already in, and back within the hour, go on until NFR5's 5 minutes are over. Gateways cap the checks in flight, so a slow service makes first opens queue and holds up no edit and no returning app | inferred |
 | No resent edit is applied twice | `takeover.py`, part 2: 20,000 random devices with lost replies and gaps: rows kept 31 days, 0 twice; kept 20 days, 17,448. By argument: an edit saved at T whose answer never arrived has its last contact at or before T, so once the row is gone, a day after T + 30 days, the edit is `LATE` | observed |
 | Devices' rows take 28 GB a server | 1.2B opens a day (scoping record) × 31 days × 50 B (a guess) × 3 ÷ 201, if every open came from a new device and document | assumed |
-| `Undelete` and `Restore` can't carry typing past the cap (LLD4) | `Undelete` names a deletion by the same device, and brings back characters we hold; `Restore` names a version, whose characters, order and authors the home takes from our stored copy, deleting only what the author's copy showed (EC1). Its arguments are those of `restore()` in `restore.py` | inferred |
+| `Undelete` and `Restore` can't carry typing past the cap (LLD4) | `Undelete` names a deletion by the same device, and brings back characters we hold; `Restore` names a version, whose characters, order and authors the home takes from our stored copy, deleting only what the author's copy showed (EC1) | inferred |
+| `seen` tells the home what the author's copy showed | the home replays the device's own edits since on the text at `seen`. `seen.py`: 4,534 restores by random authors, some offline, with undos pending: the same characters as on the author's page in all. Ignoring their own edits, 4,338 differ | observed |
 | Erased by day 29 | NFR4: 14 days to bring back, files erased at once with 14-day recovery copies, Raft logs within a day | inferred |
 | The access service can be told who owns a new document, and `create` confirms only then | LLD2 says it knows the owner, not who tells it; accepted as an assumption at checkpoint 1. Ask its team before Task 5 | assumed |
 | 60 days of old formats | LLD5's 30 days of typing and FR4's 30 to arrive | inferred |
@@ -503,12 +541,13 @@ Scripts named here ran in the session's scratch folder and aren't in the reposit
 - R0: first draft.
 - C1: to the staff engineer's correction. (a) Alternatives, Merging Edits: the OT bullet leads with two days offline, then undo, and names the patch for split words. (b) Data model and storage, Document Home (both diagrams), Failure Modes, Appendix: every replica keeps an open document's latest snapshot and the blocks since on its own disk; a zone takes 22 s, and the copies 42 GB a server. Replicas that keep only unsealed edits moved to Alternatives, and keeping all history to the Appendix's minor rivals. So that many graves aren't rewritten every few edits, a snapshot is now due once edits outweigh the last snapshot, not the text, and only the newest keeps graves. Large edits wait on two replicas' disks, not in object storage. (c), (g): unchanged. (d) Estimates, Merging Edits' cons: 0.45 MB on average, 4.8 GB at worst, 67 GB a server with a zone gone. (e) Failure Modes: closed documents don't open without object storage. (f) Document Home: the marker only when no later edit exists. (h) API: `create` confirms once the access service has the owner. Missing: Failure Modes has the access relay and its releases, and slow commits joined the home's bullet. Shortened: Placing, formats, restoring. Open Questions: object storage's load rate is closed by (b). Estimates: a lost zone's logins moved to the Appendix, two days offline into the offline diagram. Work Breakdown: formats joined the archive. No requirement breaks.
 - R1: answers round 1 and D2's small edits. Data model: `partitions` with the last relay position applied, `reports` keyed by one of 16 relay groups, how long a report and a device's row last, text snapshots beside those with graves. API: a repeat's lifetime, `FULL`'s exceptions. Merging Edits: the `Restore` operation. Document Home: a new home applies missed reports before it serves; the rule for text snapshots; the clock rule moved into the data model. Access and deletion, Failure Modes, Open Questions, Work Breakdown: the relay's groups, the access service slow and down, its 150,000 checks/s, a takeover drill. Estimates: access changes. Appendix: the latency budget, graves loading after an open. D2: (a) "than it was when taken"; (b) a new home fetches a large edit it lacks; (c) old apps carry styles they can't show; (d) the drill in Task 5. Cut for words: one document's messages, replicas that keep only unsealed edits as an alternative (now its cost in Data model and storage), partitions that keep all history, live edits to viewers (Open Question 3 has it). No requirement breaks. changes confirmed: R1-1, R1-2, R1-4, R1-5
+- C3: to the staff engineer's correction. (b) Access and deletion, Data model (`reports`), Failure Modes, Work Breakdown: the access service confirms by relay group, so a dead group stops only its sixteenth. (c) Requirements: NFR5 as amended 01/01/27. API: `open` takes and returns a signed role, and `TRY_LATER`. Access and deletion: a new diagram of an open on a signed role. Estimates: the reports sit in every gateway's and home's memory, 2 GB, kept 65 minutes, not 60, since a role is renewed each minute. Both other sequence diagrams carry the role. Failure Modes: first opens and `create` fail, signed roles work. Open Question 5 is closed; asking at every open moved to the Appendix's minor rivals. (e) Merging Edits, Appendix: `Restore {version, seen}`. Cut: the Overview's last two sentences; for words, the modulus of the checksum and the line that a cut-off machine silences itself, which the access diagram shows. One conflict to decide: deleting or reopening needs an owner's role, so while the service is silent, an owner who hasn't had the document open in the last hour can't, which neither NFR4 nor NFR5 excepts.
 
 ## Objection responses
 
-- R1-1 | accepted | Each partition's Raft group stores the last relay position it applied, in the same commit as what the report changed. A new home applies the reports past it before serving, and the relay keeps a report for an hour and until its partition has applied it, so deletes and reopenings survive a takeover. Data model, Document Home's first diagram, Access and deletion. Simulated: 0 wrong in 300 runs, 811 documents wrong without the stored position.
-- R1-2 | accepted | Estimates has the load: 176 MB/s now, 2.8 GB/s at four times the load. The relay is 16 Raft groups from the start, chosen by partition, 176 MB/s each even then. Losing one stops a sixteenth of the documents, not everyone.
-- R1-3 | accepted | The failure mode now covers the access service: down, opens fail at once and everything stops after 5 minutes; slow, only opens wait. The 150,000 checks/s are Open Question 5, with what we'd do if it can't.
+- R1-1 | accepted | Each partition's Raft group stores the last relay position it applied, in the same commit as what the report changed. A new home applies the reports past it before serving, and the relay keeps a report for 65 minutes and until its partition has applied it, so deletes and reopenings survive a takeover. Data model, Document Home's first diagram, Access and deletion. Simulated: 0 wrong in 300 runs, 811 documents wrong without the stored position.
+- R1-2 | accepted | Estimates has the load: 176 MB/s now, 2.8 GB/s at four times the load. The relay is 16 Raft groups from the start, chosen by partition, 176 MB/s each even then. Losing one stops a sixteenth of the documents, not everyone, also past 5 minutes, since the access service confirms by group (checkpoint 3).
+- R1-3 | accepted | The failure mode now covers the access service: down, opens fail at once and everything stops after 5 minutes; slow, only opens wait. The 150,000 checks/s are Open Question 5, with what we'd do if it can't. Since checkpoint 3 that is the design: returning apps carry signed roles, so only first opens and `create` ask the service and fail with it (NFR5 as amended).
 - R1-4 | accepted | The Appendix has a budget for edits, opens and versions, all assumed. Graves start loading after an editor's open, not at the first edit. Text snapshots now follow their own size, so the worst past version reads about 50 MB, not 0.87 GB.
-- R1-5 | accepted | `FULL` lets through `Undelete` and the new `Restore`. The home knows them by the operation: neither carries text, one names the device's own deletion, the other a version whose text we take from our own copy. 2 million stays the limit for all.
+- R1-5 | accepted | `FULL` lets through `Undelete` and the new `Restore`. The home knows them by the operation: neither carries text, one names the device's own deletion, the other a version whose text we take from our own copy and, since checkpoint 3, the revision its author had seen. 2 million stays the limit for all.
 - R1-6 | accepted | A device's row lasts 31 days after its last contact, a day longer than FR4 lets an edit return, so an edit whose row is gone is refused as `LATE`. Simulated: 0 applied twice at 31 days, 17,448 at 20.
