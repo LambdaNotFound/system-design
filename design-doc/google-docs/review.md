@@ -32,3 +32,37 @@ Spot-checks:
 - 4.8 GB worst document | not re-run | unchecked
 
 Verdict: revise
+
+## Round 2
+
+01/01/27 · design-doc/google-docs/design.md
+
+Summary: All six objections from round 1 are closed, and the new access design holds. Replacing a home no longer loses a delete, and no stale role got in when I re-ran the simulations. The crowd is missing: the design doesn't say who sends 100,000 readers their first text, and one diagram has the document's home do it. Access has also grown into a third deep dive, held in diagram boxes. Nothing blocks, but these need an answer.
+
+Derivation (carried from round 1; the last two lines changed by the two amendments):
+- One fenced writer per document commits to three zones, then confirms.
+- Permanent character and edit identities; snapshots with bounded tails; a separate path for readers.
+- A new home catches up on reports before serving.
+- While the access service is silent, only a role it vouched for within the hour admits anyone.
+- After 5 minutes unconfirmed, no save, send, delete or undelete.
+
+Objections:
+- R2-1 | should-fix | Who serves a reader's first text is unsaid. The open diagram has the home do it, so EC5's crowd on a 1-million-character document pulls 100 GB from its editors' machine. | Who serves readers' first text, how fresh it is, and what load reaches the home.
+- R2-2 | should-fix | Access and deletion is an unnamed third deep dive: its two diagrams hold 464 words, against 275 in Document Home's, and the first states its rules in boxes. | One paragraph and one diagram; drop the rest or move it below the marker.
+- R2-3 | should-fix | The API says repeats get the first answer, but `delete` and `reopen` carry no number. A delete resent after the owner reopened the document elsewhere closes it again. | What makes a repeated delete or reopen harmless.
+- R2-4 | nit | LLD3 is cited only under Out of Scope, for encryption; Proposed Solution never cites it. | Its ID where edits go through the home.
+
+Closed: R1-1, R1-2, R1-3, R1-4, R1-5 and R1-6, resolved.
+
+Spot-checks:
+- Relay position, devices | `takeover.py`, re-run | held
+- Signed roles, two levels, owners' deletes | `role.py`, `link2.py`, `link.py`, re-run | held
+- Restore's `seen` | `seen.py`, re-run | held
+- Estimates, recovery and speed sums | recomputed | held
+- 13,300 rows/s, 35 s after a zone | job-scheduler RFC | held
+- Request rates per prefix | S3 guide | held
+- Requirement rows, as amended | the brief | held
+- RFC and diagram checks, 1,500 words | both scripts | held
+- The relay's 5 s election | no measurement yet | unchecked
+
+Verdict: revise
