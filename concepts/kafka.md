@@ -47,6 +47,8 @@ Three copies, `acks=all` and a minimum of 2 is the usual safe set. It survives o
 
 **Poison messages.** One that always crashes its consumer blocks its partition forever. Kafka has no dead-letter queue of its own. The consumer has to catch the failure, send the message to another topic and move on.
 
+**More work at once in one partition.** A consumer that waits 200 ms for another service does 5 messages a second, so 100 a second need 20 partitions. Handing messages to a pool of threads lifts that limit: 2 partitions with 10 threads each do the same. But threads finish out of order. Say 49 and 50 are done and 48 is still running. Storing 50 and then crashing skips 48 for good. Only the position before 48 may be stored, and after a crash 49 and 50 are done again. Order is lost as well, unless all messages with one key go to one thread [11][12].
+
 At ten times the load, add brokers and move partitions. Adding partitions is easy and has one catch: `hash(key) mod partitions` changes, so new messages of a key go to another partition than its old ones, and order across that moment is lost. Most teams start with several times the number they need.
 
 ## In real systems
@@ -73,3 +75,5 @@ At ten times the load, add brokers and move partitions. Adding partitions is eas
 8. [Kafka: a Distributed Messaging System for Log Processing](https://notes.stephenholiday.com/Kafka.pdf), Kreps, Narkhede and Rao, LinkedIn, 2011. Read 12/31/26.
 9. [KRaft: Apache Kafka Without ZooKeeper](https://developer.confluent.io/learn/kraft/), Confluent, undated. Read 12/31/26.
 10. [YouTube top-k RFC](../design-doc/youtube-top-k/rfc.md), this repository. Read 12/31/26.
+11. [KafkaConsumer](https://kafka.apache.org/41/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html), section "Multi-threaded Processing", Apache Kafka, undated. Read 12/31/26.
+12. [Parallel Consumer](https://github.com/confluentinc/parallel-consumer), Confluent, undated, the README. Read 12/31/26.

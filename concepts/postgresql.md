@@ -58,7 +58,7 @@ Most systems stop before the last two.
 
 **One store or several.** Text search in PostgreSQL is enough for a search box over some million rows. [Elasticsearch](elasticsearch.md) takes over when ranking is the product. The same goes for a job table against a real [queue](message-queues.md): fine for hundreds of jobs a second.
 
-**Against the others.** [DynamoDB](dynamodb.md) and [Cassandra](cassandra.md) grow without limit, for questions known beforehand. CockroachDB and Spanner keep SQL and transactions over many machines, and every commit waits for an agreement between copies. MySQL is an equal choice in an interview. [Database types](database-types.md) compares the kinds.
+**Against the others.** [DynamoDB](dynamodb.md) and [Cassandra](cassandra.md) grow without limit, for questions known beforehand. CockroachDB and Spanner keep SQL and transactions over many machines, and every commit waits for an agreement between copies. MySQL is an equal choice in an interview. [Database types](database-types.md) compares the kinds, and [choosing a database](choosing-a-database.md) orders the questions.
 
 At ten times the writes, the decision is which table leaves first. At ten times the reads, add copies, and read from the primary where a user must see their own change.
 

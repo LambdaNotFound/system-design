@@ -30,7 +30,7 @@ design-doc/<slug>/  requirement.md is the signed-off requirements; scoping.md is
                     deck/ holds its slides (deck.md; deck.pdf is a build output);
                     impl.md is the crate's plan and log; impl-review.md is the code review ledger
                     problem-breakdowns.md, beside the folders, lists Hello Interview's problems and
-                    which of them have a design here
+                    which of them have a design here, and other questions met in interviews
 trade-offs/         <a>-vs-<b>.md compares the alternatives for one decision in a design, with
                     numbers, and ends in the decision taken; it links the design and its review
 drills/<slug>.md    the user's recall record for a note or a design; git-ignored, never committed

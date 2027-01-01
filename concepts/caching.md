@@ -43,7 +43,7 @@ The cache now serves $10 until the TTL ends. Ten minutes is a long time for a wr
 
 Cache-aside is the default. Write-behind suits view counts and metrics, where losing a second of data is acceptable.
 
-**Freshness is a product decision.** Three tools, often combined: a TTL (bounds how wrong a value can be), deletion on write (usually fresh in milliseconds, but a lost delete stays lost), and deletion driven by the database's own change log, which also covers writes that come from scripts and other services. The safe habit is to delete on write and keep a TTL as the net beneath it.
+**Freshness is a product decision.** Three tools, often combined: a TTL (bounds how wrong a value can be), deletion on write (usually fresh in milliseconds, but a lost delete stays lost), and deletion driven by the database's own change log, which also covers writes that come from scripts and other services. The safe habit is to delete on write and keep a TTL as the net beneath it. Where an old value does harm, [cache invalidation](cache-invalidation.md) has the stronger tools.
 
 **What not to cache.** Data that changes as often as it's read, lookups that are already fast by primary key under modest load, and anything a decision depends on. A seat's status shown on a map can come from a cache. The sale itself checks the database.
 

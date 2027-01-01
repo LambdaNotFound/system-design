@@ -25,7 +25,7 @@ Used in: [netflix](../design-doc/netflix/) (its own servers inside internet prov
 With 10,000 requests a second for product 42, a 60-second lifetime and one regional tier, the origin gets about one request a minute for it from each region.
 
 ## Trade-offs and variants
-**Two ways to change something already cached.** Giving the new version a new name is instant and can't fail. Purging asks the CDN to drop an object everywhere, which is needed when the address can't change, such as a news page or a deleted photo. A purge is a message to hundreds of sites, and one that is cut off may miss it. Content that must disappear for legal or privacy reasons therefore needs a short lifetime, or a signed link that expires, beneath the purge.
+**Two ways to change something already cached.** Giving the new version a new name is instant and can't fail. Purging asks the CDN to drop an object everywhere, which is needed when the address can't change, such as a news page or a deleted photo. A purge is a message to hundreds of sites, and one that is cut off may miss it. Content that must disappear for legal or privacy reasons therefore needs a short lifetime, or a signed link that expires, beneath the purge. [Cache invalidation](cache-invalidation.md) follows one change through every cache.
 
 | Variant | How content gets there | Pick it when |
 |---|---|---|

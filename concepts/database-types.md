@@ -45,7 +45,7 @@ With one primary, as in PostgreSQL, a standby has to be promoted when the primar
 The RFC weighs only the last two and picks CockroachDB, mainly to run fewer parts, since either could take the load. In url-shortener v2, size decides: 209 TB rules out a single primary [14].
 
 ## Trade-offs and variants
-The number after a name is its place among all 442 systems in DB-Engines' December 2026 ranking [15]. The ranking counts web mentions, searches, job offers and similar signals [16], so it measures attention, not fit. DB-Engines files distributed SQL and most analytics databases under relational, so the choice of names in those two rows is this note's.
+The number after a name is its place among all 442 systems in DB-Engines' December 2026 ranking [15]. The ranking counts web mentions, searches, job offers and similar signals [16], so it measures attention, not fit. DB-Engines files distributed SQL and most analytics databases under relational, so the choice of names in those two rows is this note's. [Choosing a database](choosing-a-database.md) has the questions that lead to a row.
 
 | Category | Most popular | Advantages | Disadvantages | Pick it when |
 |---|---|---|---|---|

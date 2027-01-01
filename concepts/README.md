@@ -27,11 +27,13 @@ Most interview problems combine two or three of these. The list and the problems
 - [API gateway](api-gateway.md): the one address clients know: routing to services, with credentials and rate limits checked once on the way in
 - [API styles](api-styles.md): REST, gRPC and GraphQL: what each exposes, where each fits, and how errors and versions stay compatible
 - [Cache eviction](cache-eviction.md): what a full cache throws out: LRU, LFU, FIFO and the newer policies with a trial period, and why a scan hurts the simple ones
+- [Cache invalidation](cache-invalidation.md): telling every copy that a value has changed, from the browser to Redis, with version numbers and a second write for the messages that arrive late
 - [Cache stampedes](cache-stampedes.md): many requests rebuilding the same expired key at once, and the cures: one rebuild shared by all, a lease, early refresh, and a plan for an empty cache
 - [Caching](caching.md): keeping copies of slow or costly data in a fast place, the four patterns for reading and writing through it, and how the copies go stale
 - [CAP theorem](cap-theorem.md): when the network splits a replicated store, each operation is refused or may be answered with old data; without a split the choice is between latency and consistency
 - [Capacity numbers](capacity-numbers.md): rough limits and delays of today's servers, databases, caches and queues, and how to turn a traffic guess into a machine count
 - [Cassandra](cassandra.md): a database of equal machines without a leader, where each request chooses how many copies must answer and each question needs its own table
+- [Choosing a database](choosing-a-database.md): five questions in order, starting from PostgreSQL and looking for a reason to leave: how it's read, what changes together, how much, how long it may stop, and which totals
 - [Consistency models](consistency-models.md): what a read may return when data has several copies, from strong and causal to read-your-own-writes, bounded staleness and eventual
 - [Consistent hashing](consistent-hashing.md): spreading keys over servers so that adding or removing one moves only its share of the keys, with virtual nodes, fixed partitions and the other variants
 - [Content delivery networks](content-delivery-networks.md): caching servers in many cities that answer for the origin: cache keys, lifetimes, purging, and the middle tier that protects the origin
@@ -62,6 +64,7 @@ Most interview problems combine two or three of these. The list and the problems
 - [Redis](redis.md): data structures in memory behind small atomic commands: cache, counter, ranking, lock and message bus, and the confirmed writes a failover can forget
 - [Replication](replication.md): keeping copies of the data on several machines: who may accept a write, how many copies must have it before it counts, and what a failover can lose
 - [Retries and circuit breakers](retries-and-circuit-breakers.md): timeouts, backoff with jitter, retry budgets and breakers, which hide brief faults and, used carelessly, turn a small fault into an outage
+- [Rollups](rollups.md): ready-made totals by minute or hour in place of raw events, which of them can be added up again later, and when the raw events stay the truth
 - [Sagas](sagas.md): one operation done as a series of separate commits, each early step paired with an undo, for work that spans services or shards without a shared transaction
 - [Scaling reads](scaling-reads.md): the order of steps when reads outgrow the database, from an index to read copies, caches and a CDN, and how to match the step to the cause
 - [Scaling writes](scaling-writes.md): four moves when changes outgrow one database: cheaper writes, batching, shards, and queues or shedding, with what each can lose

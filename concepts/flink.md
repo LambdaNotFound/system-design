@@ -54,7 +54,7 @@ A longer delay catches more stragglers and publishes every result later. Windows
 
 **Backpressure.** When the sink slows, Flink slows its source instead of dropping events. The lag then grows in Kafka, which has the room.
 
-**A correction path.** Programs have bugs. Keep the raw events, and recompute a day in batch to compare. For money, the batch result is the one that counts.
+**A correction path.** Programs have bugs. Keep the raw events, and recompute a day in batch to compare with the [rollups](rollups.md). For money, the batch result is the one that counts.
 
 At ten times the events, add workers, up to the number of partitions in Kafka and of key groups, which is fixed when a job first starts. Windows by minute keep state small, while "unique users in 30 days" grows with the users, and is often an estimate by a sketch instead.
 
