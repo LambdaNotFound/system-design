@@ -125,3 +125,33 @@ Residual risks:
 Unaddressed: R3-1, R3-2, R3-3.
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+01/01/27 · design-doc/fb-post-search/design.md
+
+Summary: The corrections keep the approved design's meaning, and round 3's three nits are resolved.
+Three of the four cuts lose nothing, because the text or a diagram still says the same.
+The fourth leaves a sentence that claims slightly too much. The diagram below it has it right.
+
+Objections:
+
+- E1-1 | nit | "`near` ... settles four words" lost its exception: a four-word phrase with a repeated pair still needs texts, as do longer ones (EC1). Only the first-page diagram says so now. | Put the exception back, in a few words.
+
+Closed: R3-1, R3-2, R3-3, all resolved.
+
+Spot-checks:
+
+- Edits beyond the audited rewrite | diff against both earlier texts | all in the named sections, held
+- 75 ms, 1.0 s, 3.5 s | Evidence and Appendix, recomputed | held
+- Five entries read for each filed; 1,674 machines | Evidence, Appendix | held
+- `post_id` carries the shard | Data model | held
+- Each cut said elsewhere | Overview, first-page diagram | held, but for E1-1
+- Diagrams unchanged | compared; all four draw, first-page one looked at | held
+- EC1 as amended, 1,500 words, Appendix 298, both scripts without errors | run | held
+
+Residual risks: round 3's five stand, with their triggers. This check adds none.
+
+Unaddressed: E1-1.
+
+Verdict: approve-with-risks
