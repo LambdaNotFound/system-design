@@ -68,3 +68,46 @@ Spot-checks:
 - Scripts, word counts, rows | run | held
 
 Verdict: revise
+
+## Round 3
+
+01/01/27 · design: `design-doc/payroll-autopay/design.md`
+
+Summary: The design is ready. All four round 2 objections are resolved, and no round 1 fix has come undone. A changed pay day now brings back the month it can still meet, without repeating months the script paid. A timeout from the bank details system no longer reads as "no bank details", and the amended EC3 covers its outages. What remains are promises from outside that nobody has tested yet, and one missing dependency in the work table.
+
+Derivation, unchanged:
+
+- One payment per schedule and period, under a unique key (FR2, EC1).
+- A committed mark locks the request before it is sent, under the schedule's lock (EC2, EC5).
+- A new key needs the old one refused or dead; unclear ones repeat, then are held (NFR3).
+- Independent checks cover missing payments and the bank's list (EC1, EC2).
+
+Closed: R2-1, R2-2, R2-3, R2-4, all resolved.
+
+Objections:
+
+- R3-1 | nit | Launch depends only on Task 3, but without Task 4's API nobody can resend, settle or close a payment (FR5). | Add Task 4 to its dependencies.
+
+Spot-checks:
+
+- Changed pay day and `first_period`, 100,000 schedules in each of 16 cases | reran | held; the rules that must fail do
+- Search of one payment, 12 variants | reran | held
+- Tests of an empty account, the formula | reran | held to within one
+- 3,200 pairs/s | reran on a fresh PostgreSQL 16, no standby | held, 3,440
+- Kafka still needs a relay | `concepts/message-queues.md`, outbox | held
+- 2.8 h behind another country's run | recomputed; `concepts/kafka.md` | held
+- Rows, EC3 as amended | compared | held; the script's warning reads the row from before the amendment
+- Scripts, word counts, 3 diagrams | run, looked at | held
+
+Residual risks:
+
+- The bank doesn't sign LLD3, or breaks it | people settle every unclear payment; a break can pay twice, seen only on the daily list.
+- The 2-minute promotion is unmeasured | Task 5's zone drill takes longer, and NFR4's 5 minutes are missed.
+- The bank's list may not match the script's payments to schedules | a payment missing from the import, then a changed pay day, can repeat a wage. Settle it before the first country's launch.
+- A wrong holiday in the calendar | wages arrive late, and nothing reports it.
+
+Unaddressed:
+
+- R3-1
+
+Verdict: approve-with-risks
