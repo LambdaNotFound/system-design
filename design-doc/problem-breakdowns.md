@@ -2,7 +2,7 @@
 
 The goal is a design in this repository for every problem in Hello Interview's [problem breakdowns](https://www.hellointerview.com/learn/system-design/problem-breakdowns/overview): 32 on 12/31/26. The [Designs table](../README.md#designs) has each design's status; this list only says which problems have one.
 
-**Progress:** 14 covered, 2 covered by a different problem, 1 in scoping, 15 to do.
+**Progress:** 14 covered, 2 covered by a different problem, 1 with signed requirements, 15 to do.
 
 ## Covered
 
@@ -36,7 +36,7 @@ The order puts first what the designs here don't practise yet. The last column i
 
 | # | Problem | Level | What it should add |
 |---|---|---|---|
-| 1 | [FB Post Search](https://www.hellointerview.com/learn/system-design/problem-breakdowns/fb-post-search), in scoping as [fb-post-search](fb-post-search/) | Hard | a hand-built search index, and far more writes than reads |
+| 1 | [FB Post Search](https://www.hellointerview.com/learn/system-design/problem-breakdowns/fb-post-search), requirements signed in [fb-post-search](fb-post-search/) | Hard | a hand-built search index, and far more writes than reads |
 | 2 | [Ad Click Aggregator](https://www.hellointerview.com/learn/system-design/problem-breakdowns/ad-click-aggregator) | Hard | stream processing |
 | 3 | [Web Crawler](https://www.hellointerview.com/learn/system-design/problem-breakdowns/web-crawler) | Hard | a large pipeline built on queues |
 | 4 | [Payment System](https://www.hellointerview.com/learn/system-design/problem-breakdowns/payment-system) | Hard | moving money once, and checking it against an outside provider |
