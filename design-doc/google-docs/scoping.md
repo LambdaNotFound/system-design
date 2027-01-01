@@ -8,6 +8,8 @@ Exit check: 01/01/27, not offered
 Covered: 01/01/27
 Decomposed: 01/01/27
 Reader test: 01/01/27
+Swept: 01/01/27
+Humanized: 01/01/27
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 01/01/27: "用同样的 setup，用 subagents 设计 Google Docs" (with the same setup, use subagents to design Google Docs). The setup is that of 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -108,5 +110,15 @@ This environment's network blocks many hosts. The persona read [1] to [4] throug
 | C6 | NFR5, FR1, FR3, FR5, NFR2 | a silent access service stops opens, edits and history | go on, or stop after 5 minutes | stop, named as an exception (3.3) | 01/01/27 |
 | C7 | FR2, FR4, LLD4 | an offline stretch that passes the size cap | refuse it, take it whole, or cut it | taken whole if the document isn't full when it arrives (3.4) | 01/01/27 |
 | C8 | NFR4, FR3 | a deleted document closed at once against text up to 10 seconds old | at once, or within 10 seconds | within 10 seconds (3.9) | 01/01/27 |
+| C9 | LLD4, FR1, FR4, FR5 | a full document takes no undo, no longer version and no offline stretch | name them, or always take undo and restore | undo and restore always taken, up to 2 million characters; FR4 named | 01/01/27 |
+| C10 | NFR5, FR2 | edits during a silent access service: refused or held | refuse, or hold on the device | held, as if offline; FR4, NFR3, EC4 and EC5 named | 01/01/27 |
+| C11 | NFR5, LLD2 | whose last answer counts | per person and document, 83,000 checks a second; or one sign of life | the service as a whole, which confirms that its reports are complete | 01/01/27 |
+| C12 | NFR3, EC4 | losing a zone is also a mass return | one yields, or EC4 is a network outage | EC4 is a network outage with our machines up | 01/01/27 |
+| C13 | NFR4, FR4, EC3 | offline edits to a deleted document | EC3 covers it, or a row | EC3 covers it; erasure covers what we store | 01/01/27 |
+| C14 | FR3 | a reader's first screen: latest text, or up to 10 seconds old | latest, or from a cache | up to 10 seconds old from the first screen on | 01/01/27 |
+| C15 | FR1, FR3, EC5 | what one of the 100 places is | person, device or tab | an open tab or app, kept a minute after a lost connection; typing offline to get round it is accepted | 01/01/27 |
+| C16 | EC3, FR2 | unsaved at the server, or not known to be saved | either | the server's view; the app learns it on its next connection | 01/01/27 |
 
 ## Humanizer
+
+01/01/27. The session has no humanizer skill, so the pass was made by hand. The Problem Statement and the tables need no change beyond the sweep's rows, which went in as the staff engineer worded them.

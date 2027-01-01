@@ -502,3 +502,61 @@ Answer: "" (01/01/27)
 Question: Is there anything else, that nobody asked?
 Asked: 01/01/27
 Answer: "One thing. A bad release is likelier to damage documents than a lost zone, and it damages them in every zone at once. I add no row, but the RFC must say how EC2's alert stops a rollout, and how a damaged document is rebuilt from its kept edits." (01/01/27)
+
+## Sweep
+
+### C9 to C16
+Question: Eight clashes from the reader test and the sweep: the size cap against undo, restore and offline merges; a silent access service; whose last answer counts; a lost zone against a mass return; deleted documents; how fresh a reader's open is; what a place is; what counts as unsaved. And nine wordings to confirm.
+Asked: 01/01/27
+Answer: in the staff engineer's words, below. (01/01/27)
+
+> **C9** (b), with a ceiling. Undo and restore are always taken. But A can delete half, B fill it again, and A undo, and that could repeat without end. So nothing takes a text past 2 million characters, and my "stays under 2 million" from 3.4 becomes a rule. "Lengthen" is the net result of the whole edit, and the edit that crosses the cap is taken whole. The cost: an undo that would pass 2 million is refused.
+>
+> **C10** Held on the device, as if offline. The list also needs FR4, NFR3, EC4 and EC5.
+>
+> **C11** The service as a whole: one sign of life, not 83,000 checks a second. A bare "I'm up" isn't enough, though. It must confirm that its reports are complete, or a lost report would go unnoticed, so LLD2 now says so. The cost: we trust that confirmation.
+>
+> **C12** EC4 is the network outage, with our machines up. NFR3 governs a lost zone.
+>
+> **C13** Take. We promise erasure only from what we store. A device drops its copy when it next connects. If the owner brings the document back, refused edits don't merge; they're copied in by hand.
+>
+> **C14** The second: possibly 10 seconds old from the start, so readers can be served from a cache. The cost: "I just fixed it, open it" may show a viewer the old text for a few seconds.
+>
+> **C15** Take, with one change: a place is kept for a minute after a lost connection (guess), or one Wi-Fi blink in a full document costs you your place. The offline way round is accepted.
+>
+> **C16** Take. What the server has saved stays saved. The app learns which of its own edits those are, without getting any text.
+>
+> **Wordings:** all nine confirmed.
+> - LLD5 is an exception to FR4 too.
+> - A restore removes everything the server had saved before it, so EC1 now says so.
+>
+> **Left to the design:** no objection to any. One limit: a wrong device clock may spoil the "typed when" mark, but never the order of edits.
+>
+> | ID | Requirement |
+> | --- | --- |
+> | FR3 | A person can create a document, or open one: an editor who gets one of its 100 places, one for each open tab or app and kept for a minute after a lost connection, gets the latest text with every edit saved before and then live edits without a gap, and everyone else gets text at most 10 seconds old, from the first screen on (assumed). |
+> | FR5 | An editor, but not a viewer, can see the text at any minute since the document was created, and named versions, with who changed each piece of it, and restore any as a new edit, until the owner deletes the document, and again if the owner brings it back. |
+>
+> | ID | Requirement |
+> | --- | --- |
+> | NFR3 | **Surviving a failure.** Losing or pausing any machine or zone loses no saved edit, applies none twice and leaves one order; after each failure, 99% of documents edited in the last minute can be opened and edited together within 10 seconds, or 30 for a zone, and all others, those only being read included, within 5 minutes, and a planned move pauses a document for at most 2 seconds, as an exception to FR1, FR3, FR5, NFR2 and EC5 (assumed). |
+> | NFR4 | **Keeping and erasing.** Every saved edit is kept as long as its document, and a version once shown always shows the same text and authors, through every change of format; a deleted document is closed to everyone within 10 seconds, can be brought back by its owner for 14 days, and is erased everywhere we store it, backups included, within 30 (assumed). |
+> | NFR5 | **Access.** We send no text to a person, and save no edit of theirs, later than 10 seconds after the access service reports that they may not have it or make it, or while the service hasn't confirmed for 5 minutes that its reports are complete, when edits wait on the device as if offline, as an exception to FR1, FR3, FR4, FR5, NFR2, NFR3, EC4 and EC5 (assumed). |
+>
+> | ID | Edge case |
+> | --- | --- |
+> | EC1 | People change the same text at once, live, after being offline or by a restore: what each types in one go at one spot stays whole, one after the other, text typed inside a range someone else deletes stays where that was, a restore removes only what was saved before it, and for each style property the last change to reach the server wins, even one made earlier offline. |
+> | EC2 | A copy differs from the server's: it is found within a minute at any time while connected, and on return before any offline edits merge, and is replaced by the server's text, while its unsaved edits are kept for copying, not merged, and the person is told, as an exception to FR1 and FR4 (assumed). |
+> | EC3 | Someone loses access, or may only view, or the document is deleted, with edits unsaved: edits the server hasn't saved are refused and kept for copying, those it has saved stay, the app learns which is which when it next connects, and the rest of the document then leaves the device, unless they may still view it, as an exception to FR4. |
+> | EC4 | The network between us and a third of all sessions fails and returns while our machines stay up, and they reconnect within a minute, each with unsaved edits: none is lost, people who stayed connected notice nothing, and everyone is back within 5 minutes, recently edited documents first, as an exception to FR3 and NFR2 (assumed). |
+>
+> | ID | Preference |
+> | --- | --- |
+> | LLD2 | Sign-in and an access service that says who may view or edit a document already exist, and the access service reports every change within 5 seconds and keeps confirming that its reports are complete (assumed). |
+> | LLD4 | A document holds text, character and paragraph styles and lists, an image is a reference that takes one character's place, and once an edit, taken whole, has brought a document to 1 million characters, it takes only edits that leave it no longer, and undos and restores, and nothing takes it past 2 million, as an exception to FR1, FR4 and FR5 (assumed). |
+> | LLD5 | After the edit format changes, edits from apps still on the old one are converted on arrival for 30 days, and an older app can read but not type until it is updated, as an exception to FR1 and FR4. |
+>
+> **Signing.** I read the doc once more. With these rows pasted unchanged, I'd sign it, as the persona on the user's delegation; the user has not read it. What I'd still doubt:
+> - the typing rate, which sets the size of history
+> - 30 seconds after losing a zone, which rests on recently edited documents holding only 30% of sessions
+> - whether people accept text up to 10 seconds old for the only viewer of a small document
