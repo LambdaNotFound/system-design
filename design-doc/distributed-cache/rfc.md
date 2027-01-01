@@ -203,13 +203,13 @@ move:   for repairs, planned work (FR4) and backups silent for 1.5 s. The
 return: machines join as new and empty; failing ones wait for an operator.
 ```
 
-**No old value returns (NFR3, EC3).** A map commits once two of three referees log it (Raft). A copy that the map takes away then can't get two yeses, even if its machine never hears of the map: the copy, and callers' values from it, end within 0.8 s.
+**No old value returns (NFR3, EC3).** A map commits once two of three referees log it (Raft). A copy the map takes away then can't get two yeses, even if its machine isn't told: the copy, and callers' values from it, end within 0.8 s.
 
-**A lost referee is replaced (NFR4, FR4).** When one falls silent to both others, or its machine leaves or restarts, a map gives its seat to another machine in its zone, once two of the old three and two of the new log it. The old referee stops when it logs that map; the new one starts once the map commits. So any two yeses that count include a referee with the newest map.
+**A lost referee is replaced (NFR4, FR4).** When one falls silent to both others, leaves or restarts, a map gives its seat to another machine in its zone, once two of the old three and two of the new log it. The old referee stops on logging it, handing any leadership and its silence and failure counts to its successor, which starts once the map commits. So any two yeses that count include a referee with the newest map.
 
 **Dark time.** A lost zone's keys are dark for 1.5 s (1.8 s if failing), plus at most 1 s (assumed) for the map: just under twice normal reads.
 
-**Failing counts as dead, late doesn't (EC5).** Libraries report reads, other than marked waits, that a primary leaves unanswered for 100 ms, even if the backup answers. Primaries report unconfirmed changes. A machine or zone is failing if a fifth of its reads or changes with each of the two other zones fail for 1.5 s, whichever end is broken. Any other bad one stays, and its values are read from backups in about 22 ms. If two zones fail at once, nothing is removed. After any removal for failing, no single machine is removed for 10 minutes.
+**Failing counts as dead, late doesn't (EC5).** Libraries report reads, other than marked waits, that a primary leaves unanswered for 100 ms, even if the backup answers. Primaries report unconfirmed changes. A machine or zone is failing if a fifth of its reads or changes with each of the two other zones fail for 1.5 s, whichever end is broken. Any other bad one stays, and backups serve its values in about 22 ms. If two zones fail at once, nothing is removed. After any removal for failing, no single machine is removed for 10 minutes.
 
 ```mermaid
 sequenceDiagram
@@ -257,7 +257,7 @@ Four modes matter:
 - **A zone is lost.** Two thirds of values keep one copy until it returns and refills, in 150 s.
 - **A machine or zone is late.** An alerted operator removes it.
 - **A key turns hot.** Its machine is slow until callers hold it, within 1 s.
-- **A referee is lost.** The other two replace it. An exception to FR4 and NFR4's 2%: losing a machine in the milliseconds of a planned seat move can silence every copy for up to 0.6 s.
+- **A referee is lost.** Another takes over. An exception to FR4 and NFR4's 2%: losing a machine or zone in a planned seat move's milliseconds can silence every copy for up to 0.6 s; NFR2 and NFR3 hold.
 
 Metrics that track:
 
@@ -290,11 +290,11 @@ Metrics that track:
 
 **Backups** copy the primary's drops and use times, and end lifetimes early, on their own clocks (FR2).
 
-**Pace.** 56 GB at 3 Gbit/s is 150 s out and 150 s back. With 60 s to restart, 405 machines take 40 hours.
+**Pace.** 56 GB at 3 Gbit/s takes 150 s each way. With 60 s to restart, 405 machines take 40 hours.
 
 **Limits.** Keys 250 bytes, values 1 MB, lifetimes 24 hours.
 
-**Reports** go out every 0.2 s, behind renewals.
+**Reports** go every 0.2 s, behind renewals, to any referee that answers.
 
 **Callers also** put their service's name before each key, send one read per key at a time, pass its `not_found` to one reader, retry with growing pauses, and store a short-lived "nothing there" when the origin has nothing. They delete keys that have several writers: overwrites can arrive out of order.
 

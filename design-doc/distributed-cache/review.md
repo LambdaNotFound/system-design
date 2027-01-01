@@ -174,3 +174,37 @@ Spot-checks:
 - 1,500 of 1,500 words; no dashes; no script errors | run | held
 
 Verdict: revise
+
+## Amendment A3 check 2
+
+12/31/26 · design.md
+
+Summary: The fix holds: origins stay protected when a zone is lost around a planned seat move.
+
+- The old referee now hands its successor its counts and any leadership, so the zone is dark for at most 2.5 s, or 2.8 s if failing.
+- Who may answer is unchanged, so no old value returns. One sentence could mislead.
+
+Closed: A3.1-1, resolved.
+
+Objections:
+
+- A3.2-1 | nit | The old referee "stops" on logging the map and its successor "starts" once it commits. Read literally, when the old one leads, nobody is left to commit it. | Say that both words mean answering renewals.
+
+Spot-checks:
+
+- Dark for 2.5 s, 2.8 s if failing | own timing model | held; over 3.4 s without the counts or the leadership
+- At most 1.84 times normal reads, 0.6 s of silence included | own sweep | held, 1.85
+- Raft has a leadership transfer | etcd's Raft README | held
+- Rows match; edits stay in the named sections | script, diff | held
+- 1,499 words, Appendix 300; no dashes; no script errors | run | held
+
+Residual risks:
+
+- Spreading a map takes over 1.2 s: a lost zone then passes twice normal reads (NFR2).
+- Round 3's risks on cross-zone delay and 1 MB values stand; the amendment settles its seat-move risk.
+
+Unaddressed:
+
+- A3.2-1
+
+Verdict: approve-with-risks
