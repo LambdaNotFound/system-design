@@ -60,3 +60,15 @@ Made by the staff engineer, on the user's delegation, during the design loop and
 | NFR5 | **Access.** We send no text to a person, and save no edit of theirs, later than 10 seconds after the access service reports that they may not have it or make it, or while the service hasn't confirmed for 5 minutes that its reports are complete, when edits wait on the device as if offline, and while it doesn't answer, nobody can create a document, or open one that device hasn't had open in the last hour, as an exception to FR1, FR3, FR4, FR5, NFR2, NFR3, EC2, EC4 and EC5 (assumed). |
 
 Why: only the access service can say what a newcomer may do, so while it doesn't answer, a first open or a new document has to wait, and the signed row promised both for the first 5 minutes. People who had the document open within the last hour come back on a signed role, checked against the reports since. The cost: new opens fail while the service is down.
+
+## Amendment 01/01/27, second
+
+Made by the staff engineer, on the user's delegation, during the design loop and before any approval; the user has not read it.
+
+**NFR5.** It now reads, in place of the first amendment's row:
+
+| ID | Requirement |
+| --- | --- |
+| NFR5 | **Access.** We send a person no text, and save no edit of theirs, later than 10 seconds after the access service says they may not have it or make it, nor while it hasn't confirmed for 5 minutes that its reports are complete, when edits wait as if offline and no document can be deleted or brought back, and while it doesn't answer, no document can be created, nor opened, deleted or brought back from a device that hasn't had it open in the last hour, as an exception to FR1, FR3, FR4, FR5, NFR2, NFR3, NFR4, EC2, EC4 and EC5 (assumed). |
+
+Why: only the access service knows who owns a document, and a record of owners kept by us could let a former owner delete one. So deleting and bringing back need its answer, or a role it vouched for within the hour, which NFR4 didn't say. The cost: during a silence, an owner who hasn't had the document open in the last hour has to wait to delete it.
