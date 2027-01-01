@@ -201,3 +201,27 @@ Residual risks, added to round 4's four:
 Unaddressed: none.
 
 Verdict: approve-with-risks
+
+## Editorial check 3
+
+12/31/26 · design: `design-doc/whatsapp/design.md`
+
+Summary: The missing line is now in the RFC's own text. A new box in the figure says that a restored app marks any message its backup held unsent, and that every later backup and restore keeps the mark, even once the message is sent. It also says what goes wrong otherwise: after a second restore, a delivered message can reach whoever holds Bob's number now. The rule itself is unchanged, and editorial check 2's residual risk is closed.
+
+Objections: none.
+
+Spot-checks:
+
+- The box says what D16 asks, and no rule changes | `loop.md`, D16; the fourth Amendment | held
+- Only the box, its arrow, one Evidence row and the `E2:` entry changed | commit diff | held
+- The new Evidence row | `twice.py` rerun on my copies, mark kept and mark dropped | held: silent in all three; dropped, it answers the new phone in the last
+- The arrow reaches the question that uses the mark, and no line crosses a box | figure drawn, looked at | held
+- Both scripts, 1,500 of 1,500 words | run | held, no errors or warnings
+
+Closed: editorial check 2's residual risk, resolved.
+
+Residual risks: round 4's four, unchanged, with their triggers there. None added.
+
+Unaddressed: none.
+
+Verdict: approve-with-risks
