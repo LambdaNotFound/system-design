@@ -99,3 +99,46 @@ Spot-checks:
 - The relay's takeover within 8 s | no measurement yet | unchecked
 
 Verdict: revise
+
+## Round 4
+
+01/01/27 · design-doc/google-docs/design.md
+
+Summary: Round 3's two objections are closed. Gateways ask each partition once for all its documents, and a read checks that a majority still follows instead of writing a row. An owner can undo a delete with the role its answer gave. Nothing blocks, and the simulations held again when I re-ran them. One wording gap remains, and risks that measurements or the access service's team must settle.
+
+Derivation (carried from round 3, unchanged):
+- One fenced writer per document commits to three zones, then confirms.
+- Permanent character and edit identities; snapshots with bounded tails; a separate path for readers.
+- A new home catches up on reports before serving.
+- While the access service is silent, only a role it vouched for within the hour admits anyone.
+- After 5 minutes unconfirmed, no save, send, delete or undelete.
+
+Objections:
+- R4-1 | nit | The API says `open` returns the state, with no condition, so a stranger asking about a deleted document learns that it was deleted. The Evidence table answers them `NO_ACCESS`. | That only someone who still has a level gets the state.
+
+Closed: R3-1 and R3-2, resolved. Earlier ones stay closed.
+
+Spot-checks:
+- Asks: 410,000/s, 2,000 a server, 62,000 documents/s | recomputed; `asks.cc`, re-run: 32 ns | held
+- A majority check writes nothing and is safe | etcd `raft.go`, `ReadOnlySafe` | held
+- 3,663 of 3,734 undos worked | `undo.py`, re-run | held
+- The 15 failed undos without a cause | `undo.py`, traced: while the press was delayed, another device reopened the document, and each answer truly said "open" | held
+- Deletes, roles, two levels | `deletes.py`, `link.py`, `role.py`, `link2.py`, re-run | held
+- Takeover, device rows | `takeover.py`, re-run | held
+- No run split; restores | `sim.py`, `restore.py`, `seen.py`, re-run | held
+- Servers, memory, relay, recovery and speed sums | recomputed | held
+- Requirement rows, as amended | the brief | held
+- RFC check, 1,500 words; six diagrams, looked at | both scripts | held
+- The relay's takeover within 8 s | no measurement yet | unchecked
+
+Residual risks:
+- A relay takeover over 8 s stops a sixteenth of documents | Task 5's drill.
+- Under 346,000 rows/s needs more servers | Task 2's load test.
+- The access service can't confirm by group, or give both levels | its team's answer, before Task 5.
+- Asks cost homes more than the lookup measured | Task 4's load test, which should include them.
+- Over 45% of sessions on recently edited documents takes zone recovery past 30 s | Open Question 2's sample.
+
+Unaddressed:
+- R4-1
+
+Verdict: approve-with-risks
