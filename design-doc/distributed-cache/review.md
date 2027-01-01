@@ -149,3 +149,28 @@ Spot-checks:
 Round 3's residual risks stand as written. Nothing is left unaddressed.
 
 Verdict: approve
+
+## Amendment A3 check 1
+
+12/31/26 · design.md
+
+Summary: The amendment is carried over, but its promise that origins stay protected fails when a zone is lost.
+
+- If that zone held the leading referee, the new referee starts only after an election, up to 1 s later.
+- It then counts its own 1.5 s of silence before the zone can go. The zone's keys stay dark for up to 3.5 s; the design's limit is 3 s.
+- Losing a machine then is fine, and no old value returns either way.
+
+Objections:
+
+- A3.1-1 | blocking | "NFR2 holds" fails for a zone lost in a planned seat move: election 1 s, the new referee's own 1.5 s count, map 1 s. Dark for 3.5 s, origins get 2.17 times normal reads. | A rule that keeps this dark time under 3 s, with its arithmetic in Evidence.
+
+Spot-checks:
+
+- Lost zone's dark time | Evidence: each referee counts for itself; 1 + 3.5/3 | failed (A3.1-1)
+- 0.6 s of silence; 1.07 times for a zone while it is dark; 1.6 for a machine | recomputed | held
+- NFR3 in the window | Evidence, `seat`; round 2's own search | held
+- Rows match the brief and its amendments | compared by script | held
+- Nothing else changed | diff with the snapshot | held
+- 1,500 of 1,500 words; no dashes; no script errors | run | held
+
+Verdict: revise
