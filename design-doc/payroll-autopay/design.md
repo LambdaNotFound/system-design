@@ -42,7 +42,7 @@ After a crash, the payroll team reruns it and risks paying twice, or stops and l
 | --- | --- |
 | EC1 | The timer and an admin start the same run, or a run skips schedules or never starts: each payment is created once, and within an hour of the planned start, and hourly until the cutoff, the payroll team and the engineer on call are told of every schedule that is owed a payment and has none (assumed). |
 | EC2 | The bank accepts a payment and its answer is lost, or the machine dies before recording it: the payment isn't made twice, and it shows as paid once the bank answers a repeat or has it on its daily list, which also turns a payment wrongly shown as refused or closed into a paid one, and the payroll team is told of every difference between that list and ours (assumed). |
-| EC3 | The bank or the tax service is down or slow, or the company's account is short of money: payments wait and go out once that is over, under a new key if they were refused for lack of money, and the payroll team is told as soon as a run won't make its cutoff, as an exception to FR2, NFR1 and NFR2 (assumed). |
+| EC3 | The bank, the tax service or the bank details system is down or slow, or the company's account is short of money: payments wait and go out once that is over, under a new key if they were refused for lack of money, and the payroll team is told as soon as a run won't make its cutoff, as an exception to FR2, NFR1 and NFR2 (assumed). |
 | EC4 | The bank refuses a payment for a reason other than EC3's, or the tax service refuses it, or the person has no bank details: it shows as refused with the reason, the payroll team is told, and nobody else's payment waits for it, as an exception to FR2 (assumed). |
 | EC5 | An admin changes or deactivates a schedule after its payment was created: the change, also one of its pay day, reaches that payment if it is recorded before the payment is marked for its first request to the bank, which locks its amounts and bank details, and otherwise only later ones, as an exception to FR2 (assumed). |
 
@@ -208,7 +208,7 @@ sequenceDiagram
 
 ### Gates
 
-One rate covers all outside calls: at most 100/s, halved when 10% time out or get "too many requests". Ten failures in a row shut a gate; each minute another payment tests it (EC3, Appendix). Only first tries count, so no stuck payment shuts or slows it.
+One rate covers all outside calls: at most 100/s, halved when 10% time out or get "too many requests". Ten failures in a row shut a gate; each minute another payment tests it (EC3, Appendix). Only first tries count, so no stuck payment shuts or slows it. One country's failures can shut a gate for all.
 
 ### Watcher
 
@@ -232,13 +232,13 @@ Each minute it alerts if a cutoff won't be met at the measured rate, or 100/s un
 
 **Chosen:** A `work` table in the same database.
 
-- **Kafka split by schedule, failing payments in a second queue (LLD2).** Pro: more throughput. Con: LLD1 still needs the `work` rows, plus a relay, and a wage added an hour before its cutoff can wait 2.8 h behind others (FR1).
+- **Kafka split by schedule, failing payments in a second queue (LLD2).** Pro: more throughput. Con: LLD1 still needs the `work` rows, plus a relay, and a wage added an hour before its cutoff can wait 2.8 h behind another country's run (FR1, FR2).
 
 ## Failure Modes and Observability
 
 Five failure modes matter:
 
-- **The bank, tax service or bank details system is down or slow.** Payments wait (EC3); a long bank details outage, not in EC3, is a known NFR2 miss.
+- **The bank, tax service or bank details system is down or slow.** Payments wait (EC3).
 - **The primary's zone dies.** Claims go on after promotion and 60 s (NFR4). If it only slows, the forecast alerts and on-call promotes a standby.
 - **A run or the check stops.** The check finds missing payments; its silence raises an alarm.
 - **The bank breaks LLD3.** A newer attempt already sent may pay as well; only the daily list shows it.
@@ -294,13 +294,14 @@ or period before first_period:          no run_at until someone corrects it
 | Bank | the same | every request | `SENT` payments under their old keys | an answer |
 | Money | refusals for lack of money; up to 200 already sent stay locked | new marks | payments refused for it, largest first | an acceptance |
 
-Once open, the rate restarts low and climbs. Tests take turns; after each round, or with none to take, one new payment joins. One country's failures can shut a gate for all.
+Once open, the rate restarts low and climbs. Tests take turns; after each round, or with none to take, one new payment joins.
 
 **Launch,** one country at a time, smallest first:
 
 ```text
 once the script's last run there settles:
-  it loses bank access; its payments are loaded as locked;
+  it loses bank access; its payments are loaded as locked,
+  and checked against the bank's list;
   first_period = the first it never touched
 go back only between periods
 ```
@@ -331,7 +332,8 @@ go back only between periods
 | The guard catches a wrong `next_day` only if `day` comes from `pay_day` | Same kind of simulation: of 366 payments created too early in their own period, 366 were held with `day` from `pay_day` and 0 with `day` copied from `next_day` | observed |
 | After a changed pay day, each period gets the day that FR2 gives it, and no period on its old day misses a cutoff it could meet | Calendar simulation in scratch, 01/01/27: 172,800 monthly changes, 40 pairs of old and new day, every hour of every third day, the current payment locked or not; no error. The round 0 rule, which must fail, gave a wrong day in 80,958 | observed |
 | A changed pay day may move `first_period` back until one of the schedule's payments is locked, and not after | FR2 counts a changed pay day from the current period if it can be met there, and EC5 lets a change reach only later payments once one is marked. Simulation in scratch, 01/01/27, a pay day changed 1 to 3 times at random hours, 100,000 schedules per case, monthly and two-weekly, made here or paid by the script before. This rule: no wage paid twice, missing or on a wrong day. Never moving it, or round 1's text: 5,300 monthly and 3,542 two-weekly schedules made here lacked a wage. Moving it freely: 6,358 and 41,935 schedules repeated a period that the script paid. It models months and two weeks, one payment locked at random after its run starts, and no missing row in the import | observed |
-| Loading the script's payments as locked keeps `first_period` where the launch put it, and the unique key refuses those periods too | follows from the row above and LLD1's key; a payment missing from the import loses both, so the import compares its count and sums with the script's last run | inferred |
+| Loading the script's payments as locked keeps `first_period` where the launch put it, and the unique key refuses those periods too | follows from the row above and LLD1's key; a payment missing from the import loses both, and the simulation assumed none were missing, so the import is checked against the bank's list, which names every accepted payment (LLD3; `loop.md` D6, B) | inferred |
+| The bank's list also covers the script's payments, and each can be matched to its schedule | none yet; LLD3 promises the list with the keys sent, and nothing says what the script sends. Ask the bank and read the script before the first country's launch | assumed |
 | A stuck payment can't shut a gate, nor keep it shut | Minute simulation in scratch, 01/01/27. Old rules, one payment that always fails: the gate shut in the idle night and the next run waited 7,920 minutes, until the hold; the reviewer's `gate.py` agrees. New rules: 1 or 15 such payments never shut it. After an outage of 1 h or 48 h the run waited 1 minute, and the 48 h marked 13 payments only as tests, or 66 when 10 were out as it shut | observed |
 | With S stuck payments out when a gate shuts, it opens within S + 1 tests of the service's return | the tests take turns, and a new payment joins after each round | inferred |
 | When S refused payments are out as the money gate shuts, about √(S² + 2T) are out after T tests, one a minute | Round k tests S + k payments and then adds one new one, so T tests fill the rounds from S to N when N² − S² ≈ 2T (`loop.md` D5, B). 30 hours, T = 1,800: S = 1 gives 60, S = 10 gives 61, S = 200 gives 209, so 59, 51 and 9 new. 48 hours, T = 2,880: S = 10 gives 76.6 and S = 200 gives 213.9, so 66 and 13 new, as in the simulation above, which had 10 and about 200 out. Stepped test by test, it gives the same to within one. It fails if the team closes the round's payments | observed |
@@ -360,13 +362,14 @@ go back only between periods
 | A standby is promoted within 2 minutes | none yet; Task 5's zone drill measures it. 2 min + 60 s leaves 2 of NFR4's 5 minutes | assumed |
 | A unique key on a partitioned table must include the partition key, so `period` is in both | PostgreSQL 16 docs, `ddl.sgml` lines 4222 to 4226 at commit 2caa85f, read 01/01/27 | observed |
 | With Kafka and a second queue, the `work` rows and a relay stay | LLD1 wants the payment and the record of its work in one transaction, and Kafka is another system, so that record is a row which a relay copies: the outbox in `concepts/message-queues.md`, Trade-offs and variants | inferred |
-| A wage added late can wait 2.8 h behind others in Kafka | a partition is read in order (`concepts/kafka.md`, What it is); 1,000,000 ÷ 100/s = 10,000 s (NFR1), while FR1 lets a wage be added up to 1 h before its cutoff. A separate topic for late wages would fix this one, not the row above | inferred |
+| A wage added late can wait 2.8 h behind another country's run in Kafka | a partition is read in order (`concepts/kafka.md`, What it is); 1,000,000 ÷ 100/s = 10,000 s (NFR1), while FR1 lets a wage be added up to 1 h before its cutoff. Its own country's run started 33 h before that cutoff and needs 2.8 to 13.9 h (NFR2), so it has normally finished. A separate topic for late wages would fix this one, not the row above | inferred |
 | A lookup that finds nothing may mean not yet | `scoping-interview.md`, 3.8; LLD3 names no lookup | inferred |
 | People settle every unclear payment without the key | `scoping-interview.md`, 3.8 and SO1 | observed |
 | Gate limits: ten failures, one test a minute, halved at 10%, a low restart that climbs, permits in small groups | none yet; tune against the bank's test system | assumed |
 | One rate is enough for the tax service, the bank details system and the bank | FR3 and the steps of Paying Once: a new payment calls each once, a repeat only the bank, so none gets more calls than permits | inferred |
 | The bank details system takes 100 reads a second | no row says so; ask its owners. If it takes fewer, the rate halves until it copes | assumed |
-| A long outage of the bank details system misses NFR2, and no row excuses it | NFR2's condition and EC3 name only the tax service and the bank. At 20/s a run of 1 million has 33 − 13.9 = 19 h to spare | inferred |
+| A long outage of the bank details system may make a run late, and EC3 excuses it | EC3 as amended 01/01/27 names that system, as an exception to FR2, NFR1 and NFR2. At 20/s a run of 1 million has 33 − 13.9 = 19 h to spare | inferred |
+| Paying from an older copy of the bank details isn't a way out of that outage | an old copy can send a wage to a closed or wrong account, and late is better (`requirement.md`, Amendment 01/01/27; `loop.md` D6, D) | inferred |
 | A slow primary isn't replaced by itself | the voters agree only on a primary that is gone; workers that time out claim again and repeat the same key, so it costs time, not money. A person promotes by the same steps, so the old one can't commit | inferred |
 | No row asks for the guard | kept as a last check on our own date bugs before money leaves, `loop.md` D2, 2 and D4, 2 | inferred |
 | Up to 200 payments are locked when the account is found empty, and the tests lock no more until each refused one has had its turn | 200 calls at once, from the row above on the 2 s answer | assumed |
@@ -379,6 +382,7 @@ go back only between periods
 - R1: answers round 1, D3's wording edits and D4. Overview (diagram brief); API (`PUT` changes only gross and pay day); Data model and storage (D3 H's line of reads; a one-time schedule's period; three voters decide a promotion); Paying Once (D4: every state change checked, `prepare` refuses only from `WAITING`, the guard moved there from `mark`, every earlier attempt checked, one rule for an acceptance, one arrow to `PAID`); Runs That Skip Nobody (missing calendar rows, a changed pay day, a wrong holiday); Gates (only first tries count, tests take turns, the rate halves at 10%); Watcher (D3 D); Failure Modes (D3's shortened bullet, LLD3 broken); Appendix (the guard with D3 F's `first_period`, gates table, search text); Estimates, Problem Statement, Alternatives Considered and Work Breakdown (shortened only); Evidence. It departs from D1 D, D2 1 and D3 C and G in one place: the money gate now shuts after ten refusals instead of one, and its test starts with the largest refused payment but then takes turns. No requirement broken. 1,499 words. changes confirmed: R1-1, R1-2, R1-3, R1-4, R1-5
 
 - R2: answers round 2, with D5 B's formula in Evidence. Runs That Skip Nobody (when a changed pay day moves `first_period`; the change that creates an old payment, shortened); Paying Once (`prepare` refuses only on an answer); Gates and Appendix (the tax gate also covers bank details, one rate for all outside calls); Failure Modes (bank details system, with a known NFR2 miss; a slow primary); Alternatives Considered (Kafka with its second queue); Data model and storage (LLD2 cited); Appendix (the guard's reason; the launch steps, moved from Task 5, now load the script's payments as locked). To pay for the words, moved without change of meaning: the calendar check to Watcher (now without "hourly"), the low restart to the Appendix. Cut: the sentence that a late schedule is paid within a minute (the pass says every minute, FR1), and the Appendix's line on a bank that accepts what it refused (Failure Modes and Evidence keep it). Shortened: Background, Overview, API, search text. No requirement broken; EC3 doesn't name the bank details system (brief correction). 1,499 words. changes confirmed: R2-1, R2-2
+- C5: wording edits from D6, and EC3 as amended 01/01/27, verbatim. Requirements (EC3); Failure Modes (the known NFR2 miss cut, since EC3 now names the bank details system); Alternatives Considered (Kafka's wait is behind another country's run, FR2 cited); Appendix (Launch: the loaded payments are checked against the bank's list); Evidence. Launch sits in the Appendix, which was at its own 300-word cap, so the words that D6 frees in the body couldn't pay for it: the sentence that one country's failures can shut a gate for all moved, unchanged, from the Appendix to Gates. D6's A asks for no new words: Pay days already says it. This replaces the known miss in R2-2's response. No requirement broken. 1,498 words, Appendix 297.
 
 ## Objection responses
 
