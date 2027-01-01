@@ -10,6 +10,7 @@ Decomposed: 01/01/27
 Reader test: 01/01/27
 Swept: 01/01/27
 Humanized: 01/01/27
+Final check: 01/01/27, capped after two runs
 
 The interview's answers come from a persona, a FAANG staff software engineer run as a subagent, at the user's request on 01/01/27: "用同样的 setup，用 subagents 设计 Google Docs" (with the same setup, use subagents to design Google Docs). The setup is that of 12/30/26: "The subagent of the staff engineer should make the design decisions". On sign-off the user said, on 12/30/26: "Let the subagents make sign them, so I can run these design hands free". So the persona also signs the requirement doc, on the user's authority; the user has not read it. `(guess)` marks an answer it gave from judgment, with no source behind it.
 
@@ -107,6 +108,14 @@ This environment's network blocks many hosts. The persona read [1] to [4] throug
 
 01/01/27, final check 1. A second fresh reader would build the right system. To the staff engineer, C17 to C24: how deleting relates to the access service, the minute still running in history, edits after day 30 and after a refused one, undo of what others also changed, what a restore removes, what a viewer's device may hold, places during a mass return, and exceptions missing from NFR3 and LLD5.
 
+01/01/27, final check 2. The last reader would build the right system too. Six points that could lose words, split copies or show text to the wrong person went to the staff engineer as C25 to C30, and six rows changed after it; no third reader ran. Settled without a row: each piece keeps its first author and a restore is listed as its own change; the text just before a merge is a version of its own; a lost connection of up to 5 minutes is not an offline stretch; the size cap lifts below 1 million characters.
+
+The staff engineer signed on 01/01/27, on the user's delegation, with three assumptions that matter most if wrong:
+
+1. 10% of open sessions type, 2 batches a second each: at three times that, 15 million batches a second and 53 PB of history a year in three copies.
+2. Documents edited in the last minute hold about 30% of sessions: if nearly all, a lost zone means 278,000 reconnects a second and NFR3's 30 seconds fails.
+3. People accept text up to 10 seconds old for a lone viewer: if not, the separate path for readers has to be designed again.
+
 ## Conflicts
 
 | # | Between | Clash | Options | Decision | Date |
@@ -135,6 +144,12 @@ This environment's network blocks many hosts. The persona read [1] to [4] throug
 | C22 | FR5, EC3 | what a viewer's app may be sent | the edit stream, or only the current text | only FR3's text | 01/01/27 |
 | C23 | FR3, EC4 | a place is kept a minute, a mass return takes five | longer in an outage, accept it, or 5 minutes always | 5 minutes after any lost connection, freed at once when closed | 01/01/27 |
 | C24 | NFR3, LLD5 | exceptions missing: EC2 and EC4, FR5 | name them | named; an old app types on for 30 days | 01/01/27 |
+| C25 | FR2 | later edits that rest on a refused one from another open copy | the same open copy, or the device | every later unsaved one on that device to the same document; refused edits don't count towards "Saved" | 01/01/27 |
+| C26 | NFR4, NFR3 | closing a deleted document while machines or a zone are down | an exception, or hold through failures | 10 seconds from our confirming it, through any failure; a delete needs no machine that holds the document | 01/01/27 |
+| C27 | EC3, FR5 | an editor turned viewer keeps history on the device | keep the device's copy, or only the current text | only the current text | 01/01/27 |
+| C28 | FR5, FR3 | a viewer's text, up to 10 seconds old, can hold words just deleted | say so, or drop "deleted text" | FR5 says never history | 01/01/27 |
+| C29 | NFR5, EC2 | no text goes out in a silence, a wrong copy must be replaced | name it | named | 01/01/27 |
+| C30 | FR4, NFR4, EC3 | a document deleted and brought back meanwhile; text typed on day 29 and back on day 31 | judge on arrival, or by when it was typed | on arrival: the first merges, the second is refused; the app warns and stops typing at day 30 | 01/01/27 |
 
 ## Humanizer
 

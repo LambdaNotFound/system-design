@@ -612,3 +612,55 @@ Answer: in the staff engineer's words, below. (01/01/27)
 > | LLD5 | After the edit format changes, an app still on the old one works as before for 30 days, and then, offline too, can read but not type until it is updated, while what it typed in those 30 days is still converted when it arrives within FR4's 30 days, as an exception to FR1, FR4 and FR5 (assumed). |
 >
 > **Signing.** With these rows pasted unchanged, I sign, as the persona on the user's delegation; the user has not read the doc. My three doubts stand: the typing rate, 30 seconds after a lost zone, and 10-second-old text for a lone viewer. If the last reader's findings change a row, show me that row before recording my signature on it.
+
+### Last points and sign-off, C25 to C30
+Question: Six findings of the last final check: how far a refusal reaches, deleting during a failure, what an editor turned viewer keeps, what a viewer is sent, an exception missing from NFR5, returning after day 30. Seven readings to confirm, and the signature.
+Asked: 01/01/27
+Answer: in the staff engineer's words, below. (01/01/27)
+
+> I read the doc whole again before answering.
+>
+> **C25** Take. Unrelated edits in a second tab on that device may leave the page too. I accept that: nothing is lost, and the rule needs no guess about which edit rests on which. Refused edits stop counting towards "Saved"; the panel shows them instead.
+>
+> **C26** Take: 10 seconds, through any failure. A delete asked for while the document's home is down is accepted, so it must not need that home. The 10 seconds run from our confirming it. If we can't store the delete, we don't confirm it, and the owner sees that it failed.
+>
+> **C27** Take.
+>
+> **C28** Take.
+>
+> **C29** Take.
+>
+> **C30** Both confirmed, and the app stops typing at day 30, after warning beforehand. How early it warns is the design's choice. What counts is when the device first reaches us again, so a silent access service at that moment doesn't make it late.
+>
+> **Confirmations**
+> - Undo of a shared deletion: confirmed.
+> - Every edit kept as saved: confirmed.
+> - "Just before" as its own version: confirmed.
+> - Authors: each piece keeps its first author. The restore or undo is listed as a change by whoever made it.
+> - LLD4's lock lifts below 1 million: confirmed.
+> - "From the first screen on" is for readers only: confirmed.
+> - Short lost connection: confirmed, up to the 5 minutes a place is kept. Longer than that is an offline stretch.
+>
+> **Left to the design:** no objection.
+>
+> | ID | Requirement |
+> | --- | --- |
+> | FR2 | A person sees "Saved" only when every edit they made so far, refused ones aside, is stored safely, and others see an edit only once it is; until then it stays on the device, lost only if the device's storage is, and a refused one is taken off the page, together with every later unsaved one on that device to the same document, and kept for copying, with the reason. |
+> | FR4 | A person can edit offline any document that device synced in the last 30 days, after which the app, having warned them, stops taking edits, and on return within those 30 days the edits merge without a question or a need for one of the 100 places, as one change dated when it merged and marked with when it was typed, with the text from just before kept in history, while edits that return later are refused. |
+> | FR5 | An editor can see the text as it was at the end of any past minute since the document was created, and named versions, with who changed each piece of it, and restore any as a new edit, until the owner deletes the document, and again if the owner brings it back, while a viewer is sent only FR3's text, never history. |
+>
+> | ID | Requirement |
+> | --- | --- |
+> | NFR4 | **Keeping and erasing.** Every saved edit is kept as long as its document, and a version once shown always shows the same text and authors, through every change of format; a document can be deleted even while it can't be edited, and is then closed to everyone within 10 seconds of our confirming it, through any failure, can be brought back by its owner for 14 days, and is erased everywhere we store it, backups included, within 30 (assumed). |
+> | NFR5 | **Access.** We send no text to a person, and save no edit of theirs, later than 10 seconds after the access service reports that they may not have it or make it, or while the service hasn't confirmed for 5 minutes that its reports are complete, when edits wait on the device as if offline, as an exception to FR1, FR3, FR4, FR5, NFR2, NFR3, EC2, EC4 and EC5 (assumed). |
+>
+> | ID | Edge case |
+> | --- | --- |
+> | EC3 | Someone loses access, or may only view, or the document is deleted, with edits unsaved: edits the server hasn't saved are refused and kept for copying, those it has saved stay, the app learns which is which when it next connects, and the rest of the document then leaves the device, except that someone who may still view it keeps the current text, without history, as an exception to FR4. |
+>
+> **Assumptions that matter most if wrong**
+> 1. **10% of open sessions typing, 2 batches a second each.** At three times that, the store must take 15 million batches a second, history costs 53 PB a year in three copies, and keeping every edit has to be reopened.
+> 2. **Documents edited in the last minute hold about 30% of sessions.** If it's nearer all of them, losing a zone means 278,000 reconnects a second instead of 83,000, and NFR3's 30 seconds fails.
+> 3. **People accept 10-second-old text for a lone viewer.** If not, viewers need live text, and the separation that protects editors from a crowd has to be designed again.
+>
+> **Signed**, as the staff engineer on the user's delegation, for the doc with these six rows pasted unchanged. The user has not read it.
