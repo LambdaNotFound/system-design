@@ -76,3 +76,52 @@ Spot-checks:
 - Rows, scripts, drawings | run, looked at | held
 
 Verdict: revise
+
+## Round 3
+
+01/01/27 · design-doc/fb-post-search/design.md
+
+Summary: Nothing is blocking, and round 2's five objections are resolved.
+Lists by likes are now read one bucket at a time. That bounds every read, and misses nothing in the rerun simulations or mine.
+Several machine rates are guesses, and Cassandra's has no margin while a backlog clears.
+Three nits are left, about what the text omits.
+
+Derivation, standing, unchanged:
+
+- Words and pairs are keys, each with two lists, in powers of two (FR5, NFR4).
+- Only bucket changes reach the index (FR2, EC3).
+- Answers check for deletes (EC4); results keep 10 minutes (EC5).
+- Long phrases check 10,000 candidates (EC1).
+- Confirmed data lives in two zones (NFR5).
+
+Objections:
+
+- R3-1 | nit | Cutting's load, up to five entries read for each one filed on machines with no write margin, is now only in Evidence. | Name it among Index Lists' cons.
+- R3-2 | nit | Estimates' machine line omits CockroachDB's 1,674, about a third of all machines. | Add the count.
+- R3-3 | nit | Background is one sentence; the spec asks for today's situation and who has the problem. | Say what people do today.
+
+Closed: R2-1 to R2-5, all resolved. Round 1's stay closed.
+
+Spot-checks:
+
+- 0 missed, 0 repeated, by likes, any order and highest first | `sim6f.py`, 60 seeds each, rerun | held
+- Four controls, miss counts as stated | same | held
+- Bucket reads miss nothing, given NFR3's minute for likes landing mid-read | own simulation; control misses 15,136 | held
+- At most 20,000 entries a query | derived; `sim7.py`, two sizes | held
+- Query fails past 100,000 markers | Cassandra source, pinned | held
+- Defaults miss the 10 s target | Kafka and CockroachDB source | held
+- Estimates, 1.04 s, 3.54 s | recomputed | held
+- 100 ms per 10,000 entries, 100,000 rows/s, 90% from Redis | guesses, marked so | unchecked
+- Rows, both scripts, 1,500 words, four drawings | run, looked at | held
+
+Residual risks:
+
+- A Cassandra machine writes under 100,000 rows/s while also serving searches and cuts: EC4's hour is missed. Trigger: Task 4.
+- A bucket's 20,000 entries take far over 200 ms: NFR5's 5 s is at risk. Trigger: Task 4.
+- Redis answers under 85% of peak searches: searches get `503`. Trigger: search logs.
+- A dead writer isn't replaced in 10 s: NFR3's minute has 5 s to spare. Trigger: Task 4.
+- Over 0.9% of searches check 10,000 texts with a zone lost: long phrases get `503`. Trigger: texts read.
+
+Unaddressed: R3-1, R3-2, R3-3.
+
+Verdict: approve-with-risks
