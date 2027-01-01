@@ -64,5 +64,5 @@ Questions met in interviews, which don't count toward the 32.
 | Question | Status | What it asks |
 |---|---|---|
 | URL shortener | covered by [url-shortener](url-shortener/) | the same URL always gets the same code, as in our FR3. It also lets links expire and filters harmful ones, which ours leaves out. [Cache invalidation](../concepts/cache-invalidation.md) works through taking a link down |
-| Payroll autopay | draft requirements in [payroll-autopay](payroll-autopay/), not signed | paying 1 million people within 5 hours, each exactly once, with tax by country |
+| Payroll autopay | [payroll-autopay](payroll-autopay/), design in progress | paying 1 million people within 5 hours, each exactly once, with tax by country |
 | Hotel booking | to do, known only by its title | the last room sold once, close to Ticketmaster; *System Design Interview*, vol. 2, has a chapter on it |
