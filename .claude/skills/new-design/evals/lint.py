@@ -4,7 +4,7 @@
 - the unit tests of scripts/check_rfc.py and scripts/check_diagrams.py pass, and the exemplar the
   investigator copies from passes check_rfc.py;
 - the subagent prompts of /new-design and /review-design name both scripts, and the role files read them;
-- every committed design-doc/<slug>/rfc.md has the shape the practice site's Design tab parses.
+- every committed design_docs/<slug>/rfc.md has the shape the practice site's Design tab parses.
   A break is a warning here, not an error: rfc.md is fixed only through its loop, so it must not
   block unrelated skill commits. The pre-commit hook blocks a staged rfc.md that breaks it.
   check_rfc.py's own warnings are rfc-spec rules the loop owns, and are not shown;
@@ -39,7 +39,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(scripts))
 import check_rfc  # noqa: E402
 
-for rfc in sorted(root.glob("design-doc/*/rfc.md")):
+for rfc in sorted(root.glob("design_docs/*/rfc.md")):
     errors, _, _ = check_rfc.check(rfc)
     warnings += [f"warn {rfc.relative_to(root)}: {e}; fix it through the loop" for e in errors]
 
@@ -48,8 +48,8 @@ if not exemplar:
     problems.append("rfc-exemplar.md: no RFC in a four-backtick fence")
 else:
     with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / "design.md").write_text(exemplar.group(1), encoding="utf-8")
-        problems += [f"rfc-exemplar.md: {e}" for e in check_rfc.check(Path(tmp) / "design.md")[0]]
+        (Path(tmp) / "rfc-draft.md").write_text(exemplar.group(1), encoding="utf-8")
+        problems += [f"rfc-exemplar.md: {e}" for e in check_rfc.check(Path(tmp) / "rfc-draft.md")[0]]
 
 spec = (skill / "rfc-spec.md").read_text(encoding="utf-8")
 for phrase in ["`# RFC: <Title>`", "**Status:**", "`| ID | Requirement |`", "`| ID | Edge case |`",

@@ -8,7 +8,7 @@ A concept can have a crate too: `/implement-design <slug>` builds it in `src/<sl
 
 ## Patterns
 
-Most interview problems combine two or three of these. The list and the problems are from Hello Interview's [patterns](https://www.hellointerview.com/learn/system-design/patterns) (read 12/31/26). [Problem breakdowns](../design-doc/problem-breakdowns.md) says which of the problems have a design here.
+Most interview problems combine two or three of these. The list and the problems are from Hello Interview's [patterns](https://www.hellointerview.com/learn/system-design/patterns) (read 12/31/26). [Problem breakdowns](../design_docs/problem_tracker.md) says which of the problems have a design here.
 
 | Pattern | The sign that a problem needs it | Notes | Problems that use it |
 |---|---|---|---|

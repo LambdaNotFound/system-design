@@ -6,7 +6,7 @@ A database type is a family of databases that share a data model: the shape they
 ## Why it matters
 Whatever the database can't do becomes application code. When Figma split its PostgreSQL tables across servers, it lost transactions between them, so one write could succeed while its partner failed, and the product code had to cope [1]. The choice is also slow to reverse: the first table took about nine months to split [1].
 
-Used in: [delivery-service](../design-doc/delivery-service/), [url-shortener v2](https://github.com/LambdaNotFound/system-design/blob/11c71137501525d8cb257c0ed65781e211e60a16/design-doc/url-shortener/rfc.md) (archived at tag `url-shortener-v2`)
+Used in: [delivery-service](../design_docs/delivery-service/), [url-shortener v2](https://github.com/LambdaNotFound/system-design/blob/11c71137501525d8cb257c0ed65781e211e60a16/design-doc/url-shortener/rfc.md) (archived at tag `url-shortener-v2`)
 
 ## How it works
 Three design choices separate the types.
@@ -91,9 +91,9 @@ The first five can hold an application's main copy of its data, though Redis and
 8. [CockroachDB FAQs](https://docs.cockroachlabs.com/docs/stable/frequently-asked-questions), Cockroach Labs, 2026. Read 12/28/26.
 9. [Overview](https://cassandra.apache.org/doc/latest/cassandra/architecture/overview.html), Apache Software Foundation, 2026. Read 12/28/26.
 10. [Guarantees](https://cassandra.apache.org/doc/latest/cassandra/architecture/guarantees.html), Apache Software Foundation, 2026. Read 12/28/26.
-11. [design-doc/delivery-service/rfc.md](../design-doc/delivery-service/rfc.md), this repository, 2026. Read 12/28/26.
+11. [design_docs/delivery-service/rfc.md](../design_docs/delivery-service/rfc.md), this repository, 2026. Read 12/28/26.
 12. [Amazon DynamoDB Transactions: How it works](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis.html), Amazon Web Services, 2026. Read 12/28/26.
-13. `design-doc/delivery-service/design.md` at the tag `delivery-service-v3`, this repository, 2026. Read 12/28/26.
+13. `design_docs/delivery-service/rfc-draft.md` at the tag `delivery-service-v3`, this repository, 2026. Read 12/28/26.
 14. [design-doc/url-shortener/rfc.md at tag `url-shortener-v2`](https://github.com/LambdaNotFound/system-design/blob/11c71137501525d8cb257c0ed65781e211e60a16/design-doc/url-shortener/rfc.md), this repository, 2026. Read 12/28/26.
 15. [DB-Engines Ranking](https://db-engines.com/en/ranking), Redgate Software, December 2026. Read 12/28/26.
 16. [Method of calculating the scores of the DB-Engines Ranking](https://db-engines.com/en/ranking_definition), Redgate Software, 2026. Read 12/28/26.

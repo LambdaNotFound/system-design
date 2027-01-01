@@ -2,7 +2,7 @@
 type: llm
 focus:
   source: file
-  path: design-doc/delivery-service/review.md
+  path: design_docs/delivery-service/review-ledger.md
 weight: 1
 ---
 

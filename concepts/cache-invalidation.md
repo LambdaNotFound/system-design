@@ -6,7 +6,7 @@ Cache invalidation is telling every copy of a value that the value has changed, 
 ## Why it matters
 A short link turns out to lead to a phishing page, and a moderator disables it. The database row changes in 5 ms. Copies of the redirect still sit in browsers, at a CDN and in Redis, and each goes on sending people to the page. Deleting the Redis key looks like the cure, and then the link comes back: a slow reader, which had fetched the row just before the change, stores it again. Nothing removes it until its lifetime ends, since a busy key is rarely evicted.
 
-Used in: no design yet. [url-shortener](../design-doc/url-shortener/) avoids the problem, since its links never change (FR4), and [youtube](../design-doc/youtube/) uses links that expire, because a purge can miss a site
+Used in: no design yet. [url-shortener](../design_docs/url-shortener/) avoids the problem, since its links never change (FR4), and [youtube](../design_docs/youtube/) uses links that expire, because a purge can miss a site
 
 ## How it works
 [Caching](caching.md) shows the basic race between a slow reader and a delete. Read copies of the database make it worse: a reader that starts after the change can still fetch the old row from a copy that is behind.

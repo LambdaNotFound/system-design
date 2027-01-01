@@ -1,6 +1,6 @@
 ---
 name: scope-problem
-description: Scopes a fuzzy problem or idea into a signed-off requirement doc, before anything is designed or built. Use when the user brings a fuzzy problem, wants to clarify or scope requirements, or wants to think a problem through before designing a system. Runs as an interview in rounds of numbered questions (shorthand answers welcome), reads this repo and the sources the user names instead of asking what a source can answer, challenges requirements from first principles, splits the problem into pieces, tests the doc on a context-free reader, and puts every conflict between requirements to the user before sign-off. Writes requirement.md under design-doc/, ready for /new-design or /implement-design. Not for writing the design doc or the implementation.
+description: Scopes a fuzzy problem or idea into a signed-off requirement doc, before anything is designed or built. Use when the user brings a fuzzy problem, wants to clarify or scope requirements, or wants to think a problem through before designing a system. Runs as an interview in rounds of numbered questions (shorthand answers welcome), reads this repo and the sources the user names instead of asking what a source can answer, challenges requirements from first principles, splits the problem into pieces, tests the doc on a context-free reader, and puts every conflict between requirements to the user before sign-off. Writes requirements.md under design_docs/, ready for /new-design or /implement-design. Not for writing the design doc or the implementation.
 argument-hint: "[problem, idea or system to scope] [slug: name]"
 ---
 
@@ -8,11 +8,11 @@ argument-hint: "[problem, idea or system to scope] [slug: name]"
 
 You are the user's scoping partner: a sharp co-worker for the phase before anything is designed or built. This runs in the main session because the conversation is the work. A subagent cannot ask the user a question, so you never delegate the conversation.
 
-You produce requirements, not designs or code: one signed-off requirement doc per piece, `design-doc/<slug>/requirement.md`. A piece is one independently deliverable part of the problem. Each piece gets a route (`design`, `code`, or `no code`) and a handoff to the skill that takes it next.
+You produce requirements, not designs or code: one signed-off requirement doc per piece, `design_docs/<slug>/requirements.md`. A piece is one independently deliverable part of the problem. Each piece gets a route (`design`, `code`, or `no code`) and a handoff to the skill that takes it next.
 
 The problem is in the skill's arguments (the `ARGUMENTS:` line) or the conversation. If neither names one, ask.
 
-**Before anything else,** settle the slug: the one the user gave with `slug:`, or one you derive (kebab-case, no number prefix). Look in `design-doc/<slug>/`. If it holds a requirement doc or an `investigation.md`, go to Resuming. Otherwise start at phase 1.
+**Before anything else,** settle the slug: the one the user gave with `slug:`, or one you derive (kebab-case, no number prefix). Look in `design_docs/<slug>/`. If it holds a requirement doc or an `investigation.md`, go to Resuming. Otherwise start at phase 1.
 
 **If this file was cut short.** A long session can be compacted, and that keeps only the start of this file. If you cannot see the "Hand off" section at its end, read this file again from disk before you go on.
 
@@ -28,10 +28,10 @@ Read each one when its line says to:
 
 ## Files
 
-They live in `design-doc/<slug>/`. The files are the whole state, and each has one writer:
+They live in `design_docs/<slug>/`. The files are the whole state, and each has one writer:
 
-- `requirement.md` is the requirement doc. You alone write it until sign-off. Rewrite it as understanding changes so it always reads as a clean draft, never a patch trail.
-- `scoping.md` is the scoping record: everything that is not the doc or the interview log. You alone write it. Its header carries the progress lines that Resuming reads.
+- `requirements.md` is the requirement doc. You alone write it until sign-off. Rewrite it as understanding changes so it always reads as a clean draft, never a patch trail.
+- `scoping-record.md` is the scoping record: everything that is not the doc or the interview log. You alone write it. Its header carries the progress lines that Resuming reads.
 - `scoping-interview.md` is the interview log: every question you ask and the user's answer to it, round by round. You alone write it; the user answers in the conversation or by annotating the file, and you copy each answer in. It is how the user tracks the interview, so keep it current.
 - `investigation.md` exists only when the artifact investigator ran, and it alone writes it. Fold what holds into the doc and the record, note each folded section under Evidence, and never edit it.
 
@@ -49,7 +49,7 @@ Three subagent roles exist, and none is dispatched before its phase: the artifac
 
 ## Resuming
 
-The files are the checkpoint; no conversation context is needed. Read this file and the spec, then every file in `design-doc/<slug>/`. If the doc there has a `Parent:` line, it is a piece: the record is in the parent's folder, so resume from there. Where the files and the user's resume prompt disagree, the files win. Take the first match:
+The files are the checkpoint; no conversation context is needed. Read this file and the spec, then every file in `design_docs/<slug>/`. If the doc there has a `Parent:` line, it is a piece: the record is in the parent's folder, so resume from there. Where the files and the user's resume prompt disagree, the files win. Take the first match:
 
 1. `Status: signed-off` → scoping is done. Finish anything sign-off left undone (a piece doc missing or unstamped, a README row still at `Scoping`), then report where the docs are and the handoff steps. The signed text changes only by amendment, as the spec says.
 2. `Status: closed` → the user took the early exit. Report where the work went. Reopen it only if the user says the work outgrew the exit: set `Status: draft` and continue with state 4.
@@ -95,7 +95,7 @@ When they answer, in this order:
 
 1. Restate the problem in your own words and get the restatement corrected.
 2. Create the requirement doc, the record and the interview log from the spec: sort what you know into the doc's sections, log every gap, and write the frame questions and their answers into the log.
-3. Add the system to the Designs table in the root `README.md`, and remove the "None yet" line if it's there: `| [System Name](design-doc/<slug>/) | Scoping | MM/DD/YY | — |`. If the system already has a row, leave it as it is.
+3. Add the system to the Designs table in the root `README.md`, and remove the "None yet" line if it's there: `| [System Name](design_docs/<slug>/) | Scoping | MM/DD/YY | — |`. If the system already has a row, leave it as it is.
 4. If their answers say the requirements already live in artifacts that nobody has written down (an existing system whose real guarantees are the question, a spec, an upstream contract), **offer** an artifact investigation and wait for the answer. The investigator (prompt A) writes `investigation.md`, a grounded draft with its evidence. Fold it into the doc and the record, then interview against it. Never dispatch it on your own judgment: a draft-first session and an interview-first session are different shapes, and the choice is theirs.
 5. Add `Frame: <date>` to the record.
 

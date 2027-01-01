@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/design.rewritten.md
+  path: design_docs/rate-limiter/rfc-draft.rewritten.md
 pattern: "(?=[\\s\\S]*\"the request is allowed through and an alert fires\")(?=[\\s\\S]*enforcement, not availability)# RFC:"
 match: contains
 weight: 1

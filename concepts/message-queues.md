@@ -6,7 +6,7 @@ A message queue stores work or news between the program that produces it and the
 ## Why it matters
 A user uploads a video, and encoding it takes 10 minutes. If the web server does it during the request, the browser times out, and a deploy in the ninth minute throws the work away. With a queue, the server stores one message, answers "processing", and any encoder picks the message up. If that encoder dies, another gets it. The same buffer hides danger. When work arrives faster than it's done, a queue doesn't fail, it only gets longer. Users wait for hours while every server reports that it's healthy.
 
-Used in: [job-scheduler](../design-doc/job-scheduler/) (queues as rows in the same transaction as the history), [yelp](../design-doc/yelp/) (an outbox table), [whatnot](../design-doc/whatnot/) (an in-memory queue per auction); [facebook-live-comments](../design-doc/facebook-live-comments/) and [youtube](../design-doc/youtube/) considered a broker and rejected it
+Used in: [job-scheduler](../design_docs/job-scheduler/) (queues as rows in the same transaction as the history), [yelp](../design_docs/yelp/) (an outbox table), [whatnot](../design_docs/whatnot/) (an in-memory queue per auction); [facebook-live-comments](../design_docs/facebook-live-comments/) and [youtube](../design_docs/youtube/) considered a broker and rejected it
 
 ## How it works
 1. The producer sends a message, and waits until the queue confirms that it's stored on several machines.

@@ -6,29 +6,29 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 
 | System | Status | Started | Code |
 |---|---|---|---|
-| [URL Shortener](design-doc/url-shortener/rfc.md) | Reviewed | 12/29/26 | — |
-| [Delivery Service](design-doc/delivery-service/rfc.md) | Reviewed | 12/07/26 | — |
-| [Yelp](design-doc/yelp/rfc.md) | Reviewed | 12/29/26 | — |
-| [Ticketmaster](design-doc/ticketmaster/rfc.md) | Reviewed | 12/29/26 | — |
-| [News Feed](design-doc/news-feed/rfc.md) | Reviewed | 12/29/26 | — |
-| [WhatsApp](design-doc/whatsapp/rfc.md) | Reviewed | 12/29/26 | — |
-| [Distributed Cache](design-doc/distributed-cache/rfc.md) | Reviewed | 12/29/26 | — |
-| [Rate Limiter](design-doc/rate-limiter/rfc.md) | Reviewed | 12/29/26 | — |
-| [Netflix](design-doc/netflix/rfc.md) | Reviewed | 12/30/26 | — |
-| [Uber](design-doc/uber/rfc.md) | Reviewed | 12/30/26 | — |
-| [ChatGPT](design-doc/chatgpt/rfc.md) | Reviewed | 12/30/26 | — |
-| [Whatnot](design-doc/whatnot/rfc.md) | Reviewed | 12/30/26 | — |
-| [YouTube](design-doc/youtube/rfc.md) | Reviewed | 12/30/26 | — |
-| [Job Scheduler](design-doc/job-scheduler/rfc.md) | Reviewed | 12/30/26 | — |
-| [Facebook Live Comments](design-doc/facebook-live-comments/rfc.md) | Reviewed | 12/31/26 | — |
-| [YouTube Top K](design-doc/youtube-top-k/rfc.md) | Reviewed | 12/31/26 | — |
-| [Google Docs](design-doc/google-docs/rfc.md) | Reviewed | 01/01/27 | — |
-| [Facebook Post Search](design-doc/fb-post-search/rfc.md) | Reviewed | 12/31/26 | — |
-| [Payroll Autopay](design-doc/payroll-autopay/rfc.md) | Reviewed | 12/31/26 | — |
+| [URL Shortener](design_docs/url-shortener/rfc.md) | Reviewed | 12/29/26 | — |
+| [Delivery Service](design_docs/delivery-service/rfc.md) | Reviewed | 12/07/26 | — |
+| [Yelp](design_docs/yelp/rfc.md) | Reviewed | 12/29/26 | — |
+| [Ticketmaster](design_docs/ticketmaster/rfc.md) | Reviewed | 12/29/26 | — |
+| [News Feed](design_docs/news-feed/rfc.md) | Reviewed | 12/29/26 | — |
+| [WhatsApp](design_docs/whatsapp/rfc.md) | Reviewed | 12/29/26 | — |
+| [Distributed Cache](design_docs/distributed-cache/rfc.md) | Reviewed | 12/29/26 | — |
+| [Rate Limiter](design_docs/rate-limiter/rfc.md) | Reviewed | 12/29/26 | — |
+| [Netflix](design_docs/netflix/rfc.md) | Reviewed | 12/30/26 | — |
+| [Uber](design_docs/uber/rfc.md) | Reviewed | 12/30/26 | — |
+| [ChatGPT](design_docs/chatgpt/rfc.md) | Reviewed | 12/30/26 | — |
+| [Whatnot](design_docs/whatnot/rfc.md) | Reviewed | 12/30/26 | — |
+| [YouTube](design_docs/youtube/rfc.md) | Reviewed | 12/30/26 | — |
+| [Job Scheduler](design_docs/job-scheduler/rfc.md) | Reviewed | 12/30/26 | — |
+| [Facebook Live Comments](design_docs/facebook-live-comments/rfc.md) | Reviewed | 12/31/26 | — |
+| [YouTube Top K](design_docs/youtube-top-k/rfc.md) | Reviewed | 12/31/26 | — |
+| [Google Docs](design_docs/google-docs/rfc.md) | Reviewed | 01/01/27 | — |
+| [Facebook Post Search](design_docs/fb-post-search/rfc.md) | Reviewed | 12/31/26 | — |
+| [Payroll Autopay](design_docs/payroll-autopay/rfc.md) | Reviewed | 12/31/26 | — |
 
 **Status:** Scoping → Scoped (requirements settled) → Drafting (the design loop is running) → Reviewed (the bar-raiser approved, or you accepted what it left open) → Implemented (core mechanism built and tested)
 
-The goal is a design for every Hello Interview problem: **[the list and what's left](design-doc/problem-breakdowns.md)**.
+The goal is a design for every Hello Interview problem: **[the list and what's left](design_docs/problem_tracker.md)**.
 
 Building blocks and theory live in **[concepts/](concepts/)**.
 
@@ -39,11 +39,11 @@ Building blocks and theory live in **[concepts/](concepts/)**.
 .githooks/        commit message hooks, a pre-commit lint for the skills, their sync to ~/.claude,
                   and a push of every commit to its branch's upstream
 concepts/         notes on building blocks and theory, linked from the designs
-design-doc/       one folder per system: requirement.md, design.md, review.md, rfc.md + diagrams/
+design_docs/      one folder per system: requirements.md, rfc-draft.md, review-ledger.md, rfc.md + diagrams/
 evals/            tests for the skills: fixtures and routing cases (see evals/README.md)
 scripts/          check-skills lints the skills; eval-skills runs their eval cases; sync-skills installs them
 src/              Rust workspace, one crate per system or concept
-trade-offs/       one note per design decision: the alternatives compared with numbers, and the
+trade_offs/       one note per design decision: the alternatives compared with numbers, and the
                   decision taken
 ```
 
@@ -62,7 +62,7 @@ trade-offs/       one note per design decision: the alternatives compared with n
 
 The skills have their own tests: `scripts/check-skills` lints them and `scripts/eval-skills` runs their eval cases. See [evals/](evals/).
 
-Diagrams are Mermaid inside the docs: sequence and flow diagrams where the flow is explained, and the architecture diagram, drawn after the design is approved, in the RFC's Overview. Excalidraw is for a drawing you ask for by hand. See [design-doc/](design-doc/).
+Diagrams are Mermaid inside the docs: sequence and flow diagrams where the flow is explained, and the architecture diagram, drawn after the design is approved, in the RFC's Overview. Excalidraw is for a drawing you ask for by hand. See [design_docs/](design_docs/).
 
 ## Setup (once per clone)
 

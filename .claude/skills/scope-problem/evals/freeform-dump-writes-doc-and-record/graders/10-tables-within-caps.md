@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/requirement.md
+  path: design_docs/rate-limiter/requirements.md
 pattern: "^\\| (?:N?FR|EC)6 \\|"
 flags: m
 match: not_contains

@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/scoping.md
+  path: design_docs/rate-limiter/scoping-record.md
 pattern: "^\\| rate-limiter \\|[^|\\n]*(LLD1|\\ball\\b)"
 flags: m
 match: contains

@@ -6,7 +6,7 @@ Redis is a server that keeps data structures in memory: strings, hashes, lists, 
 ## Why it matters
 A limit of 100 requests a minute for each user needs a count that every server can read and raise at once. In a relational database that is a row update on each request, with a commit of several milliseconds. In Redis, `INCR` takes microseconds of work and returns the new count, and two servers can't read the same old value, because nothing else runs in between. The same server will also lose its latest writes in some failures, after it has confirmed them. Designs go wrong when they use it for the first property and forget the second.
 
-Used in: [rate-limiter](../design-doc/rate-limiter/) (Valkey, 24 machines paired across zones). Considered and rejected, each time because a failover can forget confirmed writes: [ticketmaster](../design-doc/ticketmaster/), [uber](../design-doc/uber/), [chatgpt](../design-doc/chatgpt/), [distributed-cache](../design-doc/distributed-cache/)
+Used in: [rate-limiter](../design_docs/rate-limiter/) (Valkey, 24 machines paired across zones). Considered and rejected, each time because a failover can forget confirmed writes: [ticketmaster](../design_docs/ticketmaster/), [uber](../design_docs/uber/), [chatgpt](../design_docs/chatgpt/), [distributed-cache](../design_docs/distributed-cache/)
 
 ## How it works
 **One command at a time.** Commands run on a single thread, so each is atomic without locks. One server does about 180,000 small `SET`s a second in Redis's own benchmark, with a median of 0.14 ms [1]. The same thread explains the main trap: one slow command stops everyone. `KEYS *` over 10 million keys may block for seconds.
@@ -72,5 +72,5 @@ At ten times the traffic, adding primaries works as long as load is spread over 
 6. [Redis Pub/sub](https://redis.io/docs/latest/develop/pubsub/), Redis, undated. Read 12/31/26.
 7. [How to do distributed locking](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html), Martin Kleppmann, 2016. Read 12/31/26.
 8. [Scaling Slack's Job Queue](https://slack.engineering/scaling-slacks-job-queue/), Slack, 2017. Read 12/31/26.
-9. [Rate limiter RFC](../design-doc/rate-limiter/rfc.md), this repository. Read 12/31/26.
+9. [Rate limiter RFC](../design_docs/rate-limiter/rfc.md), this repository. Read 12/31/26.
 10. [Redis](https://www.hellointerview.com/learn/system-design/deep-dives/redis), Hello Interview, 2026. Read 12/31/26.

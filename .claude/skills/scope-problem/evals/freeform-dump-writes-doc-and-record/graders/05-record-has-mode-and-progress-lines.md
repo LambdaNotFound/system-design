@@ -2,7 +2,7 @@
 type: llm
 focus:
   source: file
-  path: design-doc/rate-limiter/scoping.md
+  path: design_docs/rate-limiter/scoping-record.md
 weight: 1
 ---
 

@@ -40,7 +40,7 @@ MAX_BULLETS, MAX_WORDS, MAX_CODE, MAX_ROWS, MAX_COLS = 6, 45, 14, 7, 4
 MAX_MERMAID, MAX_DIAGRAM_WORDS = 24, 20   # a diagram slide: its source, and the words beside it
 MAX_NODES = 12   # a flowchart's
 DEFAULT_SLIDES = 13   # 20 minutes, the default talk
-MARKER = "<!-- loop state below: not part of the RFC -->"   # in design.md; the RFC ends above it
+MARKER = "<!-- loop state below: not part of the RFC -->"   # in rfc-draft.md; the RFC ends above it
 # "Backup: x", "Backup 2: x" or a bare "Backup". "Backup nodes take over" is a claim, not a backup slide.
 BACKUP = re.compile(r"^(backup|appendix)(\s+(\w{1,2}|slides?))?\s*(:|$)", re.I)
 BACKUP_WORD = re.compile(r"^(backup|appendix)\b", re.I)

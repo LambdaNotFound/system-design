@@ -2,7 +2,7 @@
 type: llm
 focus:
   source: file
-  path: design-doc/rate-limiter/deck/deck.md
+  path: design_docs/rate-limiter/deck/deck.md
 weight: 1
 ---
 

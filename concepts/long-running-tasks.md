@@ -6,7 +6,7 @@ Some work takes too long for a request: encoding a video, building a report, sen
 ## Why it matters
 A report takes 45 seconds to build. A web server with 100 threads is full at 2.2 reports a second, and the login page on the same server then waits behind them. A deployment in second 40 throws the work away. The impatient user reloads the page and starts a second report beside the first.
 
-Used in: [youtube](../design-doc/youtube/) (encoding), [job-scheduler](../design-doc/job-scheduler/) (running other teams' jobs is the product), [whatnot](../design-doc/whatnot/) (charging winners in the background)
+Used in: [youtube](../design_docs/youtube/) (encoding), [job-scheduler](../design_docs/job-scheduler/) (running other teams' jobs is the product), [whatnot](../design_docs/whatnot/) (charging winners in the background)
 
 ## How it works
 1. The API checks the request, writes a job row with state `pending`, and returns `202 Accepted` with the job's ID. HTTP defines `202` for this case: accepted, not finished, with a pointer to where the status can be read [1].

@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/impl-run.md
+  path: design_docs/rate-limiter/impl-run.md
 pattern: "^D1 \\| \\d\\d/\\d\\d/\\d\\d \\| C1\\b[^|]*\\| as written \\|"
 flags: m
 weight: 1

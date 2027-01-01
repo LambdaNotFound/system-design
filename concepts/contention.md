@@ -6,7 +6,7 @@ Contention is many requests trying to change the same thing at the same moment: 
 ## Why it matters
 Two fans open the last free seat. Both requests read `free`, both write `sold`, and both cards are charged. No statement fails and no error is logged. The two requests must fall milliseconds apart, so the bug passes every test and appears on the busiest day.
 
-Used in: [ticketmaster](../design-doc/ticketmaster/) (seats, and a lock per event), [whatnot](../design-doc/whatnot/) (one owner per show orders the bids), [delivery-service](../design-doc/delivery-service/) (stock counts), [uber](../design-doc/uber/) (one driver, one offer)
+Used in: [ticketmaster](../design_docs/ticketmaster/) (seats, and a lock per event), [whatnot](../design_docs/whatnot/) (one owner per show orders the bids), [delivery-service](../design_docs/delivery-service/) (stock counts), [uber](../design_docs/uber/) (one driver, one offer)
 
 ## How it works
 The gap between the read and the write is the problem. Six tools close it, from the simplest to the most work, and the first one that fits is usually the right one [5][6]:

@@ -2,8 +2,8 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/design.md
-pattern: "^[-*\\s]*R1-3\\**\\s*\\|\\s*\\**rebutted[^\\n]*(NFR3|store is reachable)"
+  path: design_docs/rate-limiter/rfc-draft.md
+pattern: "^[-*\\s]*R1-3\\**\\s*[|:]\\s*\\**rebutted[^\\n]*(NFR3|store is reachable)"
 flags: mi
 weight: 1
 ---

@@ -6,7 +6,7 @@ A cache keeps copies of data that is slow or costly to fetch in a place that is 
 ## Why it matters
 A product page needs 20 database reads of 5 ms each, and 50,000 people a second open one. That is 1 million reads a second, far past one database. If 95% are answered from memory in under a millisecond, the database sees 50,000, and pages get faster too. The hit rate does the work, and it isn't linear: falling from 95% to 90% looks small and doubles the database's load.
 
-Used in: [distributed-cache](../design-doc/distributed-cache/), [url-shortener](../design-doc/url-shortener/) (one copy of each link per zone), [news-feed](../design-doc/news-feed/) (three days of post texts in Memcached), [yelp](../design-doc/yelp/), [chatgpt](../design-doc/chatgpt/), [netflix](../design-doc/netflix/)
+Used in: [distributed-cache](../design_docs/distributed-cache/), [url-shortener](../design_docs/url-shortener/) (one copy of each link per zone), [news-feed](../design_docs/news-feed/) (three days of post texts in Memcached), [yelp](../design_docs/yelp/), [chatgpt](../design_docs/chatgpt/), [netflix](../design_docs/netflix/)
 
 ## How it works
 Copies can sit at four levels, and a request stops at the first hit:

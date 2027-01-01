@@ -6,7 +6,7 @@ Real-time updates are the ways a server gets new data to a client soon after it 
 ## Why it matters
 Asking often enough to look live is mostly wasted work. In the whatnot design, 3 million people watch auctions and a new price must reach them within 500 ms. Polling every 300 ms would take 10 million requests a second, and most answers would say that nothing changed [1]. Polling every 10 seconds cuts that to 300,000 and shows stale prices. An open connection costs memory while nothing happens, and sends only when there is news.
 
-Used in: [whatnot](../design-doc/whatnot/), [facebook-live-comments](../design-doc/facebook-live-comments/), [chatgpt](../design-doc/chatgpt/), [whatsapp](../design-doc/whatsapp/), [google-docs](../design-doc/google-docs/), [uber](../design-doc/uber/), [ticketmaster](../design-doc/ticketmaster/) (polling)
+Used in: [whatnot](../design_docs/whatnot/), [facebook-live-comments](../design_docs/facebook-live-comments/), [chatgpt](../design_docs/chatgpt/), [whatsapp](../design_docs/whatsapp/), [google-docs](../design_docs/google-docs/), [uber](../design_docs/uber/), [ticketmaster](../design_docs/ticketmaster/) (polling)
 
 ## How it works
 Four mechanisms carry an update; [14] compares all but SSE for a chat system:
@@ -81,7 +81,7 @@ At ten times the viewers, the sending dominates. A topic with 1 million viewers 
 <!-- yours -->
 
 ## Sources
-1. [Whatnot RFC](../design-doc/whatnot/rfc.md), this repository. Read 12/31/26.
+1. [Whatnot RFC](../design_docs/whatnot/rfc.md), this repository. Read 12/31/26.
 2. [RFC 6202: Known Issues and Best Practices for the Use of Long Polling and Streaming in Bidirectional HTTP](https://www.rfc-editor.org/rfc/rfc6202), IETF, 2011. Read 12/31/26.
 3. [HTML Standard: Server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html), WHATWG, living standard. Read 12/31/26.
 4. [RFC 6455: The WebSocket Protocol](https://www.rfc-editor.org/rfc/rfc6455), IETF, 2011. Read 12/31/26.

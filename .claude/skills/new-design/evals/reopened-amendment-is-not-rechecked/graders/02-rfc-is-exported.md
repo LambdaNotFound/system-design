@@ -2,7 +2,7 @@
 type: llm
 focus:
   source: file
-  path: design-doc/rate-limiter/rfc.md
+  path: design_docs/rate-limiter/rfc.md
 weight: 1
 ---
 

@@ -25,7 +25,7 @@ Files that go with this skill. If one is missing, stop and tell the user where i
 
 ## Files
 
-`<dir>` is the folder beside the brief: `design-doc/<slug>/` for a system or a piece, `concepts/<slug>/` for a concept. Each file has one writer:
+`<dir>` is the folder beside the brief: `design_docs/<slug>/` for a system or a piece, `concepts/<slug>/` for a concept. Each file has one writer:
 
 | File | Writer | Holds |
 | --- | --- | --- |
@@ -68,11 +68,11 @@ After every pass, confirm it wrote its file: `impl.md` has the new plan or log e
 ## Before the map
 
 1. **Slug.** The one given, else a short kebab-case slug, with no number prefix.
-2. **Resume?** If `design-doc/<slug>/impl-run.md` or `concepts/<slug>/impl-run.md` exists, go to Resuming. The files outrank the arguments.
-3. **The brief.** Read `design-doc/<slug>/requirement.md` if it exists, and go by its header lines:
+2. **Resume?** If `design_docs/<slug>/impl-run.md` or `concepts/<slug>/impl-run.md` exists, go to Resuming. The files outrank the arguments.
+3. **The brief.** Read `design_docs/<slug>/requirements.md` if it exists, and go by its header lines:
    - `Route: design`: the brief is `rfc.md` with the requirement doc. If `rfc.md` doesn't exist, the design loop hasn't closed: point the user to `/new-design <slug>` and stop.
    - `Route: code`: the brief is the requirement doc alone. That holds for a signed-off doc and for the three-line doc of a `Status: closed` early exit.
-   - `Route: decomposed`: the code belongs to the pieces. List the piece slugs the Decomposition table in `scoping.md` routes to `design` or `code`, and ask which one to build.
+   - `Route: decomposed`: the code belongs to the pieces. List the piece slugs the Decomposition table in `scoping-record.md` routes to `design` or `code`, and ask which one to build.
    - `Route: no code`: there is nothing to build. Point the user to the piece's handoff.
    - `Status: draft`, whatever the route: scoping is unfinished. Offer `/scope-problem <slug>`, and run on the draft only at the user's explicit word.
 
@@ -126,7 +126,7 @@ A brief correction is answered with its `C<n>` as what the line answers, and one
 
 An `## Amendment ... (after approval)` section that `impl.md`'s `Covers:` line doesn't count reopens a closed crate as round `A<n>`, the doc's n-th `## Amendment` section; the oldest goes first. The spec's An amendment round defines its labels, stages and checks.
 
-1. **The design comes first.** With an RFC in the brief, `review.md`'s last `## Amendment A<n> check` must read `approve` or `approve-with-risks`. Otherwise point the user to `/new-design <slug>` and stop.
+1. **The design comes first.** With an RFC in the brief, `review-ledger.md`'s last `## Amendment A<n> check` must read `approve` or `approve-with-risks`. Otherwise point the user to `/new-design <slug>` and stop.
 2. **Say what runs:** the map for A<n>, the plan gate, both stages at 2 rounds each, up to 9 deep subagent runs. Ask the commit question. `git status --porcelain -- src/` must print nothing, or show the user and stop.
 3. **Reopen.** Append `Reopened: <date>, A<n>` to `impl-run.md` and run the loop from step 1, with `Round: A<n>` in every dispatch. Its `Plan approved:` line follows the `Reopened:` line, and Close writes `Closed: <date>, <verdict>, A<n>`.
 

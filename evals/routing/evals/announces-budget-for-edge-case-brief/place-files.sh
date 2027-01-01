@@ -2,7 +2,7 @@
 # Fixture stage for this case (see evals/fixtures/place.sh), then an Edge Cases section in the brief.
 set -eu
 "$(dirname "$0")/../../../../evals/fixtures/place.sh" scoped
-python3 - design-doc/rate-limiter/requirement.md <<'PY'
+python3 - design_docs/rate-limiter/requirements.md <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p).read()

@@ -6,7 +6,7 @@ Apache Kafka is a cluster of servers that stores streams of messages as append-o
 ## Why it matters
 Clicks on a site feed the ad bill, the fraud check, the dashboards and the recommendations. If the web server calls all four, it's as slow as the slowest and as reliable as the product of all four, and a fifth reader means a new release. With Kafka the server appends one message. Each reader follows the log on its own, and one that was down for an hour continues where it stopped. A new one can start from last week. The price is a system that thinks in partitions: their number and their key decide how far it scales, and what stays in order.
 
-Used in: [youtube-top-k](../design-doc/youtube-top-k/) (views and events). Considered and rejected: [job-scheduler](../design-doc/job-scheduler/), [facebook-live-comments](../design-doc/facebook-live-comments/), [whatnot](../design-doc/whatnot/), [whatsapp](../design-doc/whatsapp/) (a log discards by age, and a chat must discard by confirmation)
+Used in: [youtube-top-k](../design_docs/youtube-top-k/) (views and events). Considered and rejected: [job-scheduler](../design_docs/job-scheduler/), [facebook-live-comments](../design_docs/facebook-live-comments/), [whatnot](../design_docs/whatnot/), [whatsapp](../design_docs/whatsapp/) (a log discards by age, and a chat must discard by confirmation)
 
 ## How it works
 1. A producer sends a message with a key. The hash of the key picks the partition, so all messages with one key stay in order.
@@ -74,6 +74,6 @@ At ten times the load, add brokers and move partitions. Adding partitions is eas
 7. [Kafka log compaction](https://docs.confluent.io/kafka/design/log_compaction.html), Confluent, undated. Read 12/31/26.
 8. [Kafka: a Distributed Messaging System for Log Processing](https://notes.stephenholiday.com/Kafka.pdf), Kreps, Narkhede and Rao, LinkedIn, 2011. Read 12/31/26.
 9. [KRaft: Apache Kafka Without ZooKeeper](https://developer.confluent.io/learn/kraft/), Confluent, undated. Read 12/31/26.
-10. [YouTube top-k RFC](../design-doc/youtube-top-k/rfc.md), this repository. Read 12/31/26.
+10. [YouTube top-k RFC](../design_docs/youtube-top-k/rfc.md), this repository. Read 12/31/26.
 11. [KafkaConsumer](https://kafka.apache.org/41/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html), section "Multi-threaded Processing", Apache Kafka, undated. Read 12/31/26.
 12. [Parallel Consumer](https://github.com/confluentinc/parallel-consumer), Confluent, undated, the README. Read 12/31/26.

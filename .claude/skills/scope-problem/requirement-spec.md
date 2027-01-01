@@ -8,7 +8,7 @@
 - Scoping record: its template, progress lines and sections
 - Interview log: its template and how each question is written
 
-The requirement doc, `design-doc/<slug>/requirement.md`, is what downstream work builds on. `/scope-problem` writes it, and `/new-design`, `/review-design` and `/implement-design` read it where it is. A signed-off doc that meets this spec can be treated as the user's own words. It is a quality bar, not a gate: a skill handed a draft, an informal doc, or no doc at all should still run, say so, and name the gaps rather than guess past them.
+The requirement doc, `design_docs/<slug>/requirements.md`, is what downstream work builds on. `/scope-problem` writes it, and `/new-design`, `/review-design` and `/implement-design` read it where it is. A signed-off doc that meets this spec can be treated as the user's own words. It is a quality bar, not a gate: a skill handed a draft, an informal doc, or no doc at all should still run, say so, and name the gaps rather than guess past them.
 
 Dates are `MM/DD/YY`.
 
@@ -20,7 +20,7 @@ Dates are `MM/DD/YY`.
 Status: draft
 Slug: <slug>
 Route: undecided
-Scoping record: design-doc/<slug>/scoping.md
+Scoping record: design_docs/<slug>/scoping-record.md
 
 ## Problem Statement
 ## Functional Requirements
@@ -33,7 +33,7 @@ Header lines are plain `Key: value` text with no bold, so a resume can match the
 
 - `Status:` reads `draft` while scoping moves, `signed-off <MM/DD/YY>` once the user approves, or `closed, routed to <next step> without full scoping` on the early exit. A downstream skill should not start on a draft; handed one, it runs anyway and says so.
 - `Route:` is `design`, `code`, `no code`, or `decomposed` for a parent whose pieces carry their own routes. It reads `undecided` until decomposition, or until the early exit sets it.
-- A piece doc, `design-doc/<slug>-<piece>/requirement.md`, has the piece slug on its `Slug:` line and adds `Parent: <parent slug>` and `Depends on: <piece slugs and external blockers, or none>`. Its `Scoping record:` points at the parent's record.
+- A piece doc, `design_docs/<slug>-<piece>/requirements.md`, has the piece slug on its `Slug:` line and adds `Parent: <parent slug>` and `Depends on: <piece slugs and external blockers, or none>`. Its `Scoping record:` points at the parent's record.
 - Until sign-off, `/scope-problem` alone writes the doc. After sign-off the signed text is never edited. The doc changes only through dated `## Amendment` sections appended below it, on the user's explicit instruction, by whichever skill the user is working in.
 
 ## Sections
@@ -63,7 +63,7 @@ Header lines are plain `Key: value` text with no bold, so a resume can match the
 
 ## Scoping record
 
-`scoping.md`, beside the requirement doc, holds scoping's working state. `/scope-problem` alone writes it. Downstream skills may read it for context and open questions; nothing in it binds them. Requirements bind only from the doc.
+`scoping-record.md`, beside the requirement doc, holds scoping's working state. `/scope-problem` alone writes it. Downstream skills may read it for context and open questions; nothing in it binds them. Requirements bind only from the doc.
 
 Create it from this template. Keep the section headings and the table columns exactly as they are here.
 
@@ -157,7 +157,7 @@ Create it from this template:
 ```markdown
 # Scoping interview: <title>
 
-Scoping record: design-doc/<slug>/scoping.md
+Scoping record: design_docs/<slug>/scoping-record.md
 
 ## Frame
 

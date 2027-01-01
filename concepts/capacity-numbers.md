@@ -6,7 +6,7 @@ Capacity numbers are the rough limits and delays of today's servers, databases, 
 ## Why it matters
 A design for local business reviews opens with 64 database shards. The data is 10 million businesses at 1 KB, 10 GB, and perhaps 100 GB with the reviews. That fits in the memory of one ordinary server. The shards then cost months of work on cross-shard queries, and serve no purpose. Hello Interview calls premature sharding the most common mistake it sees [1]. The opposite error is rarer and worse: a plan for one database that turns out to need 300,000 writes a second.
 
-Used in: the sizing section of every design in this repository, for example [url-shortener](../design-doc/url-shortener/), [youtube](../design-doc/youtube/) and [yelp](../design-doc/yelp/), which fits all its reviews on one SSD
+Used in: the sizing section of every design in this repository, for example [url-shortener](../design_docs/url-shortener/), [youtube](../design_docs/youtube/) and [yelp](../design_docs/yelp/), which fits all its reviews on one SSD
 
 ## How it works
 **Delays**, for one small operation [1][2]:

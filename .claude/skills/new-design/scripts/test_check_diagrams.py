@@ -17,8 +17,8 @@ FLOW = "```mermaid\nflowchart LR\n  A[Client] --> B[(Store)]\n```\n"
 
 def run(text, **env):
     d = Path(tempfile.mkdtemp())
-    (d / "design.md").write_text(text, encoding="utf-8")
-    done = subprocess.run([sys.executable, "-B", str(HERE / "check_diagrams.py"), str(d / "design.md"), "--out", str(d / "out")],
+    (d / "rfc-draft.md").write_text(text, encoding="utf-8")
+    done = subprocess.run([sys.executable, "-B", str(HERE / "check_diagrams.py"), str(d / "rfc-draft.md"), "--out", str(d / "out")],
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, env={**os.environ, **env})
     return done.returncode, done.stdout, d / "out"
 

@@ -6,7 +6,7 @@ A content delivery network (CDN) is a fleet of caching servers in many cities, c
 ## Why it matters
 Distance costs time that no faster server can buy back. New York and London are about 5,600 km apart, and light in fiber needs at least 56 ms for the round trip [1]. A new encrypted connection takes two or three round trips before the first byte. An image served from across an ocean therefore starts after 200 ms or more, and from a site 20 km away after about 10. Volume matters as much: a video watched by 1 million people at 5 Mbps is 5 Tbps, which no single data center should send.
 
-Used in: [netflix](../design-doc/netflix/) (its own servers inside internet providers), [youtube](../design-doc/youtube/), [ticketmaster](../design-doc/ticketmaster/) (static pages), [url-shortener](../design-doc/url-shortener/) (considered and rejected: open servers still answer the misses, for $300,000 a month in fees)
+Used in: [netflix](../design_docs/netflix/) (its own servers inside internet providers), [youtube](../design_docs/youtube/), [ticketmaster](../design_docs/ticketmaster/) (static pages), [url-shortener](../design_docs/url-shortener/) (considered and rejected: open servers still answer the misses, for $300,000 a month in fees)
 
 ## How it works
 1. **Getting to a near site.** DNS returns the address of a close site, or all sites announce the same address and internet routing picks the closest (anycast).
@@ -63,4 +63,4 @@ At ten times the traffic, a CDN is the easiest part to grow: popular objects hit
 4. [RFC 5861: HTTP Cache-Control Extensions for Stale Content](https://www.rfc-editor.org/rfc/rfc5861), IETF, 2010. Read 12/31/26.
 5. [Default cache behavior](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/), Cloudflare, undated. Read 12/31/26.
 6. [Use Amazon CloudFront Origin Shield](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/origin-shield.html), Amazon Web Services, undated. Read 12/31/26.
-7. [Netflix RFC](../design-doc/netflix/rfc.md), this repository. Read 12/31/26.
+7. [Netflix RFC](../design_docs/netflix/rfc.md), this repository. Read 12/31/26.

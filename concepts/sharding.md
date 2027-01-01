@@ -8,7 +8,7 @@ Read load has easier cures: indexes, a cache, replicas. Writes and storage don't
 
 Sharding too early is the commoner mistake. A single well-run PostgreSQL machine holds tens of terabytes and takes over 10,000 simple writes a second [2], which covers most products ([capacity numbers](capacity-numbers.md)).
 
-Used in: [whatsapp](../design-doc/whatsapp/) (80,000 partitions, one scheme for chats and another for people), [chatgpt](../design-doc/chatgpt/) (256 shards of people), [distributed-cache](../design-doc/distributed-cache/), [facebook-live-comments](../design-doc/facebook-live-comments/), [yelp](../design-doc/yelp/) (rejected: 2.3 TB fits one machine)
+Used in: [whatsapp](../design_docs/whatsapp/) (80,000 partitions, one scheme for chats and another for people), [chatgpt](../design_docs/chatgpt/) (256 shards of people), [distributed-cache](../design_docs/distributed-cache/), [facebook-live-comments](../design_docs/facebook-live-comments/), [yelp](../design_docs/yelp/) (rejected: 2.3 TB fits one machine)
 
 ## How it works
 Two decisions carry the design: which column splits the rows, and what rule maps its values to machines [2][7].

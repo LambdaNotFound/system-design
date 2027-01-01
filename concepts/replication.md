@@ -6,7 +6,7 @@ Replication keeps copies of the same data on several machines and passes every c
 ## Why it matters
 A database on one machine is as available as that machine and its disk. With a copy elsewhere, a failure becomes a switch to the copy. The switch is where the trouble hides. In October 2018 a 43-second network cut between GitHub's east and west coast data centers made its failover tool promote copies on the west coast. The east coast still held a few seconds of writes that had never been copied, and the west went on to take nearly 40 minutes of new ones. Neither side was complete, and repairing that took 24 hours of degraded service [1].
 
-Used in: [google-docs](../design-doc/google-docs/) and [whatsapp](../design-doc/whatsapp/) (a Raft group per partition, one copy in each zone), [distributed-cache](../design-doc/distributed-cache/) (primary and backup), [ticketmaster](../design-doc/ticketmaster/), [delivery-service](../design-doc/delivery-service/), [uber](../design-doc/uber/), [netflix](../design-doc/netflix/) (across regions)
+Used in: [google-docs](../design_docs/google-docs/) and [whatsapp](../design_docs/whatsapp/) (a Raft group per partition, one copy in each zone), [distributed-cache](../design_docs/distributed-cache/) (primary and backup), [ticketmaster](../design_docs/ticketmaster/), [delivery-service](../design_docs/delivery-service/), [uber](../design_docs/uber/), [netflix](../design_docs/netflix/) (across regions)
 
 ## How it works
 Two questions define any scheme: who may accept a write, and how many copies must have it before the client hears "saved" [5].

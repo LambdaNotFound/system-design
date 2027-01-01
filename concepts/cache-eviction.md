@@ -6,7 +6,7 @@ Eviction is how a full cache chooses what to throw out to make room. A good poli
 ## Why it matters
 Memory is the costly part of a cache, and a better policy does the work of more memory. The worst case is a scan. A nightly job reads millions of rows once, each one enters the cache as "just used", and the items that users really want are pushed out. In the simulation below, a scan half as long as the catalog raises the miss rate from 40% to 50% for the next 20,000 requests, and every extra miss lands on the database.
 
-Used in: [distributed-cache](../design-doc/distributed-cache/) (drops the oldest of a few samples), [url-shortener](../design-doc/url-shortener/), [netflix](../design-doc/netflix/) (popularity decides which titles an edge server keeps)
+Used in: [distributed-cache](../design_docs/distributed-cache/) (drops the oldest of a few samples), [url-shortener](../design_docs/url-shortener/), [netflix](../design_docs/netflix/) (popularity decides which titles an edge server keeps)
 
 ## How it works
 Most policies combine two signals: **recency** (used lately) and **frequency** (used often).

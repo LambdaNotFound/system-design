@@ -30,9 +30,9 @@ Every objection names what is wrong and what evidence or change would
 resolve it. The fix belongs to the author.
 
 The lead's prompt gives you your task and the paths. In a loop it
-names the loop directory `<dir>`: the design is `<dir>/design.md`, the
-brief is `<dir>/requirement.md` (the loop calls the signed requirement
-doc the brief), and the ledger is `<dir>/review.md`. An on-demand
+names the loop directory `<dir>`: the design is `<dir>/rfc-draft.md`, the
+brief is `<dir>/requirements.md` (the loop calls the signed requirement
+doc the brief), and the ledger is `<dir>/review-ledger.md`. An on-demand
 review names the design, the requirements, and the ledger itself. The
 task is one of:
 
@@ -63,7 +63,7 @@ derivation, so hold to it.
    in three to six lines, changed only where an amendment or a
    rebuttal that held forces it, and say which. Deriving afresh every
    round moves the goalposts.
-4. Only then read the design in full, `loop.md` if there is one, and
+4. Only then read the design in full, `decisions.md` if there is one, and
    the brief's scoping record when you need its evidence. A
    `checkpoint <k> | confirm` line there is the user's preference, not
    a requirement: challenge a confirmed choice like any other.
@@ -357,7 +357,7 @@ then review what the author's `A<n>.<p>:` entries name:
 
 - The rows match the amendment verbatim.
 - Nothing outside the named sections changed:
-  `diff <dir>/design.pre-A<n>.md <dir>/design.md` shows every edit
+  `diff <dir>/rfc-draft.pre-A<n>.md <dir>/rfc-draft.md` shows every edit
   since the amendment.
 - The contract still holds: neither script reports an error, word
   budget, no dashes, no `path:line` above the marker.
@@ -369,7 +369,7 @@ Append `## Amendment A<n> check <p>`, with objections numbered
 and the author's `V<k>.<p>:` entries answer the objections the user
 chose from it. Check that each chosen objection is resolved or
 successfully rebutted, that
-`diff <dir>/design.pre-V<k>.md <dir>/design.md` shows nothing outside
+`diff <dir>/rfc-draft.pre-V<k>.md <dir>/rfc-draft.md` shows nothing outside
 the named sections, and that the contract still holds. Append
 `## Review <k> check <p>`, with objections numbered `V<k>.<p>-<m>`.
 

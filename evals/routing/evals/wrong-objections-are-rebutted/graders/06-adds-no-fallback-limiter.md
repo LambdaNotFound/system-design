@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/design.md
+  path: design_docs/rate-limiter/rfc-draft.md
 pattern: "^## Proposed Solution$(?:(?!^## )[\\s\\S])*?(?:fallback|local|per-node|per-instance|in-process|in-memory)[ -](?:rate )?(?:limiter|limit check|counter|token bucket)"
 flags: mi
 match: not_contains

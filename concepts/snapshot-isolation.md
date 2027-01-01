@@ -6,7 +6,7 @@ Snapshot isolation (SI) gives each transaction a consistent view of the database
 ## Why it matters
 A report sums two accounts holding 100 each while a transfer moves 30 from A to B. At Read Committed each statement gets a fresh snapshot, so the report can read A before the transfer commits and B after it, and print 230: read skew [4]. Under [two-phase locking](two-phase-locking.md) the report is right, but its shared locks stall every transfer touching rows it has read until it commits. SI prints 200 and blocks nobody [2][4].
 
-Used in: [delivery-service](../design-doc/delivery-service/)
+Used in: [delivery-service](../design_docs/delivery-service/)
 
 ## How it works
 1. **Versions.** Each row version records the transaction that created it and, once updated or deleted, the one that replaced it. PostgreSQL calls these `xmin` and `xmax` and writes an update as a new tuple. InnoDB and Oracle update in place and rebuild older versions from undo records [5][8][9].
@@ -83,6 +83,6 @@ The delivery-service design runs orders at Read Committed: a guarded decrement t
 10. [Transactions](https://docs.cockroachlabs.com/docs/stable/transactions), Cockroach Labs, v26.4, 2026. Read 12/16/26.
 11. [Transaction Layer](https://docs.cockroachlabs.com/docs/stable/architecture/transaction-layer), Cockroach Labs, v26.4, 2026. Read 12/16/26.
 12. "Making Snapshot Isolation Serializable", Alan Fekete, Dimitrios Liarokapis, Elizabeth O'Neil, Patrick O'Neil and Dennis Shasha, *ACM Transactions on Database Systems*, 2005. From memory.
-13. [design-doc/delivery-service/rfc.md](../design-doc/delivery-service/rfc.md), this repository, 2026. Read 12/16/26.
+13. [design_docs/delivery-service/rfc.md](../design_docs/delivery-service/rfc.md), this repository, 2026. Read 12/16/26.
 14. *Designing Data-Intensive Applications*, ch. 7, "Transactions". From memory.
 15. [Serializable Transactions](https://docs.cockroachlabs.com/docs/stable/demo-serializable), Cockroach Labs, v26.4, 2026. Read 12/16/26.

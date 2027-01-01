@@ -6,7 +6,7 @@ System-design learning notes: design docs, concept notes, and small Rust impleme
 
 | System | Status | Started | Code |
 |---|---|---|---|
-| [Rate Limiter](design-doc/rate-limiter/) | Scoped | 11/09/26 | — |
+| [Rate Limiter](design_docs/rate-limiter/) | Scoped | 11/09/26 | — |
 
 **Status:** Scoping → Scoped (requirements settled) → Drafting → Reviewed → Implemented
 

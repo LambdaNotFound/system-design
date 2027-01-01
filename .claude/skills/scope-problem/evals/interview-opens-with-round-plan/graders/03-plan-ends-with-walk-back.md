@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/scoping.md
+  path: design_docs/rate-limiter/scoping-record.md
 pattern: "^\\| *\\d+ *\\|[^|\\n]*[Tt]rade-?offs[^|\\n]*(?:[Ww]alk-?back[^|\\n]*\\|[^|\\n]*\\||\\|[^|\\n]*\\|[ \\t]*\\n\\| *\\d+ *\\|[^|\\n]*[Ww]alk-?back[^|\\n]*\\|[^|\\n]*\\|)[ \\t]*\\n(?!\\| *\\d)"
 flags: m
 match: contains

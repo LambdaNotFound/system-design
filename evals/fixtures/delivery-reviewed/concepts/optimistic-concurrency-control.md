@@ -8,7 +8,7 @@ Without a check, two buyers read `units = 1`, both write `units = 0`, and one un
 
 Optimism removes the early lock. On a hot count, though, it turns waiting into failed attempts: in a flash sale, some buyers can run out of retries while stock remains.
 
-Used in: [delivery-service](../design-doc/delivery-service/)
+Used in: [delivery-service](../design_docs/delivery-service/)
 
 ## How it works
 1. **Read.** Fetch the data and something to check later, such as a version. Compute the change without a lock.
@@ -94,6 +94,6 @@ The delivery-service design plans without locks, then runs one statement of cond
 8. [On Optimistic Methods for Concurrency Control](https://www.eecs.harvard.edu/~htk/publication/1981-tods-kung-robinson.pdf), H. T. Kung and John T. Robinson, 1981. From memory.
 9. [Exponential Backoff and Jitter](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/), Marc Brooker, Amazon Web Services, 2015. From memory.
 10. "The Escrow Transactional Method", Patrick E. O'Neil, *ACM Transactions on Database Systems*, 1986. From memory.
-11. [design-doc/delivery-service/rfc.md](../design-doc/delivery-service/rfc.md), this repository, 2026. Read 12/21/26.
+11. [design_docs/delivery-service/rfc.md](../design_docs/delivery-service/rfc.md), this repository, 2026. Read 12/21/26.
 12. *Designing Data-Intensive Applications*, ch. 7, "Transactions". From memory.
 13. *System Design Interview*, vol. 2, ch. 7, "Hotel Reservation System". From memory.

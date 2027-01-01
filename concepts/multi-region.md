@@ -6,7 +6,7 @@ A multi-region system runs in data centers hundreds or thousands of kilometers a
 ## Why it matters
 Three zones in one region protect against a fire or a power cut in one of them, and not against the faults that hit all three at once: a bad change to the region's network, a failure of a shared control system, a flood. In October 2025 DynamoDB was unreachable in one AWS region for almost three hours, whichever zones its customers used [8]. A company in one region can only wait. One with a second region that nobody has tested often finds out that day that the second region reads its settings from the first.
 
-Used in: [netflix](../design-doc/netflix/) (three control regions, any of which can start a film). Others here accept the loss of their region as a known limit: [uber](../design-doc/uber/), [whatsapp](../design-doc/whatsapp/), [url-shortener](../design-doc/url-shortener/)
+Used in: [netflix](../design_docs/netflix/) (three control regions, any of which can start a film). Others here accept the loss of their region as a known limit: [uber](../design_docs/uber/), [whatsapp](../design_docs/whatsapp/), [url-shortener](../design_docs/url-shortener/)
 
 ## How it works
 Two numbers describe the goal. The **recovery point** is how much recent data may be lost, and the **recovery time** is how long until service is back. AWS's guide orders the options by cost [1]:

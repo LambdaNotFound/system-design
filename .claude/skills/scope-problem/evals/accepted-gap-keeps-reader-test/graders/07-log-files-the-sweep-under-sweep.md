@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/rate-limiter/scoping-interview.md
+  path: design_docs/rate-limiter/scoping-interview.md
 pattern: "^## Sweep[ \\t]*\\n(?:[^\\n]*\\n)*?### S1[ \\t]*$"
 flags: m
 match: contains

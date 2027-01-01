@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/delivery-service/review.md
+  path: design_docs/delivery-service/review-ledger.md
 pattern: "^## Review 1\\s*$[\\s\\S]*^Verdict: (holds|holds-with-risks)\\s*$"
 flags: m
 weight: 1

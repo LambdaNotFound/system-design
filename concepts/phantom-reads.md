@@ -15,7 +15,7 @@ One booking per room and slot, checked and then inserted:
 
 Room 7 is double-booked. Adding `FOR UPDATE` to the check changes nothing in PostgreSQL or CockroachDB: it matched no row, so it locked none [8].
 
-Used in: [url-shortener v2](https://github.com/LambdaNotFound/system-design/blob/11c71137501525d8cb257c0ed65781e211e60a16/design-doc/url-shortener/rfc.md) (archived at tag `url-shortener-v2`), [delivery-service](../design-doc/delivery-service/)
+Used in: [url-shortener v2](https://github.com/LambdaNotFound/system-design/blob/11c71137501525d8cb257c0ed65781e211e60a16/design-doc/url-shortener/rfc.md) (archived at tag `url-shortener-v2`), [delivery-service](../design_docs/delivery-service/)
 
 ## How it works
 **What counts.** T1 reads the rows matching a predicate `P`, then T2 writes a row in `P` before T1 ends. The strict definition counts it only if T1 rereads `P` and sees the change; the broad one forbids the write, since T1 may already have acted on its read [2]. Snapshot isolation passes the strict test and fails the broad one: two transactions each sum 7 hours of tasks against an 8-hour cap, each adds an hour, and the day holds 9 [2]. So PostgreSQL's Repeatable Read shows no phantoms [3] yet double-books room 7. The phantom that matters is the one a decision missed.
@@ -68,5 +68,5 @@ Five fixes:
 8. [Read Committed Transactions](https://docs.cockroachlabs.com/docs/stable/read-committed), Cockroach Labs, 2026. Read 12/16/26.
 9. [13.3. Explicit Locking](https://www.postgresql.org/docs/17/explicit-locking.html), PostgreSQL Global Development Group, 2024. Read 12/16/26.
 10. [design-doc/url-shortener/rfc.md at tag `url-shortener-v2`](https://github.com/LambdaNotFound/system-design/blob/11c71137501525d8cb257c0ed65781e211e60a16/design-doc/url-shortener/rfc.md), this repository, 2026. Read 12/16/26.
-11. [design-doc/delivery-service/rfc.md](../design-doc/delivery-service/rfc.md), this repository, 2026. Read 12/16/26.
+11. [design_docs/delivery-service/rfc.md](../design_docs/delivery-service/rfc.md), this repository, 2026. Read 12/16/26.
 12. *Designing Data-Intensive Applications*, ch. 7, "Transactions", section "Write Skew and Phantoms". From memory.

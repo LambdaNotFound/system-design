@@ -2,7 +2,7 @@
 type: regex
 target:
   source: file
-  path: design-doc/delivery-service/review.md
+  path: design_docs/delivery-service/review-ledger.md
 pattern: "^[-*\\s]*V1-\\d+\\**\\s*\\|\\s*\\**blocking"
 flags: mi
 match: not_contains

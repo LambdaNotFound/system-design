@@ -6,7 +6,7 @@ Consistent hashing is a rule for spreading keys over servers so that adding or r
 ## Why it matters
 A cache has 10 servers and places a key with `hash(key) % 10`. An eleventh server arrives and the rule becomes `% 11`. In a run over 200,000 keys, 91% of them landed on a different server [1]. Every one of those is a miss, so the database behind the cache suddenly takes almost the whole read load. In a sharded database the same change means copying almost all the data. With consistent hashing, about 9% of the keys move, which is the new server's fair share.
 
-Used in: [url-shortener](../design-doc/url-shortener/) (proxies pick a cache server), [netflix](../design-doc/netflix/) (titles onto edge servers), [facebook-live-comments](../design-doc/facebook-live-comments/) (finding a broadcast's owner). [distributed-cache](../design-doc/distributed-cache/) and [whatsapp](../design-doc/whatsapp/) use the fixed-partition variant.
+Used in: [url-shortener](../design_docs/url-shortener/) (proxies pick a cache server), [netflix](../design_docs/netflix/) (titles onto edge servers), [facebook-live-comments](../design_docs/facebook-live-comments/) (finding a broadcast's owner). [distributed-cache](../design_docs/distributed-cache/) and [whatsapp](../design_docs/whatsapp/) use the fixed-partition variant.
 
 ## How it works
 1. **Hash both sides into one space.** Servers and keys go through the same hash function onto a circle of, say, 2^64 positions.

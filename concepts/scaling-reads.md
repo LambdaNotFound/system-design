@@ -6,7 +6,7 @@ Scaling reads is a sequence of steps for answering more reads than the database 
 ## Why it matters
 A login looks up a user by email in a table of 20 million rows with no index on email. Each lookup reads the whole table, 10 GB, and takes about 5 seconds from a fast disk. Three read copies give three machines that each need 5 seconds. A cache misses on nearly every login, since each user signs in once. One index brings the lookup to a few milliseconds.
 
-Used in: [url-shortener](../design-doc/url-shortener/) (one cached copy per zone), [news-feed](../design-doc/news-feed/) (post texts cached, lists gathered on opening), [yelp](../design-doc/yelp/) (in-memory indexes and database copies), [delivery-service](../design-doc/delivery-service/) (query nodes with copies in memory), [netflix](../design-doc/netflix/) and [youtube](../design-doc/youtube/) (a CDN)
+Used in: [url-shortener](../design_docs/url-shortener/) (one cached copy per zone), [news-feed](../design_docs/news-feed/) (post texts cached, lists gathered on opening), [yelp](../design_docs/yelp/) (in-memory indexes and database copies), [delivery-service](../design_docs/delivery-service/) (query nodes with copies in memory), [netflix](../design_docs/netflix/) and [youtube](../design_docs/youtube/) (a CDN)
 
 ## How it works
 
@@ -57,7 +57,7 @@ One database with a copy for safety now has plenty of room. Doing it in the othe
 
 **When copies don't help.** A system that writes as often as it reads, such as one tracking drivers' positions, needs [write scaling](scaling-writes.md) instead.
 
-At ten times the load, steps 5 and 6 grow almost without effort, and the trouble moves to keeping copies fresh. Step 2 can also turn against the system: [gathering at read vs precomputed feeds](../trade-offs/gather-at-read-vs-precomputed-feeds.md) shows a case where the copies cost more than the reads they save.
+At ten times the load, steps 5 and 6 grow almost without effort, and the trouble moves to keeping copies fresh. Step 2 can also turn against the system: [gathering at read vs precomputed feeds](../trade_offs/gather-at-read-vs-precomputed-feeds.md) shows a case where the copies cost more than the reads they save.
 
 ## In real systems
 - **Discord** put a service between its API and its message database to protect busy channels. When many users ask for the same row at once, the service sends one query and shares the answer. Requests are routed by channel, so those for one channel meet on one instance [2].

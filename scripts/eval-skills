@@ -287,6 +287,18 @@ def results_for(ledger, name, case_name, hashes, model=None, mode=None):
             and (mode is None or entry["mode"] in (mode, "full"))]
 
 
+def flaky(results):
+    """"passed 1 of 2 runs" when one model both passed and failed on the same files, else "".
+    results: what results_for() found. A line from before runs were counted is one run."""
+    counts = {}
+    for entry in results:
+        good, total = entry.get("runs") or (int(entry["passed"]), 1)
+        past = counts.get(entry["model"], (0, 0))
+        counts[entry["model"]] = (past[0] + good, past[1] + total)
+    return "; ".join(f"passed {good} of {total} runs on {model}"
+                     for model, (good, total) in counts.items() if 0 < good < total)
+
+
 def before(ledger, name, case_name, hashes, model):
     """What the case did last time, for a failure's line: is it news, and what changed since?"""
     past = [entry for entry in ledger if (entry["target"], entry["case"]) == (name, case_name)]
@@ -453,7 +465,7 @@ def show_status(plan, ledger, staged):
     With staged, only the cases that read a staged file, and nothing when they all pass."""
     changed, deleted = staged_paths() if staged else (set(), set())
     gone = {os.path.dirname(path) for path in deleted}
-    total, cost, rows = 0, 0.0, []
+    total, cost, rows, mixed = 0, 0.0, [], []
     for name, cases in plan:
         for case_dir in cases:
             reads, own = skill_inputs(name, case_dir), case_inputs(case_dir)
@@ -463,6 +475,8 @@ def show_status(plan, ledger, staged):
             total += 1
             hashes = (digest_of(reads), digest_of(own))
             now = results_for(ledger, name, case_dir.name, hashes)
+            if flaky(now):
+                mixed.append((name, case_dir.name, flaky(now)))
             if now and now[-1]["passed"]:
                 continue
             past = [e for e in ledger if (e["target"], e["case"]) == (name, case_dir.name)]
@@ -474,21 +488,25 @@ def show_status(plan, ledger, staged):
             else:
                 state = "no result saved on this machine"
             rows.append((name, case_dir.name, state))
-    if staged and not rows:
+    if staged and not rows and not mixed:
         return
     what = "cases that read the staged files" if staged else "cases"
     print(f"eval-skills: {len(rows)} of {total} {what} have no passing result for the current text"
           + (f" (about ${cost:.2f} to run once)" if cost else ""))
-    if staged:
+    if staged and rows:
         for name in dict(plan):
             found = [case for target, case, _ in rows if target == name]
             if found:
                 print(f"  {name}: {', '.join(found)}")
         print("  This is a warning, not a block. `scripts/eval-skills --status` says more, and "
               "`scripts/eval-skills --resume` runs the untested ones (billed).")
-        return
-    for name, case, state in rows:
-        print(f"  {name:<17} {case:<42} {state}")
+    elif not staged:
+        for name, case, state in rows:
+            print(f"  {name:<17} {case:<42} {state}")
+    if mixed:
+        print(f"eval-skills: {len(mixed)} flaky: passed and failed on the same files, so a pass proves little")
+        for name, case, state in mixed:
+            print(f"  {name:<17} {case:<42} {state}")
 
 
 def main():
@@ -598,17 +616,21 @@ def main():
                 failures.append((name, case_dir.name, history))
             now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
             baseline = case.get("arms", {}).get("without", [])
+            runs = case.get("arms", {}).get("with", [])
             append_ledger({
                 "at": now, "target": name, "case": case_dir.name, "keys": KEYS,
                 "mode": mode, "model": model, "skills": skills_hash, "inputs": inputs_hash,
                 "failed": sorted({grader["name"] for run in case.get("arms", {}).get("with", [])
                                   for grader in run.get("graders", []) if not grader.get("passed")}),
-                "passed": ok, "with": mean_score(case.get("arms", {}).get("with", [])),
+                "passed": ok, "runs": [sum(1 for run in runs if run.get("passed")), len(runs)], "with": mean_score(case.get("arms", {}).get("with", [])),
                 "without": saved["without"] if saved else mean_score(baseline),
                 "baseline_at": saved["baseline_at"] if saved
                 else now if clean_baseline(baseline) else None,
                 "cli": result.get("claudeVersion"),
                 "cost": round(result.get("costUsd") or 0, 4)})
+            mixed = flaky(results_for(read_ledger(), name, case_dir.name, hashes, model))
+            if mixed:
+                print(f"          FLAKY: {mixed}, with the same files")
         print(f"  cost ${spent:.2f}, {seconds}s")
         if stopped:
             break

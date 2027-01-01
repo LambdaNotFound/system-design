@@ -6,7 +6,7 @@ A large blob is a file, such as a photo, a video or a backup, that is too big to
 ## Why it matters
 A 2 GB video sent through an application server crosses its network twice, in and out again. Over a creator's line of 20 Mbit/s it holds a connection for 13 minutes. A thousand such uploads are 20 Gbit/s in and 20 out, on servers that add nothing to the bytes. A deployment that restarts a server ends every upload on it, and each starts again from zero.
 
-Used in: [youtube](../design-doc/youtube/) (uploads in parts that resume after a break, playback from a CDN), [netflix](../design-doc/netflix/) (playback only)
+Used in: [youtube](../design_docs/youtube/) (uploads in parts that resume after a break, playback from a CDN), [netflix](../design_docs/netflix/) (playback only)
 
 ## How it works
 1. The client asks to upload and names the file, its size and its type. The application checks them, writes a row with state `pending` and a storage key that it chose itself, and returns a **presigned URL**. That is a link to one object, signed with the application's credentials, which allows one kind of request until it expires [1].
@@ -58,7 +58,7 @@ Hello Interview puts the line for leaving the application server at about 10 MB 
 
 **Nobody has looked inside the file.** Uploads land in a separate bucket that no reader can reach. A [long-running task](long-running-tasks.md) checks the real type, scans for malware and makes the smaller versions, and only its output is published.
 
-**Taking a file back is slow.** Once copies sit at hundreds of CDN sites, a signed link works until it expires. Short links take effect sooner and must be renewed more often. [Expiring grants vs an open CDN](../trade-offs/expiring-grants-vs-open-cdn.md) works through that choice for YouTube.
+**Taking a file back is slow.** Once copies sit at hundreds of CDN sites, a signed link works until it expires. Short links take effect sooner and must be renewed more often. [Expiring grants vs an open CDN](../trade_offs/expiring-grants-vs-open-cdn.md) works through that choice for YouTube.
 
 At ten times the traffic, the application barely notices, since its work is per file. The bill for bytes sent out grows in step, and so do the sweep and the queue of files to check.
 

@@ -6,7 +6,7 @@ Scaling writes means accepting more changes than one database machine can store.
 ## Why it matters
 A fleet of 1 million phones reports a position every 5 seconds: 200,000 writes a second, against about 10,000 for one relational database ([capacity numbers](capacity-numbers.md)). Adding four read copies leaves five machines that each have to apply 200,000 writes. A queue in front fills by 190,000 messages a second and never empties.
 
-Used in: [youtube-top-k](../design-doc/youtube-top-k/) (views added up by video and minute), [facebook-live-comments](../design-doc/facebook-live-comments/) (comments in a flood, inserted in batches), [whatnot](../design-doc/whatnot/) (several bids in one commit), [whatsapp](../design-doc/whatsapp/) (messages spread over partitions)
+Used in: [youtube-top-k](../design_docs/youtube-top-k/) (views added up by video and minute), [facebook-live-comments](../design_docs/facebook-live-comments/) (comments in a flood, inserted in batches), [whatnot](../design_docs/whatnot/) (several bids in one commit), [whatsapp](../design_docs/whatsapp/) (messages spread over partitions)
 
 ## How it works
 The four moves, in the order to try them:
