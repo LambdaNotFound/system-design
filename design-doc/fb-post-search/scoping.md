@@ -16,6 +16,8 @@ The user asked on 12/31/26 to "just align with hellointerview's requirements", s
 
 On 12/31/26 the user then handed the review to a persona, a FAANG staff software engineer run as a subagent: "let the staff engineer persona to review it with a subagent, to see if he signs it". The rows it changed (C4 to C11) are its decisions, and it signed the doc on 12/31/26 on that authority. The user answered the interview and saw the rows in summary, and has not signed the doc or said they have read it in full.
 
+On 01/01/27 the user asked for the design itself: "Let's try one more design with the staff engineer and system design coach, using the subagents. Pickup a topic from the list". Claude picked this one. A new staff engineer, not the one that signed on 12/31/26, read this doc, accepted its exact text with no amendment, and decides in the design loop for the user, who still has not said they have read it.
+
 ## Round plan
 
 | Round | Theme | State |
