@@ -66,7 +66,42 @@ NFR1's loads, 150 B an edit and the latency budget are assumed.
 
 This RFC defines an editor where one machine at a time, a document's home, orders and saves its edits, which name characters by permanent IDs. Sharing pauses about 6 s when a home dies (assumed).
 
-*Diagram: apps, gateways, access service, relay, homes and replicas by zone, archive workers, object storage, and their flows.*
+Here's one partition of 8,192:
+
+```mermaid
+flowchart TB
+  apps(["Apps<br/>outbox of unsaved edits"]):::external
+  access["Access service"]:::external
+
+  subgraph region [Region, three zones]
+    relay[("Access relay<br/>16 Raft groups")]:::store
+    gw("Gateways ×150<br/>one copy of each text read")
+    home("Home, zone 1<br/>the partition's Raft leader<br/>edits in RocksDB")
+    r2[("Replica<br/>zone 2")]:::store
+    r3[("Replica<br/>zone 3")]:::store
+    workers("Archive workers")
+    files[("Object storage<br/>edit blocks, snapshots")]:::store
+  end
+
+  apps <==>|edits up, changes down| gw
+  access -.->|each change| relay
+  gw -.->|first opens| access
+  relay <-.->|reports down,<br/>owners' deletes up| gw
+  relay -.->|reports<br/>and deletes| home
+  gw <==>|edits, changes,<br/>readers' asks each 3 s| home
+  home ==>|each edit| r2
+  home ==>|each edit| r3
+  home -->|256 KB of edits| workers
+  workers <-->|write, then check| files
+  files -->|closed documents,<br/>past versions| home
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** servers. **Green:** stores. **Gray:** outside. **Thick:** live edits. **Dashed:** access, deletes.
 
 Deep dives: Merging Edits (lost words), Document Home (two orders).
 

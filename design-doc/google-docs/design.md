@@ -66,7 +66,42 @@ NFR1's loads, 150 B an edit and the latency budget are assumed.
 
 This RFC defines an editor where one machine at a time, a document's home, orders and saves its edits, which name characters by permanent IDs. Sharing pauses about 6 s when a home dies (assumed).
 
-*Diagram: apps, gateways, access service, relay, homes and replicas by zone, archive workers, object storage, and their flows.*
+Here's one partition of 8,192:
+
+```mermaid
+flowchart TB
+  apps(["Apps<br/>outbox of unsaved edits"]):::external
+  access["Access service"]:::external
+
+  subgraph region [Region, three zones]
+    relay[("Access relay<br/>16 Raft groups")]:::store
+    gw("Gateways ×150<br/>one copy of each text read")
+    home("Home, zone 1<br/>the partition's Raft leader<br/>edits in RocksDB")
+    r2[("Replica<br/>zone 2")]:::store
+    r3[("Replica<br/>zone 3")]:::store
+    workers("Archive workers")
+    files[("Object storage<br/>edit blocks, snapshots")]:::store
+  end
+
+  apps <==>|edits up, changes down| gw
+  access -.->|each change| relay
+  gw -.->|first opens| access
+  relay <-.->|reports down,<br/>owners' deletes up| gw
+  relay -.->|reports<br/>and deletes| home
+  gw <==>|edits, changes,<br/>readers' asks each 3 s| home
+  home ==>|each edit| r2
+  home ==>|each edit| r3
+  home -->|256 KB of edits| workers
+  workers <-->|write, then check| files
+  files -->|closed documents,<br/>past versions| home
+
+  classDef default fill:#dbeafe,stroke:#2563eb,color:#1e293b
+  classDef store fill:#dcfce7,stroke:#16a34a,color:#1e293b
+  classDef external fill:#f1f5f9,stroke:#94a3b8,color:#64748b
+  style region fill:#ffffff,stroke:#94a3b8,stroke-dasharray:5 5,color:#475569
+```
+
+- **Blue:** servers. **Green:** stores. **Gray:** outside. **Thick:** live edits. **Dashed:** access, deletes.
 
 Deep dives: Merging Edits (lost words), Document Home (two orders).
 
@@ -533,6 +568,7 @@ Scripts named here ran in the session's scratch folder and aren't in the reposit
 - R2: answers round 2. Gateways and readers: a reader's first text comes from the gateway's copy, which the gateway now asks the home to bring up to date, where the home used to send; one waiting editor named per gateway (R2-1). Access and deletion: the two diagrams are replaced by a lead-in, a small diagram and a paragraph; the order of checks at an open is in the Evidence table, EC3's rule in Merging Edits' offline diagram, the link assumption in the data model's role (R2-2). API: a repeated `delete` or `reopen` carries its first role, and is ignored after a later change or 65 minutes (R2-3). Document Home: LLD3 (R2-4). Estimates, Appendix: the relay's sizing moved to the Appendix, beside the crowd's; the three access rivals moved to the Evidence table. Failure Modes, Work Breakdown: shorter, the stop rules being in Access and deletion. Cut for words: the example for undo, the comment on `seen` and what an open document's memory holds, which the Appendix and the cons have; the 100,000 loads a second a lost zone would need, which the Evidence has. No row breaks. changes confirmed: R2-1, R2-3
 - R3: answers round 3, with D6's edit. API: `delete` and `reopen` answer with the state and a new role, in D6's words, and `open` returns both too, also for a deleted document (R3-2). Gateways and readers: a gateway sends each partition one ask every 3 s for all its documents there, not one a document; Document Home: a read no longer commits a marker, the home checks that a majority still follows, which writes nothing; Appendix: the asks' rate beside the crowd's (R3-1). The marker stays only where a past minute is shown. Cut for words: that roles keep levels by name and link apart, which the data model's role shows; that an edit stores its checksum, which the data model has; where a gateway fetches its copy from, which the next sentences say; Eg-walker as a minor rival and the crowd's 0.12 s, both now in the Evidence table. No row breaks. changes confirmed: R3-1, R3-2
 - editorial: adopted with corrections: (1) API, `open` (R4-1, D7): it returns the device's last saved number, which EC3 owes even those who lost access, then `NO_ACCESS` to anyone without a level, and the state and a new role only to the others; Evidence, the rows on telling a deletion since a role's position and on the order of checks at an open, say the same. (2) Work Breakdown, Task 4 (D7): its load test includes the gateways' asks; Evidence, the asks' row, says that only the lookup was measured. (3) Evidence, the undo row: the cause of the 15 failed undos, traced; none was reported as done while the document stayed deleted. (4) Document Home, "no larger than its size when taken plus 512 KB": checked against the sealing rule and the 50 MB sum, where the two limits are added (25 MB of snapshot, 25 MB of edits, 0.5 MB), so the rewrite's sentence stands unchanged. (5) For words, no claim lost: Data model and storage no longer repeats what each replica copies, which its diagram's copies table shows; API, `FULL`, "lengthening edits" for "edits lengthening the text".
+- diagram: embedded (Mermaid, from diagrams/architecture.md); 1,500 of 1,500 words.
 
 ## Objection responses
 
