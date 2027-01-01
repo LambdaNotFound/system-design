@@ -66,3 +66,36 @@ Spot-checks:
 - The relay's 5 s election | no measurement yet | unchecked
 
 Verdict: revise
+
+## Round 3
+
+01/01/27 · design-doc/google-docs/design.md
+
+Summary: Round 2's four objections are closed. Readers now get their text from a gateway's copy, so a crowd no longer burdens the editors' machine, and a repeated delete does nothing. Merging, takeover and access held when I re-ran the simulations. Two gaps come from those fixes. Nobody has counted what the gateways' constant asking costs the homes. And the API doesn't say how an owner gets the newer role that bringing a document back needs. Neither sinks the design.
+
+Derivation (carried from round 2, unchanged):
+- One fenced writer per document commits to three zones, then confirms.
+- Permanent character and edit identities; snapshots with bounded tails; a separate path for readers.
+- A new home catches up on reports before serving.
+- While the access service is silent, only a role it vouched for within the hour admits anyone.
+- After 5 minutes unconfirmed, no save, send, delete or undelete.
+
+Objections:
+- R3-1 | should-fix | Gateways ask for changes every 3 s, unsized: up to 8.3M asks/s if most sessions read, against 5M edits/s. Each read commits a marker, and at one row each that is 55% more servers. | The asks' rate, and what one marker costs or covers.
+- R3-2 | should-fix | `reopen` is ignored unless its role is newer than the deletion, but the API never says where that role comes from, so an owner can't undo a delete as written (NFR4). | That `delete`, `reopen` and opening a deleted document return the state and a new role.
+
+Closed: R2-1, R2-2, R2-3 and R2-4, resolved. Round 1's stay closed.
+
+Spot-checks:
+- Repeated delete or reopen changes nothing | `deletes.py`, re-run | held
+- Former owners can't delete | `link.py`, re-run | held
+- Relay position, 31-day device rows | `takeover.py`, re-run | held
+- Signed roles, two levels | `role.py`, `link2.py`, re-run | held
+- No run split | `sim.py`, re-run | held
+- Crowd 150 MB, gateway copies 5 GB, relay 176 MB/s | recomputed | held
+- Servers, memory, recovery and speed sums | recomputed | held
+- Requirement rows, as amended | the brief | held
+- RFC check, 1,500 words; six diagrams, looked at | both scripts | held
+- The relay's takeover within 8 s | no measurement yet | unchecked
+
+Verdict: revise
