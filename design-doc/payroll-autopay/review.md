@@ -111,3 +111,27 @@ Unaddressed:
 - R3-1
 
 Verdict: approve-with-risks
+
+## Editorial check 1
+
+01/01/27 · design: `design-doc/payroll-autopay/design.md` against `design.pre-editorial.md`
+
+Summary: The corrections keep the approved meaning. Launch now waits for the API as well, which closes the last open objection. The new question 5 states round 3's risk about the bank's list and the script's payments, and says to settle it before launch. The shorter sentences drop words, not rules. No sketch, diagram or requirement row changed.
+
+Closed: R3-1, resolved.
+
+Objections: none.
+
+Spot-checks:
+
+- Approved text is round 3's design | compared with commit 1daae84 | held, identical
+- Every changed line is named in the log or is one of the auditor's six edits | word diff of the three files | held
+- "One standby reachable" means a standby, not a voter | Evidence, most up-to-date standby | held
+- 100 mark-and-record pairs/s against 3,200 | NFR1; Evidence | held, one unit on both sides
+- "If runs get only 2.8 h" | 1,000,000 ÷ 100/s = 2.8 h | held, no time to spare
+- Launch on Tasks 3 and 4 | Task 4 depends on Task 2, so all earlier work comes first | held
+- Rows against the amended brief | script comparison | held; the EC3 warning reads the row from before the amendment
+- RFC check, diagram check | run | held, 0 errors
+- Word counts | run | held, 1,500 and 299
+
+Verdict: approve
