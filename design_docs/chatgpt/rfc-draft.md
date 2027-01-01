@@ -55,7 +55,7 @@ The forcing question is how to keep replies exact while connections and machines
 
 Speeds: DeepSeek's, per 8 GPUs; all assumed.
 
-- **Fleet.** 12,000/0.9=13,333 messages/s, each 2,000×43.7%/32,200 (uncached reading) + 400/14,800 (writing) = 0.054 server-seconds: 722 servers. Uncached, 1,190: routing follows the cache.
+- **Fleet.** 12,000/0.9=13,333 messages/s×(2,000/32,200 reading+400/14,800 writing)=1,190 servers, none cached: DeepSeek's 56.3% hits, needing 722, came from disk; ours must outlast turn gaps in one server's memory (LLD1), unmeasured.
 - **Saving.** 13,333×400/25=213,333 running replies, ×10 batches/s×26 B=55 MB/s. One journal takes 1 MB/s: 256 suffice.
 - **Connections.** Twice the peak, 24,000/s×300 s open=7.2 million `/events`: 108 API servers of 100,000, a zone spare.
 - **History.** 500 million messages/day×2 KB×1,095 days=1.1 PB: a partitioned store.
@@ -64,7 +64,7 @@ Speeds: DeepSeek's, per 8 GPUs; all assumed.
 
 ### Overview
 
-This RFC defines a chat service: a person's owner process shows only journaled text; one dispatcher picks which messages get a GPU server. Server speeds, cache hits, commit times and checker capacity are assumed (Open Questions).
+This RFC defines a chat service: a person's owner process shows only journaled text; one dispatcher picks which messages get a GPU server. Server speeds, commit times and checker capacity are assumed (Open Questions).
 
 One box per kind of server:
 
@@ -79,7 +79,7 @@ flowchart TB
     owners("Reply servers<br/>own 256 shards of people")
     dispatcher("Dispatcher<br/>one leader, standbys")
     db[("DynamoDB<br/>journal, tables")]:::store
-    models("Model servers ×722<br/>8 GPUs each")
+    models("Model servers ×1,190<br/>8 GPUs each")
   end
 
   devices <==>|messages in, text out| api
@@ -309,7 +309,7 @@ Past 32,000 tokens, `reads_from` jumps until 24,000 remain, keeping a cached sta
 
 Three modes matter:
 
-- **A model server dies or slows.** It leaves the pool in 3 s; its 300 replies move in 4.
+- **A model server dies or slows.** It leaves the pool in 3 s; its 180 replies move in 4.
 - **A zone is lost.** After the dispatcher's 7 s takeover, 109,000 replies restart: simulated, 99% within 29 s, when sends return (NFR4).
 - **DynamoDB slows or stops.** Text pauses; sends are refused within 1 s; live owners keep their shards, unless only journal writes fail.
 
@@ -319,7 +319,7 @@ Metrics that track:
 
 ## Open Questions
 
-1. **Do model servers reach DeepSeek's speeds, reading while writing, and 56.3% cache hits?** Current design: assumed. If not, the fleet grows.
+1. **Do model servers reach DeepSeek's speeds, reading while writing?** Current design: assumed. If not, the fleet grows.
 2. **Do 99% of commits take under 50 ms, and zone losses pause them under 20 s?** Current design: assumed. If not, Raft wins.
 3. **Can the checker take 213,000 partial replies a second, and erase them within 30 days?** Current design: assumed, beyond LLD3. If not, EC2 or FR4 fails.
 
@@ -363,7 +363,7 @@ enum State {
 }
 ```
 
-**Dispatcher simulation.** 722 servers, 120 s after warm-up, lognormal lengths; 75% of messages return to a server holding 75% of their prompt.
+**Dispatcher simulation.** 722 servers, as much as 1,190 carry uncached; 75% of messages return to a server holding 75% of their prompt.
 
 | Case | Sent/s | Accepted/s | Paid refused | Read p99, up to 8,000 tokens |
 | --- | --- | --- | --- | --- |
@@ -377,7 +377,7 @@ enum State {
 
 **First word.** Decide 0.8 s, commit 0.1, read 0.7 (3 above 8,000 tokens), show 0.1.
 
-**Minor rivals.** Limiting each server's wait, not fleet load: it loses caches and accepts 8,000/s at twice the peak. Self-run Cassandra, for any cloud: a replica down too long revives deleted text (FR4).
+**Minor rivals.** Limiting each server's wait, not fleet load: it keeps 1.6% cache hits, so accepts only uncached capacity. Self-run Cassandra, for any cloud: a replica down too long revives deleted text (FR4).
 
 ## References
 
@@ -401,7 +401,11 @@ enum State {
 | --- | --- | --- |
 | A node of 8 GPUs reads 73,700 tokens/s with 56.3% cache hits, or writes 14,800; replies run at 20 to 22 tokens/s | DeepSeek overview, github.com/deepseek-ai/open-infra-index at 56d8685, extract read 12/30/26 | observed for their fleet; assumed for ours |
 | 32,200 uncached tokens/s, 592 replies a server at full writing | 73,700 × (1 - 0.563) = 32,207, if a hit costs nothing; 14,800 ÷ 25 | assumed |
-| 722 servers, or 1,190 with no cache, which 722 meets only to 8,100/s; 5,340/s at 1,600-token replies | NFR1: 12,000 ÷ 0.9 = 13,333; 874 ÷ 32,207 + 400 ÷ 14,800 = 0.0542; uncached 2,000 ÷ 32,207 + 0.0270 = 0.0891, × 13,333 = 1,188; 722 ÷ 0.0891 = 8,100; 722 ÷ (0.0271 + 0.1081) = 5,340 | assumed |
+| 1,190 servers with no cache hits, the peak then 89.9% of capacity; DeepSeek's 56.3% would need 722, which carries the peak at all only above 46.6%, and 8,100/s with no hits; 5,340/s at 1,600-token replies | NFR1: 12,000 ÷ 0.9 = 13,333; uncached 2,000 ÷ 32,207 + 400 ÷ 14,800 = 0.0891, × 13,333 = 1,188, so 1,190, which carries 13,352/s; at 56.3%, 874 ÷ 32,207 + 0.0270 = 0.0542, × 13,333 = 722; 722 ÷ 12,000 - 0.0270 = 0.0331 s of reading, 1,067 uncached tokens, 46.6% hits; 722 ÷ 0.0891 = 8,100; 722 ÷ (0.0271 + 0.1081) = 5,340 | assumed |
+| DeepSeek's 56.3% hit an on-disk cache | DeepSeek overview at 56d8685, raw file fetched and read 01/01/27: "342B tokens (56.3%) hit the on-disk KV cache" | observed |
+| No hit rate above 0 follows from this design, so 0 is the floor the fleet is sized on. A hit needs the person's next send on the server that holds their prefix (Dispatcher rule 3, broken by a wait over 0.6 s, a move, a drain or a restart) and the prefix still there (LLD1, NFR5). With least-recently-used eviction, a prefix lasts about M ÷ r seconds after its last use, where r is the new text a server takes in and M its free memory in tokens: r = 12,000 ÷ 722 × (874 + 400) = 21,200 tokens/s on 722 servers, or 12,000 ÷ 1,190 × 2,400 = 24,200 on 1,190 with no hits. LLD1 gives no M, and the turn gap is unmeasured, so a hit means M > r × gap, both unknown | LLD1, NFR1; arithmetic; the eviction order is assumed | inferred, with M and the gap unknown |
+| A model server holds about 180 replies at full capacity, 161 at the peak | 213,333 ÷ 1,190 = 179, since 213,333 running replies is full capacity, 13,333/s; at the peak, 12,000 × 400 ÷ 25 = 192,000, ÷ 1,190 = 161 | inferred |
+| Results simulated on 722 servers at 56.25% bound 1,190 servers at any hit rate | the same sends fit: 722 ÷ 0.0542 = 13,322/s, 1,190 ÷ 0.0891 = 13,352/s with no hits, more with any. Per server, the "No cache, 90%" row's 7,300 ÷ 722 = 10.1 sends/s equals the peak's 12,000 ÷ 1,190 = 10.1, so that row is this fleet's peak with no hits: all accepted, read p99 0.31 s; "No cache, twice" scales to 8,000 × 1,190 ÷ 722 = 13,200 accepted, no paid refused. After a zone loss, survivors carry 793 ÷ 0.0891 = 8,900/s against 481 ÷ 0.0542 = 8,880/s, and restarts reread at most 108,519 × 2,200 = 239 million tokens at 793 × 32,200 = 25.5 million/s, 9.4 s, against at least 64,949 × 2,200 + 43,570 × 2,200 × 0.25 = 167 million at 481 × 32,200 = 15.5 million/s, 10.8 s, on 722. Not covered: 1,600-token replies with no hits, whose first word is assumed | arithmetic on the Appendix table and the zone-loss row below; that more servers at the same load each do no worse was not run | inferred |
 | 25 tokens/s, 500 million messages a day, 2 KB a turn | `scoping-record.md` Evidence, the staff engineer's guesses | assumed |
 | 26 B a reply per batch | 2.5 tokens × 4 B + 16 B of IDs and offsets | assumed |
 | 7.2 million open `/events`, 108 API servers | NFR2 and NFR3 hold to twice the peak: 24,000 messages/s × 300 s open for each message; ÷ 100,000 a server = 72, × 3/2 so two zones hold all. Both the 300 s and the 100,000 are guesses with no source; Task 4 measures the second. About 28,000 a shard, so an owner pushes to API servers, not to devices | assumed |
@@ -420,6 +424,7 @@ enum State {
 | Empty commits add no load to the sizing | 256 × 10 = 2,560 writes a second is already counted for every shard at the peak | inferred |
 | Dispatcher results: every simulation number in the body and Appendix | own simulation, 5 ms steps, 722 servers; prompts lognormal (sigma 1.0, capped 32,000), replies lognormal (sigma 0.8, capped 4,000), arrivals Poisson; a server reads its queue in order at `speed` and writes 25 tokens/s a reply; 100 s warm-up, then 120 s | observed on the model, whose inputs are assumed |
 | Limiting each server's wait (free 0.3 s, paid 0.7 s, spill at 0.15 s) accepted 8,050/s at twice the peak, half paid, with 1.6% cache hits and 33% of paid refused | the same simulation; other thresholds gave 7,900 to 8,050 | observed on the model |
+| On 1,190 servers that rival costs the cache, not NFR3's capacity: its 8,050/s is 99% of 722's uncached 8,100, so it carries what a fleet carries uncached, about 8,050 × 1,190 ÷ 722 = 13,270/s at twice the peak, level with the chosen rule's 13,200 with no hits and over NFR3's 90% of 13,352 = 12,020. Its paid refusals there were not run. On 722 servers at 56.25% the chosen rule accepted 12,800, 1.59 times the rival; here the gap is whatever hit rate the last-server rule keeps, unmeasured, so at no hits the two carry the same | arithmetic on the row above and the Appendix table; scaling with servers, not run | inferred |
 | Shared reports: 48 routers, each with its own grants added to a 250 ms old view, last server first, else the better of two random: 2.8% of paid refused at twice the peak, half paid; at 1 s, 36% | the same simulation | observed on the model |
 | Zone loss, every shard reporting by 7 s: 108,519 replies restart, 64,949 whose model server died and 43,570 on surviving servers whose owner died, 15,184 of these written to the end but never journaled. Dispatcher leader lost too, so nothing is placed until 7 s: 99% by 26.6 s, sends back in the 27th second, then 8,600/s; at twice the peak, half paid, 115,193 replies, 28.1 s, sends back in the 28th. Leader alive and dead servers still in the pool for 3 s: about 3,100 sends and moves go to them and move again, 99% by 24.9 s, 27.0 s at twice the peak | the same simulation, rerun for round 2 to restart replies whose writing ended while their owner was dead, which earlier runs dropped (92,463 replies, 23.8 and 25.3 s); NFR1: 192,000 ÷ 3 = 64,000, and 128,000 ÷ 3 = 42,700 | observed on the model |
 | Zone and leader lost together, with some shards silent when the new leader grants at 7 s: the dead owners' 85 shards reporting at 8 or 12 s, or spread over 7 to 17 s, give 99% by 26.8 to 27.1 s, 28.2 to 28.5 s at twice the peak; all at 17 s, 29.1 and 29.9 s; all at 27 s, 40.2 and 41.2 s. One shard that never reports moved it by 0.1 s at most in the earlier runs. Sends start as early as 15 s when shards are late, stop again while the late shards' replies are placed, and are back for good in the 27th to 30th second, or the 40th to 41st if shards report at 27 s | the same simulation with 256 shards tracked by name, rerun for round 2 as above. A silent shard gets no grants, so its people's sends are refused: 1 in 256 for one shard. The estimate counts running replies, unread tokens and waiting moves, and is recomputed as reports and grants arrive | observed on the model |
@@ -452,6 +457,8 @@ enum State {
 - R2: all three accepted. Reply Owner: empty commits, a claim that counts only good reads and looks again before claiming, in the sketch and the failure diagram (R2-1); API servers follow shards by journal index (R2-2). API: `/events` says to connect, then reload, with cuts and deletions final (R2-2). Dispatcher: the standby judges silence the same way, in the prose and the diagram (R2-1), and the planned change of leader (R2-3). Failure Modes: live owners keep their shards in a DynamoDB pause; the zone loss was rerun with replies that ended while their owner was dead restarted too, 109,000 replies and 29 s, which replaces the 25 s of checkpoints 1 to 4 (Evidence). For words: phrases trimmed in Estimates, Overview, API, Data model, Reply Owner, Dispatcher, Prompts and Alternatives, with no rule dropped; that a late shard's state replaces its estimate, and that room is asked before and after the safety check, are now said by the diagrams alone. changes confirmed: R2-1, R2-2
 - editorial: adopted with corrections: (1) R3-1, Failure Modes: "live owners keep their shards, unless only journal writes fail". (2) Dispatcher, Any mix: "over 90% accepted" read as 90% of sends, and is now "over 90% of capacity accepted". The Appendix table's three rows at twice the load accept 12,800 of 13,333, 5,000 of 5,340 and 8,000 of 8,100 a second, 94 to 99% of capacity, and 47 to 53% of sends. (3) Seven words cut to pay for those two, no meaning changed: Overview, "the" twice in the deep-dives line; API, "deleted `410`" for "deleted ones `410`", and "`503` busy, jittered" for "`503` busy, with jittered"; Dispatcher, Takeover, "whatever was reported" for "whatever has been reported", and "the reporting shards' average" for "the average of those heard"; Alternatives Considered, Dispatcher, "A queue, not refusals" for "A queue instead of refusals". 1,500 words.
 - diagram: embedded (Mermaid, from diagrams/architecture.md); 1,500 of 1,500 words. Edited: Overview, the `*Diagram:` line only.
+- V1.1: V1-1 accepted, which reopened R1-5. Estimates, Fleet: sized with no cache hits, the only floor the design derives, so 1,190 servers, not 722, with DeepSeek's on-disk 56.3% named as what 722 needs and ours as unmeasured. To stay at 1,500 words, with no claim dropped: Overview no longer lists cache hits as assumed, and Open Question 1 no longer asks for them, since no number rests on them now. Failure Modes: a server's 300 replies are 180. Overview diagram: model servers ×1,190; `diagrams/architecture.md` still reads ×722. Appendix, simulation line: 722 servers carry what 1,190 carry uncached; "120 s after warm-up, lognormal lengths" dropped, since Evidence already holds both; 300 words. Evidence: the sizing row rewritten; rows added for DeepSeek's on-disk cache, the residency derivation, 180 replies a server, and the 722-server results as bounds for 1,190.
+- V1.2: V1.1-1 and V1.1-2 accepted. Appendix, Minor rivals: limiting each server's wait is now charged its real cost, not a capacity it no longer lacks: it keeps 1.6% cache hits, so accepts only uncached capacity; same 17 words, Appendix 300. Evidence: a row scaling that rival to 1,190 servers, about 13,270/s at twice the peak, level with the chosen rule with no hits, its paid refusals not run (V1.1-1); the 180-replies row now says full capacity, 161 at the peak (V1.1-2). Body 1,500 words, unchanged.
 
 ## Objection responses
 
@@ -465,3 +472,6 @@ enum State {
 - R2-2: accepted. No position is needed. An app connects to `/events` first, then reloads the list and what it shows, so a cut or deletion is in the stream or in the reload; both are final, so either order gives the same screen, and a deleted conversation answers `410`. The reload is what opening the app does anyway. Where the owner died before pushing, the device's connection never broke, so the API server catches up for it: it follows each shard by journal index and asks the new owner for what came after the last one it saw. A per-person position on `/events` would save the reload, at the cost of a counter and one more index.
 - R2-3: accepted. For a planned change, owners report to the standby as well as the leader; then the leader writes the standby the next epoch and stops granting, so the standby starts with the full state.
 - R3-1: accepted. Failure Modes now says "live owners keep their shards, unless only journal writes fail", the wording checkpoint 5 asked for. The figure, up to 64 of 256 shards, stays in Evidence; shown text is exact there too.
+- V1-1: accepted. The fleet is now sized on the floor this design can derive, no cache hits: 13,333 × 0.0891 = 1,188, so 1,190 servers, the peak 89.9% of what they carry. No higher floor follows. A hit needs the person's next send on the server holding their prefix, which the last-server rule gives only while that server's wait is under 0.6 s and no move, drain or restart intervenes, and the prefix still in its memory. Under least-recently-used eviction a prefix lasts about M ÷ r seconds, with r = 21,200 new tokens a second a server on 722, or 24,200 on 1,190 with no hits; LLD1 gives no M, and the turn gap is unmeasured. DeepSeek's 56.3% came from an on-disk cache (observed at 56d8685), which is not this design's. The cost is real: up to 468 servers, 39% of the fleet, beyond what a working cache needs. Hits now buy only headroom and speed. The simulation was not rerun: each result on 722 servers at 56.25% is a bound for 1,190 at any hit rate, since the same sends fit and restarts get 65% more reading, inferred in Evidence; the "No cache" rows, per server, are this fleet's peak. Measuring M and the turn gap could later shrink the fleet; no requirement waits on it, so it is not an Open Question.
+- V1.1-1: accepted. On 722 servers the rival's 8,050/s was 99% of their uncached 8,100, so it carries what a fleet carries uncached; scaled to 1,190 that is about 13,270/s at twice the peak, level with the chosen rule's 13,200 with no hits and over NFR3's 90%. Capacity no longer kills it. Its real cost is the cache: it keeps 1.6% of hits, so whatever hit rate the last-server rule keeps is headroom the rival gives up; at 56.25% on 722 that was 12,800 accepted against 8,050. At no hits the two carry the same, which is the case that would flip it if the rival had an advantage in kind; none is claimed. The line now says so, and Evidence carries the scaling, labeled not run, with the rival's paid refusals on 1,190 unmeasured.
+- V1.1-2: accepted. 213,333 running replies is full capacity, 13,333 sends a second; at the peak 192,000 ÷ 1,190 = 161. The Evidence row now says both; the body's "180 replies" is the full-capacity figure and stands.

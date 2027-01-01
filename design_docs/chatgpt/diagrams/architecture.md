@@ -13,7 +13,7 @@ flowchart TB
     owners("Reply servers<br/>own 256 shards of people")
     dispatcher("Dispatcher<br/>one leader, standbys")
     db[("DynamoDB<br/>journal, tables")]:::store
-    models("Model servers ×722<br/>8 GPUs each")
+    models("Model servers ×1,190<br/>8 GPUs each")
   end
 
   devices <==>|messages in, text out| api

@@ -139,3 +139,93 @@ Spot-checks:
 The one warning, the architecture still being a brief, is for the loop's Close. Round 3's four residual risks stand as written.
 
 Verdict: approve
+
+## Review 1
+
+01/01/27 | design_docs/chatgpt/rfc-draft.md | Focus: the 722-server fleet and its 56.3% hit rate, against per-server, per-person caches (LLD1, NFR5)
+
+Summary: The 722 servers are sized on DeepSeek's 56.3% hit rate, from a disk cache that lasts hours to days and any node reads. Here the cache sits in one server's memory, per person, and the RFC never sizes how long a prefix stays there. Below 56.3% NFR1 fails; below 46.6% the peak exceeds the fleet; with no hits it carries 8,100 sends a second. Admission holds at any rate: refusals stay early, paid first.
+
+Derivation:
+
+- Peak work: 24M prompt and 4.8M written tokens a second (NFR1).
+- NFR2 holds "cached or not", so a hit rate must come from this design's own cache, or the fleet is sized without one.
+- A hit needs the next send on the server still holding that person's prefix (LLD1, NFR5).
+- So the rate follows turn gap, memory per server and affinity breaks, not a shared disk cache.
+
+Objections:
+
+- V1-1 | blocking | Reopens R1-5. The fleet is sized on a hit rate no mechanism here derives: memory per server, how long a prefix survives 21,000 new tokens a second a server, and the turn gap are absent. | Derive the hit rate from per-server residency and affinity breaks, or size the fleet on a derived floor.
+- V1-2 | should-fix | The simulation takes "75% return to a server holding 75%" (56.25%) as input and models no eviction, so the peak row's 12,000 accepted restates the assumption. | Model cache capacity and eviction, or label the cached rows as resting on it.
+- V1-3 | should-fix | Open Question 1's "the fleet grows" can't act within a day (LLD2), and nothing says what a 40% day does: about 6% of peak sends refused, free first. | State refusals at lower hit rates and the operators' response that day.
+
+Nothing blocking outside the focus.
+
+Strong: Admission by token work, paid first, keeps NFR2 and NFR3 at any hit rate; uncached reads stay under 0.4 s at p99. Only the sizing moves, not the Dispatcher.
+
+Spot-checks:
+
+- 56.3% on-disk hits, 73.7k and 14.8k a node, web, app and API | DeepSeek page at 56d8685 | held
+- Those speeds average nodes inside 4- and 18-node units | same | held
+- DeepSeek keeps each user's cache apart, on disk, hours to days | DeepSeek API news, 08/02/24 | held
+- 722, 1,188 uncached, 8,100/s; break-evens 56.3%, 46.6% | recomputed | held
+- Simulation input equals the hit rate | arithmetic; code absent | held
+- Both scripts | run: 0 errors, not drawn | held, drawings unchecked
+
+Verdict: does-not-hold
+
+## Review 1 check 1
+
+01/01/27 | design_docs/chatgpt/rfc-draft.md | Focus: V1.1, the answer to V1-1
+
+Summary: V1-1 is closed. The fleet is sized with no cache hits, the only rate the design derives: 1,190 servers, costing 468 more. The 722-server results carry over as bounds. Missed: an Appendix rival is still killed by lost caches, which no longer cost required capacity.
+
+Closed: V1-1, resolved. V1-2 and V1-3, not chosen, are now moot.
+
+Objections:
+
+- V1.1-1 | should-fix | Minor rival "limiting each server's wait" is killed by losing caches and 8,000/s at twice the peak: that is 722's uncached ceiling. On 1,190 it scales near 13,200, over NFR3's 90%. | A kill reason that holds on 1,190 uncached servers, or its real cost.
+- V1.1-2 | nit | Evidence calls 213,333 ÷ 1,190 = 180 replies "at 90% of capacity"; 213,333 is full capacity, peak is 161. | Correct the label.
+
+Spot-checks:
+
+- 1,190, 89.9%, 722, 46.6%, 8,100, 21,200, 24,200, 39% | recomputed | held
+- "No cache, 90%" row is 1,190's peak per server | recomputed | held
+- Zone loss: 8,900 against 8,880/s; 9.4 against 10.8 s | recomputed | held
+- 56.3% hit an on-disk cache | DeepSeek raw file at 56d8685 | held
+- Diff since pre-V1 | only the sections V1.1 names | held
+- Rows verbatim; 1,500 and 300 words; scripts 0 errors | run | held; drawings unchecked, no Chrome
+
+For the lead: `diagrams/architecture.md` still reads ×722; the embedded copy is right.
+
+Verdict: revise
+
+## Review 1 check 2
+
+01/01/27 | design_docs/chatgpt/rfc-draft.md | Focus: V1.2, the answers to V1.1-1 and V1.1-2
+
+Summary: V1.1-1 and V1.1-2 are closed. The per-server-wait rival is now charged its real cost on 1,190 servers: it keeps 1.6% of hits, so it carries only what the fleet carries uncached, level with the chosen rule at no hits. The 180-replies row now says full capacity, 161 at the peak. Both rest on scaling not run, recorded below as risks.
+
+Closed: V1.1-1, resolved. V1.1-2, resolved.
+
+Objections: none.
+
+Spot-checks:
+
+- Rival scaled: 13,270/s, 99% of 8,100, over 12,020 | recomputed | held
+- 12,800 against 8,050 is 1.59 times | recomputed | held
+- 179 replies at full capacity, 161 at the peak | recomputed | held
+- Rival's 1.6% hits and 33% paid refused on 722 | simulation code absent | unchecked
+- Diff since pre-V1 | V1.2 touches only the Appendix rival line and two Evidence rows | held
+- Scripts; word count | run: 0 errors, 1,500 of 1,500 | held; drawings unchecked, no Chrome
+
+Residual risks:
+
+- 722-server results taken as bounds for 1,190, not rerun | a rerun on 1,190 shows worse read p99 or paid refusals
+- Rival's paid refusals on 1,190 unmeasured | measured hits near zero make the two rules level, so paid refusals decide
+
+Unaddressed: none.
+
+For the lead: `diagrams/architecture.md` still reads ×722.
+
+Verdict: approve-with-risks

@@ -55,7 +55,7 @@ The forcing question is how to keep replies exact while connections and machines
 
 Speeds: DeepSeek's, per 8 GPUs; all assumed.
 
-- **Fleet.** 12,000/0.9=13,333 messages/s, each 2,000×43.7%/32,200 (uncached reading) + 400/14,800 (writing) = 0.054 server-seconds: 722 servers. Uncached, 1,190: routing follows the cache.
+- **Fleet.** 12,000/0.9=13,333 messages/s×(2,000/32,200 reading+400/14,800 writing)=1,190 servers, none cached: DeepSeek's 56.3% hits, needing 722, came from disk; ours must outlast turn gaps in one server's memory (LLD1), unmeasured.
 - **Saving.** 13,333×400/25=213,333 running replies, ×10 batches/s×26 B=55 MB/s. One journal takes 1 MB/s: 256 suffice.
 - **Connections.** Twice the peak, 24,000/s×300 s open=7.2 million `/events`: 108 API servers of 100,000, a zone spare.
 - **History.** 500 million messages/day×2 KB×1,095 days=1.1 PB: a partitioned store.
@@ -64,7 +64,7 @@ Speeds: DeepSeek's, per 8 GPUs; all assumed.
 
 ### Overview
 
-This RFC defines a chat service: a person's owner process shows only journaled text; one dispatcher picks which messages get a GPU server. Server speeds, cache hits, commit times and checker capacity are assumed (Open Questions).
+This RFC defines a chat service: a person's owner process shows only journaled text; one dispatcher picks which messages get a GPU server. Server speeds, commit times and checker capacity are assumed (Open Questions).
 
 One box per kind of server:
 
@@ -79,7 +79,7 @@ flowchart TB
     owners("Reply servers<br/>own 256 shards of people")
     dispatcher("Dispatcher<br/>one leader, standbys")
     db[("DynamoDB<br/>journal, tables")]:::store
-    models("Model servers ×722<br/>8 GPUs each")
+    models("Model servers ×1,190<br/>8 GPUs each")
   end
 
   devices <==>|messages in, text out| api
@@ -309,7 +309,7 @@ Past 32,000 tokens, `reads_from` jumps until 24,000 remain, keeping a cached sta
 
 Three modes matter:
 
-- **A model server dies or slows.** It leaves the pool in 3 s; its 300 replies move in 4.
+- **A model server dies or slows.** It leaves the pool in 3 s; its 180 replies move in 4.
 - **A zone is lost.** After the dispatcher's 7 s takeover, 109,000 replies restart: simulated, 99% within 29 s, when sends return (NFR4).
 - **DynamoDB slows or stops.** Text pauses; sends are refused within 1 s; live owners keep their shards, unless only journal writes fail.
 
@@ -319,7 +319,7 @@ Metrics that track:
 
 ## Open Questions
 
-1. **Do model servers reach DeepSeek's speeds, reading while writing, and 56.3% cache hits?** Current design: assumed. If not, the fleet grows.
+1. **Do model servers reach DeepSeek's speeds, reading while writing?** Current design: assumed. If not, the fleet grows.
 2. **Do 99% of commits take under 50 ms, and zone losses pause them under 20 s?** Current design: assumed. If not, Raft wins.
 3. **Can the checker take 213,000 partial replies a second, and erase them within 30 days?** Current design: assumed, beyond LLD3. If not, EC2 or FR4 fails.
 
@@ -363,7 +363,7 @@ enum State {
 }
 ```
 
-**Dispatcher simulation.** 722 servers, 120 s after warm-up, lognormal lengths; 75% of messages return to a server holding 75% of their prompt.
+**Dispatcher simulation.** 722 servers, as much as 1,190 carry uncached; 75% of messages return to a server holding 75% of their prompt.
 
 | Case | Sent/s | Accepted/s | Paid refused | Read p99, up to 8,000 tokens |
 | --- | --- | --- | --- | --- |
@@ -377,7 +377,7 @@ enum State {
 
 **First word.** Decide 0.8 s, commit 0.1, read 0.7 (3 above 8,000 tokens), show 0.1.
 
-**Minor rivals.** Limiting each server's wait, not fleet load: it loses caches and accepts 8,000/s at twice the peak. Self-run Cassandra, for any cloud: a replica down too long revives deleted text (FR4).
+**Minor rivals.** Limiting each server's wait, not fleet load: it keeps 1.6% cache hits, so accepts only uncached capacity. Self-run Cassandra, for any cloud: a replica down too long revives deleted text (FR4).
 
 ## References
 
