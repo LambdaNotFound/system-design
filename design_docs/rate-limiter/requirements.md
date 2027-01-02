@@ -74,3 +74,13 @@ Made by the user, 01/01/27: "Amend NFR5", choosing to allow one bounded restart 
 | NFR5 | **One failure at a time.** At NFR1's peak, every row holds during any one of EC1 to EC3, but for the exceptions it names; whatever else fails in the limiter, FR1's "rejected only if", NFR2's 20 ms and NFR4 still hold, though NFR3 may not, except that a rule whose fault shows only after its trial may fail the requests in flight on each server it crashes, or take every server down at once for one restart (assumed), before the change is stopped without an operator. |
 
 Why: the limiter runs inside each gateway process, so a crash in a rule fails the requests that process holds. A fault that every server meets at the same moment, such as one set off a fixed time after a rule set loads, restarts all of them together, and the API is down for that one restart. The design stops such a change with no operator when the fault marks a rule and crashed processes restart on their own host, so that outage is bounded; a memory kill, a fault in the build and hosts replaced at each crash still loop until an operator acts, and stay against this row. Running rules in a process of their own would remove it, at the cost of a local hop on every request.
+
+## Amendment 01/01/27 (after approval), second
+
+Made by the user, 01/01/27: "Correct that sentence", and then "Add the amendment", so that the Problem Statement agrees with NFR5 as amended above. The wording below is Claude's, on that decision.
+
+**Problem Statement.** Its sentence "The teams behind the API need one limit per client across all the servers, kept by a limiter that can't take the API down itself." now reads:
+
+The teams behind the API need one limit per client across all the servers, kept by a limiter that can't take the API down itself, except for one restart of every server when a rule's fault shows only after its trial (NFR5).
+
+Why: the amended NFR5 lets such a fault take every server down at once for one restart before the change is stopped without an operator, and the Problem Statement still said the limiter could never take the API down. The exception allows no more than NFR5 does.

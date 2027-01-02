@@ -12,7 +12,7 @@ About 100 gateway servers front a public API. Nothing limits a client.
 
 ## Problem Statement
 
-One client can add 400,000 requests a second to a peak of 500,000. If servers count alone, a limit of 100 lets 10,000 through. The forcing question is how to share one count without its failure becoming the API's.
+One client can add 400,000/s to a 500,000/s peak; per-server counts pass 100 times a limit. The forcing question is how to share one count without the limiter downing the API, except one restart per post-trial rule fault (NFR5).
 
 ## Requirements
 

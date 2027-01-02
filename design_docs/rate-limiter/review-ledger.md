@@ -319,3 +319,25 @@ Unaddressed:
 Brief: the Problem Statement still contradicts amended NFR5.
 
 Verdict: approve-with-risks
+
+## Amendment A4 check 1
+
+01/02/27 · design_docs/rate-limiter/rfc-draft.md · Focus: A4.1.
+
+Summary: A4 changes no requirement row, only the brief's Problem Statement sentence. The RFC's Problem Statement now expands it: the limiter must not down the API, except one restart per fault after a trial, citing NFR5, no wider than the brief. Only the named sections changed, both scripts pass, and the brief no longer contradicts amended NFR5. A3.2's residual risks stand as written.
+
+Objections: none.
+
+Closed: the Problem Statement conflict noted under A3.1 and A3.2, resolved by the amendment.
+
+Spot-checks:
+
+- Every FR, NFR, EC row verbatim, amendments applied | brief, RFC | held
+- Only Problem Statement, one Evidence row, the log changed | diff against pre-A4 | held
+- Expands the brief's sentence, no contradiction, no wider exception | brief, amended NFR5 | held
+- 100 servers each passing N is 100 times a limit | recomputed | held
+- Scripts: 0 errors, 3 amended-row warnings, 1,500 of 1,500 words | run | held
+- No dashes; no path:line above the marker | grep | held
+- Diagrams | exit 2 | unchecked
+
+Verdict: approve
