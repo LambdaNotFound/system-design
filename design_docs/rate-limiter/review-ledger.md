@@ -172,3 +172,150 @@ Spot-checks:
 Reconciled: each line of the derivation has its mechanism in the RFC, and no component lacks a requirement that forces it.
 
 Verdict: approve
+
+## Review 1
+
+01/01/27 · design_docs/rate-limiter/rfc-draft.md · Focus: a rule that fails after its 10 s trial crashes every gateway server.
+
+Summary: One break sinks the design. A rule that faults after its 10 s trial reaches every gateway process, and each restart reloads it, so the region crash-loops until an operator undoes it. The brief forbids that. The rest of Rule Delivery holds.
+
+Derivation, from the brief alone:
+
+- A fault in the limiter becomes a pass, never an outage (NFR4, NFR5).
+- A rule that breaks on a request fails alone, not the process.
+- Servers drop a set that hurts them, with no operator (EC3).
+- A new process starts on the last rules that worked (EC3).
+
+Objections:
+
+- V1-1 | blocking | Problem Statement, EC3, NFR4, NFR5: a restarted process loads the set in force, the one crashing it, so a late fault crash-loops every server until an operator's undo. | Contain rule faults in the server without an operator, or amend the brief.
+- V1-2 | should-fix | The trial sees 3 servers × 10 s, 0.3 s of the region's traffic. A named client at 1 a minute reaches them at 0.5% odds, so named-N paths go untried. | State what the trial can't cover.
+- V1-3 | should-fix | Failure Modes omits the mode the Overview says takes the API down; no alert watches crashes; "79 of 100 down" is only in Evidence. | Name it, with size and alert.
+- V1-4 | should-fix | An undo in a crash loop needs restarts within 20 s, unmeasured. At 30 s, 41 of 300 undos stopped. | Mark it assumed; measure it in Task 5.
+- V1-5 | should-fix | A yes means only "served 10 s". A set that breaks `decide` passes: servers fall back to own counts, up to 100 times a limit. | Say what health a yes needs, or name the gap.
+
+Outside the focus: nothing blocking seen; not rechecked in depth.
+
+Strong: Staged, checked rule sets whose stopped text is outranked. Keep them; add containment under them.
+
+Spot-checks:
+
+- Problem Statement, EC3, NFR4, NFR5 | brief | held
+- 79 of 100 down | Evidence row, reasoned | held
+- A process starts on the set in force | Rule Delivery, D12 | held
+- 35 s, 55 s limit, 20 s to restart | recomputed | held
+- Trial covers 0.3 s; 0.5% at 1/min | own arithmetic | held
+- Google incident: crash loop, fix "fails open" | cited page | held
+- Scripts: 0 errors, 1,495 of 1,500 words | run | held
+- Diagrams | no browser, exit 2 | unchecked
+
+Verdict: does-not-hold
+
+## Review 1 check 1
+
+01/01/27 · design_docs/rate-limiter/rfc-draft.md · Focus: V1.1.
+
+Summary: V1-1 is resolved: no crash loop, no operator. But skips never end, so crashes naming the fixed rule end the flood defense for good.
+
+Objections:
+
+- V1.1-1 | blocking | EC1, NFR3: a skip lasts until its version changes; the fixed rule's never does. At the RFC's 33 crashes a day, most servers lose it within days. | End skips, or show EC1 holds without it.
+- V1.1-2 | should-fix | "Crash each server once" hides that a timed fault downs all 100 together, 10 to 30 s, against NFR4 and NFR5. | Name the outage and the rows broken.
+- V1.1-3 | should-fix | A hung rule keeps its worker; the 1 s mark frees none unless the process ends, and NFR2's 20 ms breaks. | Say a hang ends the process; name the breach.
+- V1.1-4 | should-fix | A fault in code spanning a request's rules, its ask or wait, names no rule, so loops as before. | Say what it marks.
+
+Closed: V1-1 resolved.
+
+Spot-checks:
+
+- Skip simulation figures | author's script, rerun | held
+- One in 112 days | recomputed | held
+- catch_unwind; default unwind | Rust pages | held
+- SIGSEGV thread-directed; SIGKILL uncatchable | signal(7) | held
+- Only named sections changed | diff | held
+- Scripts: 0 errors, 1,500 words | run | held
+- Diagrams | exit 2 | unchecked
+
+Verdict: revise
+
+## Review 1 check 2
+
+01/02/27 · design_docs/rate-limiter/rfc-draft.md · Focus: V1.2.
+
+Summary: Check 1's objections are resolved. One named conflict stays: a fault all servers meet at once downs the API 10 to 30 s, against NFR5.
+
+Objections:
+
+- V1.2-1 | should-fix | From V1.1-4's fix: shared-code crashes mark every set rule of a request, so three can stop a rule in force for months, restoring older text, up to once in four days. | Stop only recent versions, or name the revert.
+- V1.2-2 | should-fix | A fault too rare to mark three servers a minute keeps crashing them, 12 an hour, once skips end; only Evidence says so. | Name it in the body.
+
+Closed: V1.1-1, V1.1-2, V1.1-3, V1.1-4 resolved.
+
+Spot-checks:
+
+- Skip and rare-fault figures | author's scripts, rerun | held
+- Crash and false-stop rates | recomputed | held
+- Fixed rule can't be edited | API section | held
+- Only named sections changed; scripts 0 errors, 1,500 words | diff, run | held
+- Diagrams | exit 2 | unchecked
+
+Escalation: A bad change now stops with no operator, but NFR5 can't hold: the limiter runs in the gateway process, so a crash fails requests in flight, and a fault all servers meet at once downs all 100 for one restart. Either amend NFR5 and the Problem Statement to allow that, or evaluate rules in their own process, at an unmeasured local hop per request.
+
+Verdict: escalate
+
+## Amendment A3 check 1
+
+01/02/27 · design_docs/rate-limiter/rfc-draft.md · Focus: A3.1.
+
+Summary: The amended NFR5 row is in verbatim, only the named sentences changed, and both scripts pass. The one-restart outage and in-flight failures after a trial now read as allowed, and the simulation still shows one crash a server before the stop. One gap: a fault the trial itself catches still fails requests, which the amendment does not excuse, and the RFC no longer names it.
+
+Objections:
+
+- A3.1-1 | should-fix | A fault the trial catches crashes its 3 to 6 first servers and fails their requests in flight; amended NFR5 excuses only faults after the trial, and no conflict is named. | Name trial crashes against NFR5, or report a Brief correction covering them.
+
+Spot-checks:
+
+- NFR5 row matches the amendment | brief, RFC | held
+- Only named sections changed | diff against pre-A3 | held
+- Scripts: 0 errors, 1,500 of 1,500 words; no dashes, no path:line above the marker | run, grep | held
+- One crash a server, all 100 down for a timed fault, stopped in all runs on in-place restarts | author's script, rerun | held
+- A hang's held second read as requests in flight | amended row, Rule Delivery | held
+- Diagrams | exit 2 | unchecked
+
+Brief: the Problem Statement's "can't take the API down itself" contradicts amended NFR5; the latest amendment wins, but the brief should say so.
+
+Verdict: revise
+
+## Amendment A3 check 2
+
+01/02/27 · design_docs/rate-limiter/rfc-draft.md · Focus: A3.2.
+
+Summary: A3.1-1 is resolved: the RFC names trial crashes, 3 to 6 servers once each, failing requests in flight, against amended NFR5. Only named sections changed; both scripts pass.
+
+Objections:
+
+- A3.2-1 | nit | The new Evidence row leaves the next row's "Same simulation" pointing at a reasoned row. | Name the trial simulation there, or move the row.
+
+Closed: A3.1-1 resolved.
+
+Spot-checks:
+
+- Amended rows verbatim; only named sections changed | brief, diff | held
+- Scripts 0 errors, 1,500 words, no dashes or path:line above marker | run, grep | held
+- 3, 6 on a dead hand-out machine, 6 in a deploy | Evidence rows | held
+- Each crashes once | Rule Delivery | held
+- Only faults after the trial excused | brief | held
+- Diagrams | exit 2 | unchecked
+
+Residual risks:
+
+- Trial crashes fail requests on 3 to 6 servers, against NFR5 | a faulting set reaches trial.
+- Memory kills, build faults, replaced hosts loop until an operator acts, against NFR5 | such a fault in force.
+
+Unaddressed:
+
+- A3.2-1 | nit.
+
+Brief: the Problem Statement still contradicts amended NFR5.
+
+Verdict: approve-with-risks

@@ -34,7 +34,7 @@ One client can add 400,000 requests a second to a peak of 500,000. If servers co
 | NFR2 | **Latency.** At that peak the check adds, in the gateway server, at most 5 ms to 99% of requests in any minute, and no request waits for it longer than 20 ms (assumed). |
 | NFR3 | **Accuracy.** As an exception to FR1, a client that sends more than its limit may get 10% more through than FR1 allows, or one request if that is more, including what NFR4 lets through (assumed). |
 | NFR4 | **Failure.** When the limiter can't answer within 20 ms, the request passes, as an exception to FR1 that counts toward NFR3's 10%, unless the client is over its limit on the count that its gateway server keeps itself, or that server has been told so. |
-| NFR5 | **One failure at a time.** At NFR1's peak, every row holds during any one of EC1 to EC3, but for the exceptions it names; whatever else fails in the limiter, FR1's "rejected only if", NFR2's 20 ms and NFR4 still hold, though NFR3 may not. |
+| NFR5 | **One failure at a time.** At NFR1's peak, every row holds during any one of EC1 to EC3, but for the exceptions it names; whatever else fails in the limiter, FR1's "rejected only if", NFR2's 20 ms and NFR4 still hold, though NFR3 may not, except that a rule whose fault shows only after its trial may fail the requests in flight on each server it crashes, or take every server down at once for one restart (assumed), before the change is stopped without an operator. |
 
 ### Edge Cases
 
@@ -65,7 +65,7 @@ All assumed.
 
 ### Overview
 
-This RFC adds a limiter to each gateway server. It asks one in-memory count per client and, after 20 ms, uses its own. A second failure can let a client over its limit (NFR5); a rule whose fault shows late can crash every server until undone; NFR2 and EC1 rest on unmeasured times.
+This RFC adds a limiter to each gateway server. It asks one in-memory count per client and, after 20 ms, uses its own. A second failure can let clients over limits (NFR5); a rule fault crashes the few on trial, against NFR5, or, late, servers until stopped, together if all meet it (NFR5), or until undone, against NFR5: memory kills, build faults, replaced hosts; NFR2 and EC1 rest on unmeasured times.
 
 Each client has one count machine:
 
@@ -148,7 +148,7 @@ erDiagram
         int window_s
         enum mode "enforce or watch"
         int version "in the order saved"
-        int in_force "the last version that passed its trial; the next set is built from these"
+        int in_force "the last version that passed its trial and wasn't stopped since; the next set is built from these"
     }
     NAMED_LIMIT {
         string rule_id PK
@@ -257,7 +257,7 @@ sequenceDiagram
 
 ### Rule Delivery
 
-**A few servers try each rule set first (EC3):**
+**A few servers try each set first (EC3):**
 
 ```mermaid
 sequenceDiagram
@@ -281,10 +281,14 @@ sequenceDiagram
     else one doesn't: a crash, a hang, a replaced server, a rule it can't apply
         R->>M: the rule's old text, ranked above the stopped one<br/>and below any later edit, since a busy count<br/>would go on with the newest it has seen
         R->>O: alert: stopped, and why. If the change was good, save it again
+        Note over F: each of the few that crashed or hung did so once: its<br/>requests in flight fail, against NFR5, which excuses only<br/>a fault that shows after the trial
     end
+    Note over G: later, in force: a rule's panic is caught (built to unwind,<br/>the default). Any other fault marks the failing thread's rule<br/>or, in code spanning a request's rules, each of them from a set,<br/>in memory that outlives the process. So does a thread held a<br/>second, not a busy server's delay (assumed), and the process<br/>then ends, since a held thread can't be freed: its requests<br/>wait that second and fail, in flight as NFR5 allows. Running out<br/>of memory marks none. The fixed rule came with the build,<br/>so its faults are the build's, until a deploy undoes them
+    G->>M: the process, or the next one there, starting with the set in force,<br/>even with Postgres down: skipping a version marked in the last<br/>2 minutes, which then refuses nothing (NFR4), and an alert
+    M-->>R: the same version skipped by three servers in a minute
+    R->>M: stopped, as above, with no operator (EC3)
+    Note over R,G: 2 minutes outlast the stop, which reached every marked server<br/>within 65 s. An unrelated crash in a rule lets that server's<br/>share of a flood past it for 2 minutes (NFR5). A timed fault<br/>downs all 100 servers at once for one restart of 10 to 30 s,<br/>78 with 3 s restarts, as may one set off by requests all see:<br/>the API is down for that restart, as NFR5 allows
 ```
-
-A process starts with the set in force, even with Postgres down.
 
 **A change or undo takes 35 s, or up to 55 while servers crash and restart (FR4).** One refused during another's trial can take 85; a deploy stops 2% to 42% of good changes: pause the deploy.
 
@@ -339,7 +343,7 @@ Metrics that track:
 | 2 | Load test | Rates, trips, two primaries a machine, a flood over 1,000 endpoints (NFR1, NFR2, EC1, EC4). | Task 1 |
 | 3 | Gateway Check | Closing, waits (NFR3, NFR4, EC1). | Task 1 |
 | 4 | Count Takeover | Kill or slow a machine or zone, on and off, or from one zone; step clocks; planned work (NFR5, EC2). | Task 1 |
-| 5 | Rule Delivery | API; each failure on trial; undo a crash loop (FR3, FR4, EC3). | Task 3 |
+| 5 | Rule Delivery | API; failures on trial; late faults, hosts replaced; undos (FR3, FR4, EC3). | Task 3 |
 | 6 | Client Identity | Behind the real balancer (FR2). | **Gateway team** (external, identity) |
 
 ## Appendix

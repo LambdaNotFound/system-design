@@ -62,3 +62,15 @@ Made by the persona that signed this doc, at the user's request, during the desi
 | EC2 | A machine or zone that holds counts fails, dead or too slow, or an operator restarts, replaces or adds such machines, one at a time and at most once an hour for any client: as an exception to FR1's maximum, FR5, NFR2's 5 ms and NFR3, NFR4 applies to its clients for at most 10 seconds (assumed), and then their counts restart from zero at most once. |
 
 Why: restarting, replacing or adding a count machine empties its counts just as a failure does, and no row allowed that. Example: a client on 100 an hour can get 200 in the hour in which its machine is restarted. No good client is refused, and planned work gives no client a second fresh allowance within the hour.
+
+## Amendment 01/01/27 (after approval)
+
+Made by the user, 01/01/27: "Amend NFR5", choosing to allow one bounded restart per bad rule after review V1 check 2 escalated. The wording below is Claude's, written on that decision.
+
+**NFR5.** The row now reads:
+
+| ID | Requirement |
+| --- | --- |
+| NFR5 | **One failure at a time.** At NFR1's peak, every row holds during any one of EC1 to EC3, but for the exceptions it names; whatever else fails in the limiter, FR1's "rejected only if", NFR2's 20 ms and NFR4 still hold, though NFR3 may not, except that a rule whose fault shows only after its trial may fail the requests in flight on each server it crashes, or take every server down at once for one restart (assumed), before the change is stopped without an operator. |
+
+Why: the limiter runs inside each gateway process, so a crash in a rule fails the requests that process holds. A fault that every server meets at the same moment, such as one set off a fixed time after a rule set loads, restarts all of them together, and the API is down for that one restart. The design stops such a change with no operator when the fault marks a rule and crashed processes restart on their own host, so that outage is bounded; a memory kill, a fault in the build and hosts replaced at each crash still loop until an operator acts, and stay against this row. Running rules in a process of their own would remove it, at the cost of a local hop on every request.
