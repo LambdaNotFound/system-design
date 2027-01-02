@@ -121,6 +121,12 @@ class Repo(unittest.TestCase):
         self.assertEqual(self.plan("write", tested=lambda *_: True),
                          {"write": ["write-opens"], "routing": ["write-fires"]})
 
+    def test_a_skill_whose_cases_all_sit_in_the_wrapper_goes_by_its_name(self):
+        self.put(".claude/skills/pair/SKILL.md", "---\nname: pair\ndescription: pairs\n---\n`../draw/SKILL.md`\n")
+        self.assertNotIn("pair", ev.targets())   # no case at all
+        self.case("evals/routing/evals/pair-opens", "cross-skill, pair, first-turn", "small")
+        self.assertEqual(self.plan("pair", tested=lambda *_: True), {"cross-skill": ["pair-opens"]})
+
     def test_everything_runs_each_case_once(self):
         names = [case for cases in self.plan(*ev.targets()).values() for case in cases]
         self.assertEqual(sorted(names), sorted(self.keys))
@@ -239,6 +245,15 @@ class Repo(unittest.TestCase):
             return {"arms": {"with": [{"error": None, "graders": [{"passed": False, "explanation": why}]}]}}
         self.assertTrue(ev.limit_error(case("grader threw: judge call failed: You've hit your 5-hour limit")))
         self.assertIsNone(ev.limit_error(case("the design has hit your rate limit")))
+
+    def test_a_run_that_never_started_or_was_not_judged_is_no_result(self):
+        def case(error, turns, why="pattern not found"):
+            return {"arms": {"with": [{"error": error, "turns": turns,
+                                       "graders": [{"passed": False, "explanation": why}]}]}}
+        self.assertTrue(ev.not_run(case("exit 1: the run was refused rather than run unconfined", 0)))
+        self.assertTrue(ev.not_run(case(None, 4, "grader threw: judge call failed: Authentication error")))
+        self.assertIsNone(ev.not_run(case(None, 4)))                       # a plain failure
+        self.assertIsNone(ev.not_run(case("timed out after 300 s", 9)))    # it ran: that is a result
 
     def test_nothing_is_kept_when_every_run_passed(self):
         self.assertIsNone(ev.keep_failed({"name": "x", "arms": {"with": [{"passed": True, "tracePath": None}]}}))

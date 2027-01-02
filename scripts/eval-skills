@@ -33,6 +33,9 @@ new model ships. After the reset, rerun the same command with --resume: it skips
 the cases the ledger already has for those keys, so a case whose files changed
 since runs again.
 
+A run that never started (no sandbox, not signed in) or that no judge graded is not a
+result: it is printed as NOT RUN, nothing is saved, and --resume runs it again.
+
 A failure says what the case did before: a case that passed until the skill changed
 is a regression to look at, and one that was already failing is not. The files and
 the trace of a failed run are kept in evals/results/failed/.
@@ -70,10 +73,13 @@ LIMIT_ERROR = re.compile(r"(hit|reached) your [^.]{0,40}limit", re.I)
 
 
 def targets():
-    """Name -> folder for everything that has eval cases."""
+    """Name -> folder for everything that has eval cases. A skill whose cases all sit in the
+    wrapper, because it reads a sibling's files, still goes by its own name."""
     found = {}
+    wrapped = {tag for prompt in (ROUTING / "evals").glob("*/prompt.md") for tag in wrapper_case_tags(prompt)}
     for skill_dir in sorted(SKILLS.iterdir()):
-        if (skill_dir / "SKILL.md").exists() and any((skill_dir / "evals").glob("*/prompt.md")):
+        if (skill_dir / "SKILL.md").exists() and (any((skill_dir / "evals").glob("*/prompt.md"))
+                                                  or skill_dir.name in wrapped):
             found[skill_dir.name] = skill_dir
     # The wrapper in evals/routing/ loads every skill together. It runs twice, by tag:
     # "routing" for the which-skill-fires cases, "cross-skill" for cases whose skill
@@ -352,6 +358,20 @@ def limit_error(case):
     return None
 
 
+def not_run(case):
+    """Why a run with the skill gave no result, or None: it ended before its first turn (no
+    sandbox, not signed in), or a grader's judge couldn't be called. That says nothing about
+    the skill. A run that started and then ran out of time or turns is a result."""
+    for run in case.get("arms", {}).get("with", []):
+        if run.get("error") and run.get("turns") == 0:
+            return run["error"]
+        for grader in run.get("graders", []):
+            why = grader.get("explanation") or ""
+            if not grader.get("passed") and "judge call failed" in why:
+                return why
+    return None
+
+
 WORK = Path("sealed/home/cwd")                         # a run's working folder in the runner's temp folder
 KEEP_OUT = (".git", ".claude", "node_modules", "target")   # not worth keeping from it
 
@@ -421,7 +441,8 @@ def report_case(case, saved=None, history="", kept=None):
 def plan_runs(names, available, chosen, tested):
     """[(target, case folders)], each case once. A skill's name also brings the wrapper cases
     tagged with it, and those that read its files and that tested(target, case) says have no result."""
-    plan = {name: [c for c in cases_of(name, available[name]) if chosen(c)] for name in names}
+    plan = {name: [c for c in cases_of(name, available[name]) if chosen(c)]
+            for name in names if cases_of(name, available[name])}
     skills = [name for name in names if name not in WRAPPER_TAGS]
     for wrapper in WRAPPER_TAGS:
         if wrapper in plan or wrapper not in available:
@@ -558,6 +579,7 @@ def main():
     mode = "full" if args.full else "quick"
     all_passed = True
     failures = []   # (target, case, what it did before)
+    unrun = 0        # cases that gave no result: not failures, and not saved
     stopped = None   # (target, case, error, how many cases were left unrun)
 
     def tested(name, case_dir):
@@ -603,12 +625,18 @@ def main():
                 continue
             error = limit_error(case)
             kept = keep_failed(case)
-            if error and kept:
+            broken = not_run(case)
+            if (error or broken) and kept:
                 shutil.rmtree(kept)   # cut off, not failed: nothing to look into
             if error:
                 left = len(cases) - position + sum(len(rest) for _, rest in plan[index + 1:])
                 stopped = (name, case_dir.name, error, left)
                 break
+            if broken:
+                print(f"  NOT RUN  {case_dir.name}\n          {broken.strip()}")
+                all_passed = False
+                unrun += 1
+                continue
             history = before(ledger, name, case_dir.name, hashes, model)
             ok = report_case(case, saved, history, kept)
             all_passed = all_passed and ok
@@ -638,6 +666,9 @@ def main():
         print("\nFailed:")
         for name, case_name, history in failures:
             print(f"  {name} {case_name}: {history}")
+    if unrun:
+        print(f"\n{unrun} case(s) gave no result, so nothing was saved for them. Fix what the error names, "
+              "then rerun the same\ncommand with --resume.")
     if stopped:
         target, case_name, error, left = stopped
         print(f"\nStopped: {target} {case_name} hit the usage limit ({error.strip()}).\n"
