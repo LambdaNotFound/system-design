@@ -187,6 +187,13 @@ def requirement_rows(chapters, pattern):
     return [(r[0], r[1] if len(r) > 1 else "") for r in table["rows"] if ID.match(r[0] if r else "")] if table else []
 
 
+def amended_rows(chapters):
+    """{ID: text} from the tables in the brief's `## Amendment` chapters, the latest winning."""
+    lines = [whole_chapter(c) for c in chapters if same(c.title, r"^amendment\b")]
+    return {r[0]: r[1] for part in lines for b in parse_blocks(part) if b["kind"] == "table"
+            for r in b["rows"] if len(r) > 1 and ID.match(r[0])}
+
+
 # --- word counts, as rfc-spec.md's two awk commands ---
 
 def body_words(lines):
@@ -285,6 +292,7 @@ def check(path, requirements=None):
     brief = Path(requirements) if requirements else Path(path).with_name("requirements.md")
     brief_text = brief.read_text(encoding="utf-8") if brief.exists() else None
     brief_chapters = split_document(brief_text, [])[3] if brief_text else []
+    amendments = amended_rows(brief_chapters)
     brief_has_ec = brief_text is not None and find_part(brief_chapters, r"^edge cases$") is not None
     for name, pattern, want_head, prefix in tables:
         part = find_part(chapters, pattern)
@@ -308,7 +316,10 @@ def check(path, requirements=None):
                 warnings.append(f"line {part.line}: '{name}' holds {row[0]}")
         if brief_text is not None:
             ours = [(i, t) for i, t in requirement_rows(chapters, pattern)]
-            theirs = requirement_rows(brief_chapters, pattern)
+            signed = requirement_rows(brief_chapters, pattern)
+            theirs = [(i, amendments.get(i, t)) for i, t in signed]
+            theirs += [(i, t) for i, t in amendments.items()
+                       if re.match(rf"{prefix}\d", i) and i not in dict(signed)]
             if [i for i, _ in ours] != [i for i, _ in theirs]:
                 warnings.append(f"line {part.line}: '{name}' rows are {', '.join(i for i, _ in ours) or 'none'}; "
                                 f"the brief's are {', '.join(i for i, _ in theirs) or 'none'}. "
@@ -316,10 +327,12 @@ def check(path, requirements=None):
             else:
                 for (i, ours_text), (_, brief_row) in zip(ours, theirs):
                     if ours_text != brief_row:
-                        amended = re.search(rf"^\*\*{i}\.\*\*", brief_text, re.M)
-                        warnings.append(f"line {part.line}: {i} differs from the brief's row"
-                                        + (", which an amendment changes" if amended else
-                                           "; the RFC carries it verbatim"))
+                        in_prose = re.search(rf"^\*\*{i}\.\*\*", brief_text, re.M)
+                        warnings.append(f"line {part.line}: {i} differs from "
+                                        + ("the amended row; the RFC carries the latest one verbatim"
+                                           if i in amendments else
+                                           "the brief's row, which an amendment changes" if in_prose else
+                                           "the brief's row; the RFC carries it verbatim"))
     if not find_part(chapters, r"^out of scope$"):
         errors.append("no 'Out of Scope' section, which the site shows with the requirements")
     if not find_chapter(chapters, r"^estimates$"):

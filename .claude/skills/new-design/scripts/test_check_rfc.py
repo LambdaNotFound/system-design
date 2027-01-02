@@ -194,6 +194,28 @@ class CheckRfc(unittest.TestCase):
         self.assert_finds(GOOD.replace("reads the value back", "reads it back"), "an amendment changes",
                           kind="warn", brief=amended)
 
+    def test_an_amended_row_is_the_one_to_carry(self):
+        # distributed-cache, payroll-autopay and yelp warned on 01/01/27 about rows that were right,
+        # and an RFC that still had the signed row after an amendment got no warning.
+        def amendment(title, head, row):
+            return f"\n## Amendment {title}\n\nIt now reads:\n\n| ID | {head} |\n| --- | --- |\n{row}\n"
+        once = BRIEF + amendment("12/02/26", "Requirement", "| FR2 | A caller reads it within a day. |")
+        twice = once + amendment("12/03/26, second", "Requirement", "| FR2 | A caller reads it within an hour. |")
+        stale = "FR2 differs from the amended row"
+        day = GOOD.replace("A caller reads the value back.", "A caller reads it within a day.")
+        self.assertNotEqual(day, GOOD)
+        self.assertEqual(self.run_check(day, once)[:2], ([], []))
+        self.assert_finds(GOOD, stale, kind="warn", brief=once)
+        self.assert_finds(day, stale, kind="warn", brief=twice)
+        self.assertEqual(self.run_check(day.replace("a day", "an hour"), twice)[:2], ([], []))
+
+        added = BRIEF + amendment("12/02/26", "Edge case", "| EC2 | A write is retried: it counts once. |")
+        row = "| EC1 | Two writes race on one key: the later one wins. |\n"
+        self.assertIn(row, GOOD)
+        self.assert_finds(GOOD, "drops none", kind="warn", brief=added)
+        more = GOOD.replace(row, row + "| EC2 | A write is retried: it counts once. |\n")
+        self.assertEqual(self.run_check(more, added)[:2], ([], []))
+
     def test_alternatives(self):
         self.assert_finds(GOOD.replace("**Chosen:** One table", "One table"), "**Chosen:**")
         errors, _ = self.assert_finds(GOOD.replace(" Pro: no version", " No version"), "no bullet of the form")
